@@ -3,11 +3,11 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 > [!WARNING]
-> **Claude Code only; macOS and Linux. Windows tested in CI only, no live session yet.** Murmuration is a Claude Code plugin (Claude Code 2.1.295 or
+> **Claude Code only; macOS and Linux. Windows tested.** Murmuration is a Claude Code plugin (Claude Code 2.1.295 or
 > later). Its hooks use Claude Code events and options that other harnesses do not have, so it does
 > not install in Codex, VS Code, Cursor or other Agent Plugins clients; support for them is planned.
-> On Windows, CI builds the hook binary, runs the install hook and a budget hook the way Claude Code
-> spawns them, but nobody has run a live session there. It needs a real `python3` on PATH (see Requirements).
+> On Windows, the budget and hand-back hooks run from the `murmuration.exe` binary that CI builds. It needs a real `python3` on PATH (see Requirements), and the lab files its scripts
+> write have CRLF line endings there (known bug).
 
 A research team for Claude Code: a principal investigator that follows what does not add up, and
 colleagues who explore, prove, measure and check each other's work.
@@ -108,7 +108,7 @@ delete: start Claude Code in it with `COLGREP_DATA_DIR=<folder>/.colgrep`.
 ## Requirements
 
 - Claude Code 2.1.295 or later.
-- macOS or Linux (x86_64 or arm64), or Windows (x86_64; tested in CI only, no live session yet).
+- macOS or Linux (x86_64 or arm64), or Windows (x86_64; tested).
 - Python 3 (standard library only) for the hooks and the status script. On Windows it must be
   reachable as `python3` on PATH: Microsoft Store Python provides that name, but a python.org-only
   install has only `python` and `py`, so add a `python3` alias. Stock Windows ships a Store

@@ -1,7 +1,7 @@
 # Murmuration (plugin)
 
 > [!WARNING]
-> **Claude Code only; macOS and Linux. Windows tested in CI only, no live session yet.** Needs
+> **Claude Code only; macOS and Linux. Windows tested.** Needs
 > Claude Code 2.1.295 or later. Other harnesses are not supported yet.
 
 A research team for Claude Code: a principal investigator that follows what does not add up, and
@@ -90,7 +90,7 @@ Then start a new session. An update arrives only when the plugin's version numbe
 ## Requirements
 
 - Claude Code 2.1.295 or later.
-- macOS or Linux (x86_64 or arm64), or Windows (x86_64; tested in CI only, no live session yet), with
+- macOS or Linux (x86_64 or arm64), or Windows (x86_64; tested), with
   Python 3 (standard library only). On Windows it must be reachable as `python3` on PATH: Microsoft
   Store Python provides that name, but a python.org-only install has only `python` and `py`, so add a
   `python3` alias. Stock Windows ships a Store `python3.exe` App Execution Alias that prints "Python
