@@ -18,7 +18,7 @@ graph TD
     text_io_rule[Newline rule on every script]:::done
     ci_workflow[CI: version lockstep and Windows self-tests]:::done
     docs[Requirements and versioning docs]:::done
-    next[Verification]:::inprogress
+    next[Verification]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -32,7 +32,7 @@ graph TD
 | `text_io_rule.md` | 📄 Leaf Task | ✅ Done |
 | `ci_workflow.md` | 📄 Leaf Task | ✅ Done |
 | `docs.md` | 📄 Leaf Task | ✅ Done |
-| `next/` | 📁 Directory | 🔄 In Progress |
+| `next/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

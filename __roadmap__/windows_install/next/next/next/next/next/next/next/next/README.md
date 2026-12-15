@@ -15,8 +15,8 @@ Every F-line's "Done when" confirmed against the code by an agent that did not w
 ## Status
 ```mermaid
 graph TD
-    verify[Verify the 0.3.3 diff]:::inprogress
-    next[Live check]:::planned
+    verify[Verify the 0.3.3 diff]:::done
+    next[Live check]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -27,8 +27,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `verify.md` | 📄 Leaf Task | 🔄 In Progress |
-| `next/` | 📁 Directory | ⬜ Planned |
+| `verify.md` | 📄 Leaf Task | ✅ Done |
+| `next/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
@@ -37,3 +37,4 @@ graph TD
 ## Progress
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
+| `verify.md` | `fix/windows-0-3-3` | 4f29c74, 99e0e14, 51d6ede, ad0bb21, 41612dc, 4eecb2f (fixups) | Verifier: F1, F2, F5, F6, F8, F9 reproduce as fixed; 8 findings, 6 fixed, 2 declined. Rust reviewer: no bug; 2 nits fixed; 4 old clippy errors declined |

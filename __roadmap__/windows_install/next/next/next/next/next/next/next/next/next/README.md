@@ -15,7 +15,7 @@ Murmuration seen working live on Windows with `python3` reachable, and the banne
 ## Status
 ```mermaid
 graph TD
-    live_dev_copy[Live session on a local dev copy]:::planned
+    live_dev_copy[Live session on a local dev copy]:::inprogress
     next[Push and release]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `live_dev_copy.md` | 📄 Leaf Task | ⬜ Planned |
+| `live_dev_copy.md` | 📄 Leaf Task | 🔄 In Progress |
 | `next/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
