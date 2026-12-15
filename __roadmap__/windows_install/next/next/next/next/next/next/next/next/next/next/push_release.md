@@ -14,7 +14,7 @@
 ## Step 1: Autosquash, push, PR
 **Goal**: A clean range, reviewed.
 **Implementation Logic**:
-`GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/main`; rename the branch to `fix/windows-0-3-3`; `git push --force-with-lease`; open the PR titled `merge(windows_install): fix the Windows findings of 0.3.2 (F1-F9)` with the body saying why; Eliott merges once green.
+`GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/main`; rename the branch to `fix/windows-0-3-3`; if the rebase rewrote commits, update the short SHAs cited in `__reports__/windows_install/live_windows_findings.md` ("0.3.3 decisions") and in the A3 leaves' gate evidence, matching each by its subject (`git log --format='%h %s' origin/main..HEAD`), in a `fixup!` of the commit that wrote them, autosquashed again; `git push --force-with-lease`; open the PR titled `merge(windows_install): fix the Windows findings of 0.3.2 (F1-F9)` with the body saying why; Eliott merges once green.
 **Deliverables**: the PR; the merge commit on `main`
 **Consistency Checks**: `git log --format=%s origin/main..HEAD | grep -c "^fixup!"` (expected: FAIL)
 **Commit**: `merge(windows_install): fix the Windows findings of 0.3.2 (F1-F9)`

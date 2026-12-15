@@ -4,9 +4,9 @@
 **Pre-conditions**:
 - [ ] Level 1 done
 **Success Gates**:
-- ⬜ [static] Both READMEs' Requirements: `python3` is the name; how to get it per OS; `py.exe` with no Python and the Store stub count as none; restart the app (and a remote server) after installing; the async user-words failure is silent; budget and hand-back hooks run from `murmuration.exe` once installed
-- ⬜ [static] CONTRIBUTING Versioning and the README Maintainers bullet describe the stamped version
-- ⬜ [static] F3's decision and F9's cause appended to the findings report
+- ✅ [tatic] Both READMEs' Requirements: `python3` is the name; how to get it per OS; `py.exe` with no Python and the Store stub count as none; restart the app (and a remote server) after installing; the async user-words failure is silent; budget and hand-back hooks run from `murmuration.exe` once installed: both READMEs (d379652)
+- ✅ [tatic] CONTRIBUTING Versioning and the README Maintainers bullet describe the stamped version: d379652
+- ✅ [tatic] F3's decision and F9's cause appended to the findings report: "0.3.3 decisions" (482e5bb)
 **References**: findings F3, F4, F7, F9; A3 report
 
 ## Step 1: Requirements and maintainer docs

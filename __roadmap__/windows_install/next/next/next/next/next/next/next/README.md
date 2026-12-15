@@ -17,8 +17,8 @@ CI checks what the fix leaves built, and the docs say it.
 graph TD
     text_io_rule[Newline rule on every script]:::done
     ci_workflow[CI: version lockstep and Windows self-tests]:::done
-    docs[Requirements and versioning docs]:::inprogress
-    next[Verification]:::planned
+    docs[Requirements and versioning docs]:::done
+    next[Verification]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -31,8 +31,8 @@ graph TD
 |:-----|:-----|:-------|
 | `text_io_rule.md` | 📄 Leaf Task | ✅ Done |
 | `ci_workflow.md` | 📄 Leaf Task | ✅ Done |
-| `docs.md` | 📄 Leaf Task | 🔄 In Progress |
-| `next/` | 📁 Directory | ⬜ Planned |
+| `docs.md` | 📄 Leaf Task | ✅ Done |
+| `next/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
