@@ -99,3 +99,41 @@ Pass: `handback`, `resume_brief`, `build_manifest`, `check_text_io`. No `--selft
 - **F9 `lab_status.py --selftest` (path separators).** Puzzle paths come back as `__scrupuli__\wave-01-…` where the test expects `/`; also seems to list one puzzle twice. Test-only or a visible `/lab-status` difference: not checked.
 - **`install_binary.py --selftest`** fails at "step 1 (budget: OSError)": its stand-in binary is a shell script, so it cannot run on Windows (documented in CI). The real install path was exercised live instead.
 - F1 and F2 as above.
+
+## 0.3.3 decisions
+Taken with Eliott on 2026-12-15 (A3); commits on `fix/windows-0-3-3`.
+
+**F1.** Every text-mode write in the scripts passes `newline="\n"` (6deb71d, 0b8fa8c). The `newline` rule of `check_text_io` now covers every script, not only the three the binary is hashed with (03f560f). A lab also writes a `.gitattributes` block, `# Murmuration lab: line endings`, that pins its stores, `__reports__`, `.ignore` and `.gitattributes` itself to LF; a lab made before 0.3.3 gets it on its next `/lab` (4ceb8b7). Checked by hand: a clone with `autocrlf=true` gives `user_words.md` with 0 CR bytes, against 8 without the block.
+
+**F2.** `lab_init` finds colgrep through one seam, `colgrep_argv()`; the self-test swaps in a Python stand-in, so the same cases run on every OS (bffe4f4).
+
+**F3 (decided by Eliott).** `python3` stays required for now, under that name. Rejected:
+- exec'ing `bin/x86_64-pc-windows-msvc/murmuration.exe` directly: the `hooks.json` rows are shared by every OS, and the install is what checks the binary against the Python hooks;
+- a `python3`, then `python`, then `py` fallback: it needs shell-form rows, which were not probed on Windows.
+
+The READMEs say how to get `python3` on each OS (d379652).
+
+**F4, F7.** README Requirements text (d379652): what counts as no Python, the restart, the silent user-words failure, and that the budget and hand-back hooks need no Python once the binary is installed.
+
+**F5.** Lockstep: CI stamps the version the push would cut into each binary (`MURMURATION_VERSION`), the manifest records it, and `release` pushes no tag whose binaries print another (1b96c2e, 6bef5a2). A push that releases rebuilds even if the hashed sources did not change; one that releases nothing rebuilds only when they did.
+
+**F6.** The start note joins the `__instrumenta__` path with the root's own separator, in `budget.py` and `budget.rs` alike (39a9427).
+
+**F8.** Cause: no `fcntl` on Windows, so the Python fallback took no lock; 4 parallel hooks at the ceiling sent 2 to 4 blocks in 30–48% of rounds. Fix (b4d501a): `msvcrt.LK_NBLCK`, polled every 5 ms. A batch of 4 hooks:
+
+| Lock | Time |
+|:--|--:|
+| `LK_NBLCK`, polled every 1, 5 or 20 ms | about 0.2 s each |
+| `LK_LOCK` (retries once a second) | 3.3 s |
+| the binary | about 0.1 s |
+
+An uncontended Python hook is no slower: 70.4 ms against 71.2 ms. With `MURMURATION_EXE` set, the self-test's 4-way ceiling case also runs against the binary. The mutation that drops the lock fails about 60% of runs: it is a race.
+
+**F9.** Cause: `os.path.relpath` gives `\` on Windows. One helper, `_shown`, prints every lab path with `/`, and `resume_brief` imports it (0b8fa8c). The puzzle "listed twice" is by design: the self-test raises the same puzzle twice in one file.
+
+**CI.** `install_smoke`'s Windows row now runs seven self-tests: `user_words`, `lab_init`, `lab_status`, `budget`, `handback`, `resume_brief`, `build_manifest` (affede9). They take 64 s on a local Windows machine, 51 s of it `user_words`, whose fallback cases wait by design.
+
+**Still open.**
+- The live session with `python3` on the hook PATH (A3, `live_dev_copy`).
+- The Store stub (exit 9009) has still not been observed.
+- That the remote server must be restarted is inferred from one stale `server.exe`, not proven.
