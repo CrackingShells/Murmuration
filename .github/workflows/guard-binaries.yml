@@ -5,6 +5,7 @@
 # - an artefact under the wrong target name: assemble checks that each murmuration-<t> holds exactly <binary-name>, sources.sha256 and a file the `file` command reports as <t>'s architecture.
 # - an artefact missing or faulty (wrong name or type, other sources): assemble fails the job, Windows included; every target is required and no row has continue-on-error.
 # - a wrong-architecture binary: each build row checks `file` before upload (and assemble again); a runner label that moved to another architecture fails there.
+# - the version a binary prints: `changes` computes the version the release will cut (`cz bump --dry-run`), every row builds with it as MURMURATION_VERSION and checks its own binary, bin/manifest.json records it, and `release` cuts nothing whose binaries print another. A push that releases with no source change rebuilds for that reason alone.
 name: guard-binaries
 # No path filter on a trigger: the commit check must run on every push to main, and a workflow skipped by `paths` leaves its checks pending. `changes` filters per job instead.
 on:
@@ -40,6 +41,8 @@ jobs:
       contents: read
     outputs:
       gated: ${{ steps.diff.outputs.gated }}
+      version: ${{ steps.version.outputs.version }}
+      releases: ${{ steps.version.outputs.releases }}
     defaults:
       run:
         shell: bash
@@ -47,10 +50,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install --disable-pip-version-check commitizen==4.19.2
+      # The version this event would release, or the last tag when it releases nothing: the binaries are built with it. On a PR the checkout is the merge of the PR into main, and GitHub will give the merge commit the PR's title and body, which cz reads line by line.
+      - id: version
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git -c user.name=preview -c user.email=preview@invalid commit --allow-empty -q -m "$PR_TITLE" -m "$PR_BODY"
+          fi
+          rc=0
+          out=$(cz bump --dry-run --yes 2>&1) || rc=$?
+          echo "$out"
+          # cz's own codes: 21 no commit warrants a bump, 3 no commit since the tag
+          case "$rc" in
+            0) version=$(sed -n 's/^tag to create: v//p' <<< "$out"); releases=true ;;
+            3|21) version=$(git -c versionsort.suffix=- tag --list 'v*' --sort=-version:refname | head -1); version=${version#v}; releases=false ;;
+            *) echo "::error::cz bump --dry-run exited $rc"; exit "$rc" ;;
+          esac
+          if [ -z "$version" ]; then echo "::error::no version to build with (no v* tag, or cz printed no tag to create)"; exit 1; fi
+          echo "version=$version (releases: $releases)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           gated=true
@@ -58,9 +89,9 @@ jobs:
           if [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null && files=$(git diff --name-only "$BASE...$HEAD" 2>/dev/null); then
             if grep -Eq '^(plugins/murmuration/(rust|scripts|hooks)/|\.github/workflows/guard-binaries\.yml$)' <<< "$files"; then
               why="plugins/murmuration/{rust,scripts,hooks}/** or this workflow changed"
-            elif [ "$GITHUB_EVENT_NAME" != pull_request ] && ! python3 -I .github/scripts/manifest_matches.py; then
-              # the build run of an earlier push was replaced or lost, so bin/ is behind its sources: build now, or every later release would fail closed
-              why="bin/manifest.json does not match the sources at this commit"
+            elif [ "$GITHUB_EVENT_NAME" != pull_request ] && ! python3 -I .github/scripts/manifest_matches.py --version "$VERSION"; then
+              # the build run of an earlier push was replaced or lost, so bin/ is behind its sources; or this push releases a version the binaries do not print: build now, or the release would fail closed
+              why="bin/manifest.json does not match the sources at this commit or the version $VERSION"
             else
               gated=false
               why="nothing under plugins/murmuration/{rust,scripts,hooks}/** or this workflow changed"
@@ -95,6 +126,8 @@ jobs:
       TARGET: ${{ matrix.target }}
       PY: ${{ matrix.py }}
       FILEPAT: ${{ matrix.filepat }}
+      # stamped into the binary at compile time (main.rs, option_env!): what `murmuration --version` prints
+      MURMURATION_VERSION: ${{ needs.changes.outputs.version }}
     steps:
       # without this the Windows runner checks sources out with CRLF and its sources hash differs from the other rows'
       - run: git config --global core.autocrlf false
@@ -120,6 +153,13 @@ jobs:
           desc=$(file -b "$BIN")
           echo "$desc"
           echo "$desc" | grep -Eq "$FILEPAT" || { echo "::error::$BIN is not a binary for $TARGET (expected /$FILEPAT/)"; exit 1; }
+      # every row builds for its own runner's architecture, so it can run what it built
+      - name: The binary prints the version the release will cut
+        run: |
+          got=$("$BIN" --version | tr -d '\r')
+          echo "$got"
+          [ "$got" = "murmuration $MURMURATION_VERSION" ] || { echo "::error::$BIN prints '$got', expected 'murmuration $MURMURATION_VERSION'"; exit 1; }
+          printf '%s\n' "$MURMURATION_VERSION" > "$PLUGIN/bin/$TARGET/version"
       - name: Record the sources the binary was built from
         run: |
           h=$("$PY" -I "$PLUGIN/scripts/build_manifest.py" sources-hash | tr -d '\r')
@@ -130,6 +170,7 @@ jobs:
           path: |
             ${{ env.BIN }}
             ${{ env.PLUGIN }}/bin/${{ matrix.target }}/sources.sha256
+            ${{ env.PLUGIN }}/bin/${{ matrix.target }}/version
           if-no-files-found: error
           retention-days: 14
 
@@ -164,6 +205,8 @@ jobs:
               sys.exit(1)
           '
       - name: Assemble bin/ from the artefacts and write the manifest
+        env:
+          VERSION: ${{ needs.changes.outputs.version }}
         run: |
           set -euo pipefail
           want_hash=$(python3 -I "$PLUGIN/scripts/build_manifest.py" sources-hash)
@@ -190,8 +233,12 @@ jobs:
             dir="artifacts/murmuration-$t"
             if [ ! -d "$dir" ]; then reject "$t" "no artefact murmuration-$t (its row did not finish)"; continue; fi
             name=$(python3 -I "$PLUGIN/scripts/build_manifest.py" binary-name "$t")
-            if [ ! -f "$dir/$name" ] || [ ! -f "$dir/sources.sha256" ] || [ "$(find "$dir" -type f | wc -l)" -ne 2 ]; then
-              reject "$t" "the artefact is not exactly $name and sources.sha256: $(cd "$dir" && echo *)"; continue
+            if [ ! -f "$dir/$name" ] || [ ! -f "$dir/sources.sha256" ] || [ ! -f "$dir/version" ] || [ "$(find "$dir" -type f | wc -l)" -ne 3 ]; then
+              reject "$t" "the artefact is not exactly $name, sources.sha256 and version: $(cd "$dir" && echo *)"; continue
+            fi
+            have_version=$(tr -d '\r\n' < "$dir/version")
+            if [ "$have_version" != "$VERSION" ]; then
+              reject "$t" "built as version $have_version, this run builds $VERSION"; continue
             fi
             desc=$(file -b "$dir/$name")
             if ! echo "$desc" | grep -Eq "$(pattern "$t")"; then
@@ -209,7 +256,7 @@ jobs:
           if [ "$failed" -ne 0 ]; then exit 1; fi
           list=$(IFS=,; echo "${expected[*]}")
           echo "targets: $list"
-          python3 -I "$PLUGIN/scripts/build_manifest.py" --expect-targets "$list"
+          python3 -I "$PLUGIN/scripts/build_manifest.py" --expect-targets "$list" --version "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-and-manifest
@@ -218,7 +265,7 @@ jobs:
           retention-days: 14
 
   install_smoke:
-    needs: assemble
+    needs: [changes, assemble]
     # without a status function GitHub's implicit success() looks at every upstream job, so a red Windows build row would skip this job (seen in the 2026-10-27 dry run); gate on assemble's own result instead
     if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     timeout-minutes: 15
@@ -237,6 +284,7 @@ jobs:
         shell: bash
     env:
       TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.changes.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -315,6 +363,11 @@ jobs:
               errors.append("no bin/murmuration.exe")
           elif open(dest, "rb").read() != open(artefact, "rb").read():
               errors.append("bin/murmuration.exe is not the CI artefact %s" % artefact)
+          else:
+              shown = subprocess.run([dest, "--version"], capture_output=True).stdout.decode().strip()
+              print("installed binary: %s" % shown, flush=True)
+              if shown != "murmuration " + os.environ["VERSION"]:
+                  errors.append("bin/murmuration.exe prints %r, not murmuration %s" % (shown, os.environ["VERSION"]))
           # every row that execs the installed binary finds a file there
           for event, groups in hooks.items():
               for g in groups:
@@ -338,7 +391,7 @@ jobs:
           PY
 
   commit_back:
-    needs: install_smoke
+    needs: [changes, install_smoke]
     timeout-minutes: 10
     # a push to main, or a dispatch on main that asked for it; never from another branch
     if: ${{ !cancelled() && needs.install_smoke.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.commit_back)) }}
@@ -364,6 +417,7 @@ jobs:
       - name: Commit bin/ on top of the current main
         env:
           ASSEMBLED: ${{ runner.temp }}/assembled
+          VERSION: ${{ needs.changes.outputs.version }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -386,7 +440,7 @@ jobs:
             mkdir -p "$PLUGIN/bin"
             for d in "$ASSEMBLED"/*/; do cp -R "${d%/}" "$PLUGIN/bin/"; done
             find "$PLUGIN/bin" -mindepth 2 -type f ! -name '*.exe' -exec chmod +x {} +
-            python3 -I "$PLUGIN/scripts/build_manifest.py" --expect-targets "$want"
+            python3 -I "$PLUGIN/scripts/build_manifest.py" --expect-targets "$want" --version "$VERSION"
             # the binaries stand only while the sources they were built from are still the sources on main
             if ! python3 -I -c '
           import json, sys
@@ -463,39 +517,23 @@ jobs:
 
   # What would merging this PR cut? Informs the reviewer; changes nothing.
   preview:
+    needs: changes
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: python3 -m pip install --disable-pip-version-check commitizen==4.19.2
+      # `changes` ran `cz bump --dry-run` on the merge with this PR's title and body
       - name: The version a merge would cut
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          VERSION: ${{ needs.changes.outputs.version }}
+          RELEASES: ${{ needs.changes.outputs.releases }}
         run: |
-          set -euo pipefail
-          # the checkout is the merge of the PR into main; GitHub will give the merge commit this title and body, and cz reads every line of both
-          git -c user.name=preview -c user.email=preview@invalid commit --allow-empty -q -m "$PR_TITLE" -m "$PR_BODY"
-          rc=0
-          out=$(cz bump --dry-run --yes 2>&1) || rc=$?
-          echo "$out"
-          # cz's own codes: 21 no commit warrants a bump, 3 no commit since the tag
-          case "$rc" in
-            0) msg="a merge would release $(sed -n 's/^tag to create: //p' <<< "$out")" ;;
-            3|21) msg="nothing to release" ;;
-            *) echo "::error::cz bump --dry-run exited $rc"; exit "$rc" ;;
-          esac
+          if [ "$RELEASES" = true ]; then msg="a merge would release v$VERSION"; else msg="nothing to release"; fi
           echo "::notice title=release preview::$msg"
           echo "release preview: $msg" >> "$GITHUB_STEP_SUMMARY"
 
@@ -580,6 +618,11 @@ jobs:
           files=$(git diff --name-only HEAD~1 HEAD)
           if [ "$files" != "plugins/murmuration/.claude-plugin/plugin.json" ]; then
             echo "::error::the bump commit changed more than the plugin manifest: $files"
+            exit 1
+          fi
+          # the binaries print the version they were built with; main may have gained a release-type commit since this run computed it. Nothing is pushed: the run of that newer push builds and releases.
+          if ! python3 -I .github/scripts/manifest_matches.py --version "${tag#v}"; then
+            echo "::error::the binaries in bin/ were not built as ${tag#v}; nothing was released"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
