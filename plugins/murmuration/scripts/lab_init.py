@@ -19,6 +19,7 @@ Initializing creates, without overwriting anything that exists:
     __design__/framing.md        the framing, from the research-loop template
     __instrumenta__/             helper scripts, one file each, named for what it does
     .ignore                      the folders colgrep, ripgrep and fd leave out: saved hand-backs, raw/, runs/, generated/
+    .gitattributes               the lab's folders, .ignore and itself checked out LF, whatever `core.autocrlf` says
 and builds the colgrep index of the lab once (the `colgrep` command; skipped, with a line saying so, when it is absent;
 the line says from colgrep's own report whether an index was built, was already up to date, or the lab joined the
 index of a folder above it),
@@ -65,6 +66,12 @@ IGNORE_BLOCK = IGNORE_MARK + """
 **/runs/
 **/generated/
 """
+GITATTRIBUTES_FILE = ".gitattributes"
+GITATTRIBUTES_MARK = "# Murmuration lab: line endings"
+GITATTRIBUTES_BLOCK = (GITATTRIBUTES_MARK + "\n"
+                       + "".join("%s/** text=auto eol=lf\n" % store for store in STORES + ["__reports__"])
+                       + "%s/%s -text\n" % (user_words.STORE, user_words.FILE_NAME)  # after its store's line, so it wins: a typed `\r\n` stays
+                       + "".join("%s text eol=lf\n" % name for name in (IGNORE_FILE, GITATTRIBUTES_FILE)))
 INDEX_TIMEOUT = 90
 
 
@@ -167,24 +174,48 @@ def merge_settings(data, shared=None):
     return notes
 
 
+def ensure_block(path, mark, block, why):
+    """Write the file at `path` with `block`, or append `block` to the file that is there unless it holds `mark`.
+
+    Returns a note (`why` says what the new file is for), or None when the block is there already. A file
+    that is not UTF-8 is left untouched, with a note: PowerShell 5.1's `>` writes UTF-16, which git cannot
+    read as `.gitattributes` anyway, and a UTF-8 block appended to it would make it unreadable to anything.
+    """
+    name = os.path.basename(path)
+    if not os.path.exists(path):
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(block)
+        return "wrote %s (%s)" % (name, why)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except UnicodeDecodeError:  # a ValueError: uncaught, it would read as bad settings in main()
+        return ("left the existing %s untouched: it is not UTF-8, so the lab's block was not added; save it as UTF-8 "
+                "and the next /lab adds it, or add the block by hand" % name)
+    if mark in text:
+        return None
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(("" if text.endswith("\n") or not text else "\n") + block)
+    return "added the lab's block to the existing %s" % name
+
+
 def ensure_ignore(root):
     """Write `.ignore` with the lab's block, or append the block to the file that is there. Returns a note, or None.
 
     colgrep reads `.ignore` in a folder that is not a git repository too (it reads `.gitignore` only in one),
     and a `.gitignore` would hide the same paths from git's own view of what to commit.
     """
-    path = os.path.join(root, IGNORE_FILE)
-    if not os.path.exists(path):
-        with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(IGNORE_BLOCK)
-        return "wrote %s (paths colgrep leaves out of the index)" % IGNORE_FILE
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    if IGNORE_MARK in text:
-        return None
-    with open(path, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(("" if text.endswith("\n") or not text else "\n") + IGNORE_BLOCK)
-    return "added the lab's block to the existing %s" % IGNORE_FILE
+    return ensure_block(os.path.join(root, IGNORE_FILE), IGNORE_MARK, IGNORE_BLOCK, "paths colgrep leaves out of the index")
+
+
+def ensure_gitattributes(root):
+    """Write `.gitattributes` with the lab's block, or append the block to the file that is there. Returns a note, or None.
+
+    A clone with `core.autocrlf=true` (the Windows default) would check the lab's files out CRLF, and the
+    scripts' LF appends would then mix line endings in one file.
+    """
+    return ensure_block(os.path.join(root, GITATTRIBUTES_FILE), GITATTRIBUTES_MARK, GITATTRIBUTES_BLOCK,
+                        "the lab's files stay LF in a clone on every OS")
 
 
 INDEXED_RE = re.compile(r"^(Indexed|Index is up to date for) (.+?)(?: \(subdir: [^)]*\))? \(((?:added|\d+ file).*)\)\s*$", re.M)
@@ -255,9 +286,7 @@ def initialize(root, question, now=None, index=True):
         with open(framing, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(template("framing.md"))
         done.append("wrote __design__/framing.md (a stub for the PI to fill in)")
-    note = ensure_ignore(root)
-    if note:
-        done.append(note)
+    done += [n for n in (ensure_ignore(root), ensure_gitattributes(root)) if n]
     user_words.append_words(root, question, now)
     done.append("recorded the question in __statera__/user_words.md")
     wave = os.path.join(root, "__statera__", "wave-01.md")
@@ -324,16 +353,15 @@ def run(root, question, index=True):
     """Initialize or append. Returns (mode, what was done). Raises NestedLab inside another lab.
 
     With a lab already present the question is appended and any missing personal settings are
-    restored (a clone of the project, or a deleted settings file, has none).
+    restored (a clone of the project, or a deleted settings file, has none), and so are the lab's
+    `.ignore` and `.gitattributes` blocks.
     """
     if os.path.isdir(os.path.join(root, "__statera__")):
         notes = restore_settings(root)  # before writing anything: invalid settings stop here
         if not os.path.isdir(os.path.join(root, "__instrumenta__")):
             os.makedirs(os.path.join(root, "__instrumenta__"))
             notes.append("created __instrumenta__/")
-        note = ensure_ignore(root)
-        if note:
-            notes.append(note)
+        notes += [n for n in (ensure_ignore(root), ensure_gitattributes(root)) if n]  # a lab made before 0.3.3 has no .gitattributes
         if user_words.last_entry(root) == question.strip():
             done = ["the question is already the newest entry in __statera__/user_words.md; not repeated"]
         else:
@@ -387,6 +415,12 @@ def selftest():
         # The instruments folder and the ignore file are there; the index is built, or its absence is said.
         assert os.path.isdir(os.path.join(proj, "__instrumenta__")) and load(os.path.join(proj, IGNORE_FILE)) == IGNORE_BLOCK
         assert any(d.startswith("wrote .ignore") for d in done), done
+        # `.gitattributes` pins each lab folder and `.ignore` to LF, written out here, not from the constant.
+        assert load(os.path.join(proj, GITATTRIBUTES_FILE)) == (
+            "# Murmuration lab: line endings\n" + "".join("%s/** text=auto eol=lf\n" % d for d in (
+                "__statera__", "__pondus__", "__scrupuli__", "__design__", "__instrumenta__", "__reports__")) +
+            "__statera__/user_words.md -text\n.ignore text eol=lf\n.gitattributes text eol=lf\n")
+        assert any(d.startswith("wrote .gitattributes") for d in done), done
         assert any(d.startswith("built the colgrep index of the lab") for d in done) == bool(shutil.which("colgrep")), done
         # Every file of the new lab is LF on every OS: a Windows text-mode write puts a CR before each LF.
         crlf = {}
@@ -395,7 +429,7 @@ def selftest():
                 with open(os.path.join(dirpath, name), "rb") as fh:
                     crlf[os.path.relpath(os.path.join(dirpath, name), proj).replace(os.sep, "/")] = fh.read().count(b"\r")
         assert {"__statera__/user_words.md", "__statera__/wave-01.md", "__design__/framing.md", IGNORE_FILE,
-                LOCAL_SETTINGS.replace(os.sep, "/")} <= set(crlf), crlf
+                GITATTRIBUTES_FILE, LOCAL_SETTINGS.replace(os.sep, "/")} <= set(crlf), crlf
         assert not any(crlf.values()), crlf
         # The line follows what colgrep reports (the shapes of its output, then the real command on two cases).
         here = os.path.join(tmp, "lab")
@@ -491,6 +525,30 @@ def selftest():
         ensure_ignore(proj)
         kept = load(os.path.join(proj, IGNORE_FILE))
         assert kept == "mine/\n" + IGNORE_BLOCK and kept.count(IGNORE_MARK) == 1, kept
+        # A lab made before 0.3.3 gets `.gitattributes` on append; the project's own file gets the block once, after its lines.
+        attributes = os.path.join(proj, GITATTRIBUTES_FILE)
+        os.remove(attributes)
+        _, done = run(proj, "a lab from 0.3.2")
+        assert load(attributes) == GITATTRIBUTES_BLOCK and any(d.startswith("wrote .gitattributes") for d in done), done
+        with open(attributes, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("*.png binary")
+        _, done = run(proj, "the project has its own")
+        assert "added the lab's block to the existing .gitattributes" in done, done
+        _, done = run(proj, "and once more")
+        with open(attributes, "rb") as fh:
+            kept = fh.read()
+        assert kept == b"*.png binary\n" + GITATTRIBUTES_BLOCK.encode() and not any(".gitattributes" in d for d in done), (kept, done)
+        # One that is not UTF-8 (PowerShell 5.1's `>` writes UTF-16) is left byte for byte, said so, and the question is recorded.
+        utf16 = "*.png binary\r\n".encode("utf-16")
+        with open(attributes, "wb") as fh:
+            fh.write(utf16)
+        _, done = run(proj, "despite a UTF-16 .gitattributes")
+        with open(attributes, "rb") as fh:
+            assert fh.read() == utf16
+        assert any(d.startswith("left the existing .gitattributes untouched: it is not UTF-8") for d in done), done
+        assert user_words.last_entry(proj) == "despite a UTF-16 .gitattributes"
+        with open(attributes, "wb") as fh:
+            fh.write(kept)
         # Merging again is idempotent.
         assert merge_settings(json.loads(load(os.path.join(proj, LOCAL_SETTINGS)))) == []
         # An existing lab with no personal settings (a clone, or a deleted file): appending restores them.
