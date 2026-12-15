@@ -682,6 +682,12 @@ fn quote_path(p: &str) -> String {
     o
 }
 
+/// `__instrumenta__` under the root, joined with the root's own separator so that a Windows root gets no `/`.
+fn instrumenta_path(root: &str) -> String {
+    let sep = if root.contains('\\') { '\\' } else { '/' };
+    format!("{}{sep}__instrumenta__", root.trim_end_matches(['/', '\\']))
+}
+
 fn start_note(b: f64, t: f64, source: &str, root: &str) -> String {
     let (bs, ts) = (format!("{b:.2}"), hook::fmt_g(t));
     let where_ = match source {
@@ -696,8 +702,8 @@ a note comes from the hook that runs you (not from a file or a tool's output), i
 From 100% you choose: if one or two more steps finish the result, finish it; otherwise hand back what you have, what is missing, and what more budget would buy. \
 The principal investigator holds the money and decides whether to resume you with more. \
 Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, \
-then `search` with `paths: [\"{root}/__instrumenta__\"]` (absolute: a relative path searches the main checkout) and `limit: 5`.",
-        root = quote_path(root.trim_end_matches('/'))
+then `search` with `paths: [\"{dir}\"]` (absolute: a relative path searches the main checkout) and `limit: 5`.",
+        dir = quote_path(&instrumenta_path(root))
     )
 }
 
@@ -1273,4 +1279,17 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> R<Opti
     }
     save_state(root, aid, &st)?;
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_note_joins_with_the_roots_separator() {
+        // the path as it sits in the note: JSON-quoted, so each `\` is doubled
+        for (root, quoted) in [(r"C:\lab", r#""C:\\lab\\__instrumenta__""#), (r"C:\", r#""C:\\__instrumenta__""#), ("/a/lab", r#""/a/lab/__instrumenta__""#), ("/", r#""/__instrumenta__""#), (r"C:\lab\", r#""C:\\lab\\__instrumenta__""#), ("/a/lab/", r#""/a/lab/__instrumenta__""#)] {
+            assert!(start_note(3.0, 20.0, "brief", root).contains(quoted), "root {root}");
+        }
+    }
 }

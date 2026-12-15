@@ -277,6 +277,11 @@ def quote_path(path):
     return "".join(out)
 
 
+def instrumenta_path(root):
+    """`__instrumenta__` under the root, joined with the root's own separator so that a Windows root gets no `/`."""
+    return root.rstrip("/\\") + ("\\" if "\\" in root else "/") + "__instrumenta__"
+
+
 def start_note(B, T, source, root):
     where = {"brief": "your budget for this run is USD %.2f and %g minutes (from your brief)",
              "default": "your budget for this run is USD %.2f and %g minutes (the defaults for your role; a line `Budget: USD <number>` or `Time: min <number>` in your brief replaces them)",
@@ -288,7 +293,7 @@ def start_note(B, T, source, root):
         "From 100%% you choose: if one or two more steps finish the result, finish it; otherwise hand back what you have, what is missing, and what more budget would buy. "
         "The principal investigator holds the money and decides whether to resume you with more. "
         "Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, "
-        "then `search` with `paths: [\"%s/__instrumenta__\"]` (absolute: a relative path searches the main checkout) and `limit: 5`." % (where, quote_path(root.rstrip("/"))))
+        "then `search` with `paths: [\"%s\"]` (absolute: a relative path searches the main checkout) and `limit: 5`." % (where, quote_path(instrumenta_path(root))))
 
 
 def state_path(root, aid):
@@ -696,6 +701,8 @@ def selftest():
     assert all(x in start_note(3.0, 20.0, "brief", "/lab") for x in ("USD 3.00 and 20 minutes (from your brief)", "50%, 75%, 87.5% and 93.75%", "at every step from 100%", "holds the money", "select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files", "`limit: 5`"))
     assert start_note(3.0, 20.0, "brief", "/a/lab").endswith('then `search` with `paths: ["/a/lab/__instrumenta__"]` (absolute: a relative path searches the main checkout) and `limit: 5`.')
     assert '"/__instrumenta__"' in start_note(3.0, 20.0, "default", "/") and '"/lab/__instrumenta__"' in start_note(1.0, 1.0, "unknown", "/lab/")
+    # a Windows root keeps its own separator (F6: it was `C:\\lab/__instrumenta__`), shown JSON-quoted
+    assert r'"C:\\lab\\__instrumenta__"' in start_note(3.0, 20.0, "brief", "C:\\lab") and r'"C:\\__instrumenta__"' in start_note(3.0, 20.0, "brief", "C:\\")
 
     # 4. hooks end to end, in a temporary lab (the way the platform runs the script, and in-process where time is set)
     def fire(cwd, **kw):
