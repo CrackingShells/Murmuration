@@ -1,0 +1,28 @@
+# Push, merge and release 0.3.3
+
+**Goal**: The branch reaches `main` through a reviewed PR and CI cuts 0.3.3 after its `build(bin)` commit.
+**Pre-conditions**:
+- [ ] `live_dev_copy` done
+- [ ] A machine with GitHub credentials (Eliott, on site)
+**Success Gates**:
+- ⬜ [run] No `fixup!` subject in the pushed range; `cz check --rev-range origin/main..HEAD` passes
+- ⬜ [run] PR green on 5 targets; `preview` prints 0.3.3
+- ⬜ [run] After the merge: `build(bin)` with all 5 targets, binaries print `murmuration 0.3.3`, `chore(release): murmuration 0.3.3`, tag `v0.3.3`, GitHub Release
+- ⬜ [behavioral] Installed from Nest on Windows: data `murmuration.exe --version` prints 0.3.3
+**References**: CONTRIBUTING lanes (Reviewed PR); writing-release
+
+## Step 1: Autosquash, push, PR
+**Goal**: A clean range, reviewed.
+**Implementation Logic**:
+`GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/main`; rename the branch to `fix/windows-0-3-3`; `git push --force-with-lease`; open the PR titled `merge(windows_install): fix the Windows findings of 0.3.2 (F1-F9)` with the body saying why; Eliott merges once green.
+**Deliverables**: the PR; the merge commit on `main`
+**Consistency Checks**: `git log --format=%s origin/main..HEAD | grep -c "^fixup!"` (expected: FAIL)
+**Commit**: `merge(windows_install): fix the Windows findings of 0.3.2 (F1-F9)`
+
+## Step 2: Release and install check
+**Goal**: 0.3.3 released and seen installed.
+**Implementation Logic**:
+Watch the push run (no polling), check the bot commits, tag and Release, install from Nest on Windows, record it.
+**Deliverables**: Progress rows of this campaign's READMEs
+**Consistency Checks**: `git rev-parse -q --verify refs/tags/v0.3.3` (expected: PASS)
+**Commit**: `rdm(windows_install): record the 0.3.3 release and the install from Nest`

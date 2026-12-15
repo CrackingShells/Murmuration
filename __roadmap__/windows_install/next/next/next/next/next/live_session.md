@@ -9,7 +9,7 @@
 - ✅ (live, 2026-12-14: budget, deny, hand-back and end rows from the binary, no binary-hook error; `/lab` itself ran by hand for lack of `python3` on the hook PATH) [behavioral] `/lab` works; in one lab wave, `budget` and `handback` run from the binary (rows in `harness.jsonl`, hand-back saved under `__statera__/handbacks/`)
 - ✅ (SessionStart text matches; Store stub not tried) [behavioral] What a user sees without a real `python3` (python.org-only install, Store stub) matches the README's Requirements text
 - ✅ (0 CR, autocrlf=true) The cached plugin checkout's line endings and `.gitattributes` handling checked (`core.autocrlf` true on that machine)
-- 🔄 (reworded to "Windows tested", uncommitted; not "supported" while the `python3`-present path and F1 are open) Banner and description flipped to "Windows supported" (ships with the next release-type commit)
+- ✅ (reworded to "Windows tested" in 047a668; the rest, dropping the CRLF "known bug" once F1 is fixed and the `python3`-present path is seen live, moved to A3: `next/next/next/live_dev_copy.md` Step 3) Banner and description flipped to "Windows supported" (ships with the next release-type commit)
 **References**: reminder `murmuration-win-live`; `release.md` results; `install.md` Step 3 Requirements text
 
 ## Step 1: Install, session, observe
