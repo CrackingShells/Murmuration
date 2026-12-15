@@ -6,8 +6,8 @@
 > **Claude Code only; macOS and Linux. Windows tested.** Murmuration is a Claude Code plugin (Claude Code 2.1.295 or
 > later). Its hooks use Claude Code events and options that other harnesses do not have, so it does
 > not install in Codex, VS Code, Cursor or other Agent Plugins clients; support for them is planned.
-> On Windows, the budget and hand-back hooks run from the `murmuration.exe` binary that CI builds. It needs a real `python3` on PATH (see Requirements), and the lab files its scripts
-> write have CRLF line endings there (known bug).
+> On Windows, the budget and hand-back hooks run from the `murmuration.exe` binary that CI builds;
+> installing it, the other hooks and `/lab` need a real `python3` on PATH (see Requirements).
 
 A research team for Claude Code: a principal investigator that follows what does not add up, and
 colleagues who explore, prove, measure and check each other's work.
