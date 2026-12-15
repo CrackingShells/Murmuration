@@ -31,11 +31,11 @@ Every Python self-test passes on Windows and CI runs them there; lab files are L
 ## Status
 ```mermaid
 graph TD
-    lab_files[Lab files: LF endings, .gitattributes, colgrep seam]:::planned
-    lab_status_paths[Lab status and resume brief paths]:::planned
-    budget_fixes[Budget note separator and Windows lock]:::planned
-    version_stamp[Version stamped into the binary]:::planned
-    next[Integration]:::planned
+    lab_files[Lab files: LF endings, .gitattributes, colgrep seam]:::done
+    lab_status_paths[Lab status and resume brief paths]:::done
+    budget_fixes[Budget note separator and Windows lock]:::done
+    version_stamp[Version stamped into the binary]:::done
+    next[Integration]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -46,11 +46,11 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `lab_files.md` | 📄 Leaf Task | ⬜ Planned |
-| `lab_status_paths.md` | 📄 Leaf Task | ⬜ Planned |
-| `budget_fixes.md` | 📄 Leaf Task | ⬜ Planned |
-| `version_stamp.md` | 📄 Leaf Task | ⬜ Planned |
-| `next/` | 📁 Directory | ⬜ Planned |
+| `lab_files.md` | 📄 Leaf Task | ✅ Done |
+| `lab_status_paths.md` | 📄 Leaf Task | ✅ Done |
+| `budget_fixes.md` | 📄 Leaf Task | ✅ Done |
+| `version_stamp.md` | 📄 Leaf Task | ✅ Done |
+| `next/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

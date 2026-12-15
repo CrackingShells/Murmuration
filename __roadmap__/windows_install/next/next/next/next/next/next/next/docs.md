@@ -15,7 +15,7 @@
 Rewrite the Python paragraph of `README.md` and `plugins/murmuration/README.md` (no permanent-requirement wording, no talk of removal); fix the "budget and hand-back hooks error" sentence (F7); update CONTRIBUTING "Versioning" and README "Maintainers".
 **Deliverables**: `README.md`, `plugins/murmuration/README.md`, `CONTRIBUTING.md`
 **Consistency Checks**: `grep -n "known bug" README.md` (expected: PASS)
-**Commit**: `docs(readme): Python on Windows, silent user words, binary hooks, stamped version`
+**Commit**: `docs(readme): say what needs python3 and what does not`
 
 ## Step 2: Decisions in the findings report
 **Goal**: The record says what was decided and why.

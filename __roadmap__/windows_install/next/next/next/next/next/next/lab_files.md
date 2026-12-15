@@ -4,9 +4,9 @@
 **Pre-conditions**:
 - [x] A3 approved (Eliott, 2026-12-15)
 **Success Gates**:
-- ⬜ [run] `python3 -I plugins/murmuration/scripts/user_words.py --selftest` passes on Windows, including a typed `\r\n` stored as `\r\n`
-- ⬜ [run] `python3 -I plugins/murmuration/scripts/lab_init.py --selftest` passes on Windows; a lab it writes has 0 CR bytes
-- ⬜ [run] A lab committed with `core.autocrlf=true` and cloned again checks `__statera__/user_words.md` out LF
+- ✅ [run] `python3 -I plugins/murmuration/scripts/user_words.py --selftest` passes on Windows, including a typed `\r\n` stored as `\r\n`: PASS, 51 s (6deb71d)
+- ✅ [run] `python3 -I plugins/murmuration/scripts/lab_init.py --selftest` passes on Windows; a lab it writes has 0 CR bytes: PASS in 0.75-0.88 s, 0 CR bytes across the lab (6deb71d, bffe4f4)
+- ✅ [run] A lab committed with `core.autocrlf=true` and cloned again checks `__statera__/user_words.md` out LF: checked by hand: 0 CR with the block, 8 CR without (4ceb8b7)
 **References**: `__reports__/windows_install/live_windows_findings.md` F1, F2; A3 report
 
 ## Step 1: LF writers
@@ -20,7 +20,7 @@ Pass `newline="\n"` to each text-mode `open(..., "w"|"a")`, self-test writes inc
 ## Step 2: The lab pins its own files to LF
 **Goal**: A lab cloned on Windows with `core.autocrlf=true` checks out LF, so appends never mix endings.
 **Implementation Logic**:
-One `ensure_block(path, mark, block)` (write the file, or append the marked block once, never again once the mark is there); `ensure_ignore` becomes a thin call to it and `ensure_gitattributes(root)` the other. The block (`# Murmuration lab: line endings`): `<store>/** text=auto eol=lf` for each of `STORES` and `__reports__`, and `.ignore text eol=lf`. Runs on init and on the append path (`run`), so 0.3.2 labs get it. Self-test: fresh write, append to an existing `.gitattributes`, idempotent, 0 CR bytes.
+One `ensure_block(path, mark, block)` (write the file, or append the marked block once, never again once the mark is there); `ensure_ignore` becomes a thin call to it and `ensure_gitattributes(root)` the other. The block (`# Murmuration lab: line endings`): `<store>/** text=auto eol=lf` for each of `STORES` and `__reports__`, and `.ignore` and `.gitattributes` themselves (`text eol=lf`). Runs on init and on the append path (`run`), so 0.3.2 labs get it. Self-test: fresh write, append to an existing `.gitattributes`, idempotent, 0 CR bytes.
 **Deliverables**: `plugins/murmuration/scripts/lab_init.py` (`ensure_block`, `ensure_gitattributes`, `GITATTRIBUTES_MARK`, `GITATTRIBUTES_BLOCK`)
 **Consistency Checks**: `python3 -I plugins/murmuration/scripts/lab_init.py --selftest` (expected: PASS)
 **Commit**: `fix(lab_init): pin the lab's own files to LF in .gitattributes`

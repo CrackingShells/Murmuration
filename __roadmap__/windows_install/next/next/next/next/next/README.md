@@ -16,7 +16,7 @@ Murmuration observed working in a real Windows session.
 ```mermaid
 graph TD
     live_session[Windows install and session from Nest]:::done
-    next[Windows 0.3.3 fixes]:::amendment
+    next[Windows 0.3.3 fixes]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -28,7 +28,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `live_session.md` | 📄 Leaf Task | ✅ Done |
-| `next/` | 📁 Directory | 🔵 Amendment |
+| `next/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

@@ -15,9 +15,9 @@ CI checks what the fix leaves built, and the docs say it.
 ## Status
 ```mermaid
 graph TD
-    text_io_rule[Newline rule on every script]:::planned
-    ci_workflow[CI: version lockstep and Windows self-tests]:::planned
-    docs[Requirements and versioning docs]:::planned
+    text_io_rule[Newline rule on every script]:::done
+    ci_workflow[CI: version lockstep and Windows self-tests]:::done
+    docs[Requirements and versioning docs]:::inprogress
     next[Verification]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,9 +29,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `text_io_rule.md` | 📄 Leaf Task | ⬜ Planned |
-| `ci_workflow.md` | 📄 Leaf Task | ⬜ Planned |
-| `docs.md` | 📄 Leaf Task | ⬜ Planned |
+| `text_io_rule.md` | 📄 Leaf Task | ✅ Done |
+| `ci_workflow.md` | 📄 Leaf Task | ✅ Done |
+| `docs.md` | 📄 Leaf Task | 🔄 In Progress |
 | `next/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

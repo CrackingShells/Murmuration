@@ -4,8 +4,8 @@
 **Pre-conditions**:
 - [ ] `lab_files`, `lab_status_paths`, `budget_fixes`, `version_stamp` done (each fixed its own writes)
 **Success Gates**:
-- ⬜ [run] `python3 -I plugins/murmuration/scripts/check_text_io.py` is clean and its `--selftest` passes
-- ⬜ [run] Mutation: removing one `newline=` from `lab_init.py` is flagged
+- ✅ [run] `python3 -I plugins/murmuration/scripts/check_text_io.py` is clean and its `--selftest` passes: clean over 80 writes; selftest PASS (03f560f)
+- ✅ [run] Mutation: removing one `newline=` from `lab_init.py` is flagged: flagged at lab_init.py:292
 **References**: findings F1; `check_text_io.py` `_newline_findings`, `HASHED`
 
 ## Step 1: Widen the rule

@@ -4,10 +4,10 @@
 **Pre-conditions**:
 - [x] A3 approved (Eliott, 2026-12-15)
 **Success Gates**:
-- ⬜ [run] `python3 -I plugins/murmuration/scripts/budget.py --selftest` passes on Windows (4 concurrent hooks at the ceiling: one block)
-- ⬜ [run] With `MURMURATION_EXE` set to a Windows build, the same 4-way case against the binary gives one block
-- ⬜ [run] `cargo test` passes; the Python and Rust notes agree byte for byte for `C:\lab` and `/lab`
-- ⬜ [static] Lock timing measured (4 concurrent fallback hooks; sleep chosen from it), recorded in Progress
+- ✅ [run] `python3 -I plugins/murmuration/scripts/budget.py --selftest` passes on Windows (4 concurrent hooks at the ceiling: one block): PASS 3/3, about 6 s (b4d501a)
+- ✅ [run] With `MURMURATION_EXE` set to a Windows build, the same 4-way case against the binary gives one block: PASS 3/3; without `lock.lock()?` 3/5 runs fail
+- ✅ [run] `cargo test` passes; the Python and Rust notes agree byte for byte for `C:\lab` and `/lab`: cargo test 7/7; notes compared for `C:\lab`, `C:\` and `/lab` (39a9427)
+- ✅ [static] Lock timing measured (4 concurrent fallback hooks; sleep chosen from it), recorded in Progress: 4 hooks per batch, median: no lock 91-167 ms with 2-4 blocks in 30-48% of rounds; poll 1/5/20 ms 0.18-0.25 s, one block; `LK_LOCK` 3.3 s; binary 0.1 s; uncontended hook 70.4 against 71.2 ms. Chose 5 ms
 **References**: findings F6, F8; `budget.rs` `handle` (`File::lock`)
 
 ## Step 1: One separator in the start note
