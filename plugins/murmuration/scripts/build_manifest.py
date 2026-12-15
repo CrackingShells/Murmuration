@@ -3,7 +3,7 @@
 
 Python standard library only. CI builds one binary per target in ALL_TARGETS, copies it to bin/<target>/<binary_name(target)> and writes the manifest; nothing else writes bin/.
 
-    python3 -I scripts/build_manifest.py [--root DIR] [--expect-targets t1,t2,...]   write bin/manifest.json
+    python3 -I scripts/build_manifest.py [--root DIR] [--expect-targets t1,t2,...] [--version V]   write bin/manifest.json
     python3 -I scripts/build_manifest.py binary-name <target>                         print murmuration.exe for a Windows triple, murmuration otherwise
     python3 -I scripts/build_manifest.py [--root DIR] sources-hash                    print rust_sources_sha256 (the combined hash of the Rust sources)
     python3 -I scripts/build_manifest.py --selftest
@@ -14,7 +14,7 @@ does not put there: a folder that is not in ALL_TARGETS, a file in bin/<t>/ that
 
 The manifest holds the sha256 of each bin/<target>/<binary_name(target)>, the sha256 of scripts/budget.py, handback.py and run_hook.py (`scripts_sha256`), the sha256 of each Rust
 source file (the allowlist in RUST_FILES, rust/.cargo/** and rust/src/**/*.rs) and one hash over those (`rust_sources_sha256`). scripts/install_binary.py installs a binary only when all of them still match the
-tree it runs in. `sources_hash()`, `binary_name()` and `host_target()` are what the installer imports, so every side uses one definition.
+tree it runs in. With --version it also records `version`: the MURMURATION_VERSION CI stamped into the binaries, which the release job checks against the version it cuts (the installer ignores it). `sources_hash()`, `binary_name()` and `host_target()` are what the installer imports, so every side uses one definition.
 """
 import argparse
 import hashlib
@@ -102,20 +102,24 @@ def bin_problems(root):
     return problems
 
 
-def build(root):
+def build(root, version=None):
     binaries = present_binaries(root)
     per, combined = sources_hash(root)
-    return {"format": 2, "binaries": binaries,
-            "scripts_sha256": {n: sha256_file(os.path.join(root, "scripts", n)) for n in SCRIPTS},
-            "rust_sources": per, "rust_sources_sha256": combined}
+    m = {"format": 2, "binaries": binaries,
+         "scripts_sha256": {n: sha256_file(os.path.join(root, "scripts", n)) for n in SCRIPTS},
+         "rust_sources": per, "rust_sources_sha256": combined}
+    if version:   # empty means unstamped, as in main.rs; the installer ignores the key, so the format stays 2
+        m["version"] = version
+    return m
 
 
-def write_manifest(root, expect=None):
-    """Write bin/manifest.json and return (exit code, stdout line, stderr line). With `expect` (a collection of triples) nothing is written unless the targets present equal it."""
+def write_manifest(root, expect=None, version=None):
+    """Write bin/manifest.json and return (exit code, stdout line, stderr line). With `expect` (a collection of triples) nothing is written unless the targets present equal it.
+    `version` is the release the binaries were stamped with (MURMURATION_VERSION at build time)."""
     problems = bin_problems(root)
     if problems:
         return 1, "", "build_manifest: manifest not written: unexpected content in bin/: " + "; ".join(problems)
-    m = build(root)
+    m = build(root, version)
     if expect is not None:
         want, have = set(expect), set(m["binaries"])
         if want != have:
@@ -128,7 +132,7 @@ def write_manifest(root, expect=None):
     dest = os.path.join(root, "bin", "manifest.json")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = "%s.tmp%d" % (dest, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:   # LF on Windows too: the file is committed
         json.dump(m, fh, indent=2, sort_keys=True)
         fh.write("\n")
     os.replace(tmp, dest)
@@ -150,6 +154,7 @@ def main(argv=None):
     ap.add_argument("command", nargs="*", metavar="binary-name TARGET | sources-hash", help="a subcommand; none writes the manifest")
     ap.add_argument("--root", default=PLUGIN_ROOT, help="the plugin tree (default: the one this script is in)")
     ap.add_argument("--expect-targets", default=None, metavar="t1,t2,...", help="write only when exactly these targets have a binary under bin/")
+    ap.add_argument("--version", default=None, metavar="V", help="record V as the manifest's version: the MURMURATION_VERSION the binaries were built with")
     ap.add_argument("--selftest", action="store_true", help="check this script on a temporary tree")
     a = ap.parse_intermixed_args(argv)
     if a.selftest:
@@ -168,7 +173,7 @@ def main(argv=None):
     if cmd:
         ap.error("unknown command %r" % " ".join(cmd))
     expect = None if a.expect_targets is None else [t.strip() for t in a.expect_targets.split(",") if t.strip()]
-    code, out, err = write_manifest(a.root, expect)
+    code, out, err = write_manifest(a.root, expect, a.version)
     if err:
         sys.stderr.write(err + "\n")
     if out:
@@ -255,6 +260,11 @@ def selftest():
         m = json.load(open(manifest, encoding="utf-8"))
         assert sorted(m["binaries"]) == ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]
         assert cli("--root", root, "sources-hash") == (0, m["rust_sources_sha256"] + "\n", "") and cli("sources-hash", "--root", root)[1] == m["rust_sources_sha256"] + "\n"
+        # --version is recorded as given and absent without it; it moves no hash; the committed file is LF on every OS
+        assert "version" not in m and b"\r" not in open(manifest, "rb").read()
+        assert cli("--root", root, "--version", "0.3.3")[0] == 0
+        stamped = json.load(open(manifest, encoding="utf-8"))
+        assert stamped.pop("version", None) == "0.3.3" and stamped == m, stamped
         put("rust/src/main.rs", b"changed")
         assert cli("--root", root, "sources-hash")[1] != m["rust_sources_sha256"] + "\n"
         # the source set: the allowlist, recursively, with "/" keys; strays do not count
