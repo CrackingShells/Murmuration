@@ -389,6 +389,17 @@ jobs:
               print("::error::" + e)
           sys.exit(1 if errors else 0)
           PY
+      # the scripts' self-tests under a Windows code page, `\` paths, CRLF text mode and no fcntl, which only this row has; the budget one also runs its parallel ceiling case against the binary assembled above. install_binary's is POSIX-only (its stand-in binary is a shell script)
+      - name: The script self-tests pass (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        run: |
+          set -euo pipefail
+          export MURMURATION_EXE="$GITHUB_WORKSPACE/$PLUGIN/bin/$TARGET/murmuration.exe"
+          for s in user_words lab_init lab_status budget handback resume_brief build_manifest; do
+            start=$SECONDS
+            python3 -I "$PLUGIN/scripts/$s.py" --selftest
+            echo "== $s: $((SECONDS - start)) s"
+          done
 
   commit_back:
     needs: [changes, install_smoke]
