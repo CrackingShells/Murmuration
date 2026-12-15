@@ -2,14 +2,14 @@
 
 **Goal**: Murmuration from this branch runs live on Windows with `python3` reachable; the banner drops "known bug".
 **Pre-conditions**:
-- [ ] `verify` done
-- [ ] Eliott restarted the Claude app (and its remote server) so `python3` is on the hooks' PATH
+- [x] `verify` done
+- [x] `python3` on the hooks' PATH: no restart needed, the app's remote server already passes `~/.local/bin` to its sessions
 **Success Gates**:
-- ⬜ [behavioral] SessionStart installs `murmuration.exe` silently; `murmuration.exe --version` prints the dev version
-- ⬜ [behavioral] `/lab <question>` runs unaided; a typed prompt lands in `__statera__/user_words.md` with LF endings
-- ⬜ [behavioral] Two or more parallel explorers with a small budget reach the ceiling: one block per batch, no hook error
-- ⬜ [behavioral] `/lab-status` shows `/` paths; a resumed session shows the resume brief
-- ⬜ [static] Observation report on running dev copies written
+- ✅ [behavioral] SessionStart installs `murmuration.exe` silently; `murmuration.exe --version` prints the dev version (fresh install, no output, 1.4 s; `murmuration 0.3.3-dev`)
+- ✅ [behavioral] `/lab <question>` runs unaided; a typed prompt lands in `__statera__/user_words.md` with LF endings (`/lab` in 8 s; a three-line prompt stored as typed, 0 CR in every file the scripts wrote)
+- ✅ [behavioral] Two or more parallel explorers with a small budget reach the ceiling: one block per batch, no hook error (3 explorers at USD 0.10: one ceiling note each, at 101 %, 105 % and 125 %, then a hand-back; 0 failed hooks in 78 runs)
+- ✅ [behavioral] `/lab-status` shows `/` paths; a resumed session shows the resume brief (9 puzzles, each listed once)
+- ✅ [static] Observation report on running dev copies written (`__reports__/windows_install/dev_copy_observation.md`)
 **References**: findings checklist; A3 report
 
 ## Step 1: Dev copy and the live checklist
