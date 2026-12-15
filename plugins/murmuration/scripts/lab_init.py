@@ -247,14 +247,20 @@ def describe_index(report, root):
     return "the colgrep index of the lab was already there and up to date (%s)" % detail
 
 
+def colgrep_argv():
+    """The command that runs colgrep, as a list, or None when it is not installed. The self-test swaps it for a fake."""
+    exe = shutil.which("colgrep")
+    return [exe] if exe else None
+
+
 def build_index(root):
     """Build the colgrep index of the lab once. Returns one line saying what happened; never raises."""
-    exe = shutil.which("colgrep")
-    if not exe:
+    argv = colgrep_argv()
+    if not argv:
         return ("colgrep is not installed: no index built. Search `__instrumenta__/` with Glob and read the first line "
                 "of each file")
     try:
-        out = subprocess.run([exe, "init", "-y", "--color", "never", os.path.abspath(root)], capture_output=True,
+        out = subprocess.run(argv + ["init", "-y", "--color", "never", os.path.abspath(root)], capture_output=True,
                              text=True, errors="replace", timeout=INDEX_TIMEOUT, encoding="utf-8")
     except (OSError, subprocess.SubprocessError) as err:
         return "colgrep index not built (%s); a first search builds it" % type(err).__name__
@@ -421,7 +427,7 @@ def selftest():
                 "__statera__", "__pondus__", "__scrupuli__", "__design__", "__instrumenta__", "__reports__")) +
             "__statera__/user_words.md -text\n.ignore text eol=lf\n.gitattributes text eol=lf\n")
         assert any(d.startswith("wrote .gitattributes") for d in done), done
-        assert any(d.startswith("built the colgrep index of the lab") for d in done) == bool(shutil.which("colgrep")), done
+        assert any(d.startswith("built the colgrep index of the lab") for d in done) == bool(colgrep_argv()), done
         # Every file of the new lab is LF on every OS: a Windows text-mode write puts a CR before each LF.
         crlf = {}
         for dirpath, _, files in os.walk(proj):
@@ -443,7 +449,7 @@ def selftest():
         assert sub.startswith("no new colgrep index: the lab is inside the index of %s, which" % tmp) and "subdir" not in sub, sub
         assert say("Index is up to date for %s (0 files)\n" % here).startswith("no colgrep index: colgrep found no files"), "0 files is not an index"
         assert say("something new\n").startswith("ran `colgrep init`; it said: something new")
-        if shutil.which("colgrep"):
+        if colgrep_argv():
             case_parent = os.path.join(tmp, "indexed-parent")
             case_lab = os.path.join(case_parent, "lab")
             os.makedirs(case_lab)
@@ -458,8 +464,8 @@ def selftest():
             print("SELFTEST lab in a parent:  " + joined_line)
             assert joined_line.startswith("no new colgrep index: the lab is inside the index of ") and "built" not in joined_line.split(":")[0], joined_line
             assert os.path.realpath(case_parent) in joined_line, joined_line
-            subprocess.run(["colgrep", "clear", "--color", "never", case_parent], capture_output=True)
-        if shutil.which("colgrep"):
+            subprocess.run(colgrep_argv() + ["clear", "--color", "never", case_parent], capture_output=True)
+        if colgrep_argv():
             # what colgrep lists for the lab: instruments and the lab's own notes in; hand-backs, raw runs, tables out
             for rel, text in (("__instrumenta__/walk_logs.py", '"""Walks log files and tallies lines per file."""\ndef walk(): pass\n'),
                               ("__statera__/handbacks/a-1.md", "# hand-back\nWalks log files and tallies lines per file.\n"),
@@ -470,35 +476,30 @@ def selftest():
                 os.makedirs(os.path.dirname(os.path.join(proj, rel)), exist_ok=True)
                 with open(os.path.join(proj, rel), "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
-            hit = subprocess.run(["colgrep", "search", "walks log files and tallies lines per file", "-k", "50", "-l", "--color", "never", proj],
+            hit = subprocess.run(colgrep_argv() + ["search", "walks log files and tallies lines per file", "-k", "50", "-l", "--color", "never", proj],
                                  capture_output=True, text=True, encoding="utf-8").stdout
-            listed = {os.path.relpath(x.strip(), os.path.realpath(proj)) for x in hit.splitlines() if x.strip()}
+            listed = {os.path.relpath(x.strip(), os.path.realpath(proj)).replace(os.sep, "/") for x in hit.splitlines() if x.strip()}
             assert {"__instrumenta__/walk_logs.py", "notes/walk_notes.md", "data/derived/walk_table.py", "notes/check.txt"} <= listed, hit
             assert not any(x.startswith(("__statera__/handbacks", "data/raw")) for x in listed), hit
-            subprocess.run(["colgrep", "clear", "--color", "never", proj], capture_output=True)
+            subprocess.run(colgrep_argv() + ["clear", "--color", "never", proj], capture_output=True)
             for rel in ("__statera__/handbacks", "data", "notes"):
                 shutil.rmtree(os.path.join(proj, rel))
             os.remove(os.path.join(proj, "__instrumenta__", "walk_logs.py"))
-        # colgrep output that is not UTF-8 must not stop the init (a ValueError would read as bad settings)
-        fake_bin = os.path.join(tmp, "fake-bin")
-        os.makedirs(fake_bin)
-        with open(os.path.join(fake_bin, "colgrep"), "w", encoding="utf-8", newline="\n") as fh:
-            fh.write("#!/bin/sh\nprintf '\\377\\376 odd' >&2\n")
-        os.chmod(os.path.join(fake_bin, "colgrep"), 0o755)
-        save_path = os.environ["PATH"]
-        os.environ["PATH"] = fake_bin
+        # colgrep through its seam, a Python stand-in that runs on every OS (a shell script on PATH does not run on Windows)
+        fake = os.path.join(tmp, "fake_colgrep.py")
+        with open(fake, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write('import sys\nsys.stderr.buffer.write(b"\\xff\\xfe odd")\n')
+        real_argv = colgrep_argv
         try:
+            # colgrep output that is not UTF-8 must not stop the init (a ValueError would read as bad settings)
+            globals()["colgrep_argv"] = lambda: [sys.executable, fake]
             odd = build_index(proj)
             assert odd.startswith("ran `colgrep init`; it said:") and "odd" in odd, odd
-        finally:
-            os.environ["PATH"] = save_path
-        # colgrep absent: no index, a line that says so, and the lab is made all the same
-        save_path = os.environ["PATH"]
-        os.environ["PATH"] = os.path.join(tmp, "empty-bin")
-        try:
+            # colgrep absent: no index, a line that says so, and the lab is made all the same
+            globals()["colgrep_argv"] = lambda: None
             assert "not installed" in build_index(proj) and "Glob" in build_index(proj)
         finally:
-            os.environ["PATH"] = save_path
+            globals()["colgrep_argv"] = real_argv
         # The first wave note is open to the status scripts, and the lab is readable by them.
         import lab_status
         assert lab_status.current_wave(proj)[0] == 1 and lab_status.open_puzzles(proj) == []
