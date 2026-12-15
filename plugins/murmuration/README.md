@@ -62,8 +62,8 @@ settings files still wait for your approval.
    - `__statera__/`, holding `user_words.md` (your question, dated, kept as you typed it) and
      `wave-01.md`, the first wave note;
    - `__design__/framing.md`, a framing stub for the principal investigator;
-   - `__pondus__/` (claims), `__scrupuli__/` (puzzles) and `__instrumenta__/` (helper scripts);
-   - a block in `.ignore` that leaves hand-backs and raw data out of search;
+   - `__pondus__/` (claims), `__scrupuli__/` (puzzles) and `__instrumenta__/` (helper scripts);   - a block in `.ignore` that leaves hand-backs and raw data out of search;
+   - a block in `.gitattributes` that keeps the lab's files LF in a clone on any OS;
    - the deny rules `Bash(pkill:*)` and `Bash(killall:*)` in `.claude/settings.local.json`
      (personal settings; keep that file out of version control).
 
@@ -91,13 +91,22 @@ Then start a new session. An update arrives only when the plugin's version numbe
 
 - Claude Code 2.1.295 or later.
 - macOS or Linux (x86_64 or arm64), or Windows (x86_64; tested), with
-  Python 3 (standard library only). On Windows it must be reachable as `python3` on PATH: Microsoft
-  Store Python provides that name, but a python.org-only install has only `python` and `py`, so add a
-  `python3` alias. Stock Windows ships a Store `python3.exe` App Execution Alias that prints "Python
-  was not found" and exits 9009; that stub counts as no `python3`. A real `python3` must come before
-  `WindowsApps` on PATH, or turn the alias off (Settings, Apps, Advanced app settings, App execution
-  aliases). Without a real one, the install, resume-brief and user-words hooks fail without
-  blocking, and the budget and hand-back hooks error.
+  Python 3 (standard library only) reachable as `python3`, the name the hooks and skills call.
+  macOS and Linux usually have it. On Windows, Microsoft Store Python or
+  `uv python install 3.13 --default` followed by `uv tool update-shell` provides `python3`; a python.org install has only `python` and `py`,
+  so add a `python3` alias. `py.exe` with no Python installed counts as no Python, and so does the
+  Store `python3.exe` App Execution Alias that stock Windows ships, which prints "Python was not
+  found" and exits 9009. Without Store Python, a real `python3` must come before `WindowsApps` on PATH, or turn the alias
+  off (Settings, Apps, Advanced app settings, App execution aliases). After installing Python,
+  restart the Claude app, and the remote Claude Code server too if you work on an SSH host: hooks
+  find `python3` on the PATH of the process that started them, which `env.PATH` in settings does not
+  change.
+
+Without a real `python3`, `/lab` and `/lab-status` do not run, and the install, resume-brief and
+user-words hooks fail without blocking. The user-words hook runs in the background, so when it fails
+nothing is shown and your words go unrecorded. The budget and hand-back hooks run the installed
+binary: once a session with `python3` has installed it, only the rare event the binary hands to the
+Python hooks needs Python; until then they fail without blocking.
 
 Source, documentation and the research record of how the plugin was designed:
 <https://github.com/CrackingShells/Murmuration>. Licence: AGPL-3.0-only (`LICENSE`).

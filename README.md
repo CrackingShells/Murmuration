@@ -100,29 +100,39 @@ hands back without its findings report is asked once to write it.
 | `__pondus__/` | One file per claim, with each verifier's verdict |
 | `__scrupuli__/` | Each agent's puzzles |
 
-`/lab` also writes a `.ignore` and builds the colgrep index of the lab once. The `.ignore` hides the
-hand-back copies, `raw/`, `runs/` and `generated/` folders from Grep and colgrep (Glob still lists
-everything). Workers search `__instrumenta__/` for a script before writing one. A scratch lab you will
-delete: start Claude Code in it with `COLGREP_DATA_DIR=<folder>/.colgrep`.
+`/lab` also writes a `.ignore` and a `.gitattributes` block, and builds the colgrep index of the lab
+once. The `.ignore` hides the hand-back copies, `raw/`, `runs/` and `generated/` folders from Grep and
+colgrep (Glob still lists everything). The `.gitattributes` block keeps the lab's files LF in a clone
+on any OS, and `user_words.md` byte for byte. Workers search `__instrumenta__/` for a script before
+writing one. A scratch lab you will delete: start Claude Code in it with
+`COLGREP_DATA_DIR=<folder>/.colgrep`.
 
 ## Requirements
 
 - Claude Code 2.1.295 or later.
 - macOS or Linux (x86_64 or arm64), or Windows (x86_64; tested).
-- Python 3 (standard library only) for the hooks and the status script. On Windows it must be
-  reachable as `python3` on PATH: Microsoft Store Python provides that name, but a python.org-only
-  install has only `python` and `py`, so add a `python3` alias. Stock Windows ships a Store
-  `python3.exe` App Execution Alias that prints "Python was not found" and exits 9009; that stub
-  counts as no `python3`. A real `python3` must come before `WindowsApps` on PATH, or turn the alias
-  off (Settings, Apps, Advanced app settings, App execution aliases). Without a real one, the
-  install, resume-brief and user-words hooks fail without blocking, and the budget and hand-back
-  hooks error.
+- Python 3 (standard library only), reachable as `python3`: the hooks, `/lab` and `/lab-status`
+  call it by that name. macOS and Linux usually have it. On Windows, Microsoft Store Python or
+  `uv python install 3.13 --default` followed by `uv tool update-shell` provides `python3`; a python.org install has only `python` and
+  `py`, so add a `python3` alias. `py.exe` with no Python installed counts as no Python, and so does
+  the Store `python3.exe` App Execution Alias that stock Windows ships, which prints "Python was not
+  found" and exits 9009. Without Store Python, a real `python3` must come before `WindowsApps` on PATH, or turn the alias
+  off (Settings, Apps, Advanced app settings, App execution aliases). After installing Python,
+  restart the Claude app, and the remote Claude Code server too if you work on an SSH host: hooks
+  find `python3` on the PATH of the process that started them, which `env.PATH` in settings does not
+  change.
+
+Without a real `python3`, `/lab` and `/lab-status` do not run, and the install, resume-brief and
+user-words hooks fail without blocking. The user-words hook runs in the background, so when it fails
+nothing is shown and your words go unrecorded.
 
 The hooks run a small Rust program, `murmuration`, built by CI for each platform and installed at
 session start into the plugin's data folder. It is installed only when its hash, the hashes of the
 sources it was built from, and a self-test against the Python hooks all agree; otherwise the Python
 hooks run instead, which is correct and slower, and the session is told why. On Windows there is no
-such fallback: the budget and hand-back hooks stay off until a binary installs.
+such fallback: the budget and hand-back hooks fail, without blocking, until a binary installs.
+Installing it needs `python3` once; after that, the budget and hand-back hooks run from the binary,
+and only the rare event it hands to the Python hooks needs `python3`.
 
 ## Tools by role
 
@@ -183,14 +193,13 @@ the repository root until this release).
 
 ## Maintainers
 
-- **CI owns `plugins/murmuration/bin/`.** A push to `main` that touches `plugins/murmuration/rust/`
-  or `plugins/murmuration/scripts/` builds the binary for five targets, checks each one against the
-  Python hooks, smoke-installs it, and commits the result as `build(bin): …`. Do not commit binaries
-  by hand.
-- **Bump the version only after the binaries.** Raise `version` in
-  `plugins/murmuration/.claude-plugin/plugin.json` only once CI's `build(bin)` commit for the same
-  sources is on `main`. Installed copies refresh only when the version changes, and a bump ahead of
-  the binaries ships the Python fallback.
+- **CI owns `plugins/murmuration/bin/`.** A push to `main` that touches `plugins/murmuration/rust/`,
+  `scripts/` or `hooks/`, or that cuts a release, builds the binary for five targets, checks each one
+  against the Python hooks, smoke-installs it, and commits the result as `build(bin): …`. Do not
+  commit binaries by hand.
+- **The binary prints its release.** CI stamps the version the merge will cut into each binary
+  (`MURMURATION_VERSION`) and records it in `bin/manifest.json`; the release job tags nothing whose
+  binaries print another. Never edit `version` in `plugin.json`: CI bumps it (`CONTRIBUTING.md`).
 - **Dev copy beside the published one.** In this repository and its worktrees, load the working
   tree through a local, untracked marketplace (for example `murmuration-local`, a root
   `.claude-plugin/marketplace.json` whose source is `./plugins/murmuration`), installed at local
