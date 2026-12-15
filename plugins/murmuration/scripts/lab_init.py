@@ -175,14 +175,14 @@ def ensure_ignore(root):
     """
     path = os.path.join(root, IGNORE_FILE)
     if not os.path.exists(path):
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(IGNORE_BLOCK)
         return "wrote %s (paths colgrep leaves out of the index)" % IGNORE_FILE
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     if IGNORE_MARK in text:
         return None
-    with open(path, "a", encoding="utf-8") as fh:
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
         fh.write(("" if text.endswith("\n") or not text else "\n") + IGNORE_BLOCK)
     return "added the lab's block to the existing %s" % IGNORE_FILE
 
@@ -252,7 +252,7 @@ def initialize(root, question, now=None, index=True):
         done.append("kept the existing __design__/framing.md (the team's briefs expect the research-loop "
                     "framing format: question, notation, scope, rules)")
     else:
-        with open(framing, "w", encoding="utf-8") as fh:
+        with open(framing, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(template("framing.md"))
         done.append("wrote __design__/framing.md (a stub for the PI to fill in)")
     note = ensure_ignore(root)
@@ -262,12 +262,12 @@ def initialize(root, question, now=None, index=True):
     done.append("recorded the question in __statera__/user_words.md")
     wave = os.path.join(root, "__statera__", "wave-01.md")
     if not os.path.exists(wave):
-        with open(wave, "w", encoding="utf-8") as fh:
+        with open(wave, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(first_wave_note(question, now.strftime("%Y-%m-%d")))
         done.append("wrote __statera__/wave-01.md")
     notes = merge_settings(settings, shared)
     os.makedirs(os.path.dirname(settings_path), exist_ok=True)
-    with open(settings_path, "w", encoding="utf-8") as fh:
+    with open(settings_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(settings, fh, indent=2)
         fh.write("\n")
     local = ".claude/settings.local.json"
@@ -314,7 +314,7 @@ def restore_settings(root):
     notes = merge_settings(settings, shared)
     if json.dumps(settings, sort_keys=True) != before:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(settings, fh, indent=2)
             fh.write("\n")
     return [".claude/settings.local.json: " + n for n in notes]
@@ -361,9 +361,9 @@ def selftest():
         # Shared settings are never written; pre-existing personal settings are merged, not replaced.
         os.makedirs(os.path.join(proj, ".claude"))
         shared_text = json.dumps({"model": "opus", "permissions": {"allow": ["Read"]}})
-        with open(os.path.join(proj, SHARED_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, SHARED_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(shared_text)
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"env": {"A": "1"}, "permissions": {"allow": ["Edit"], "deny": ["Bash(pkill:*)"]}}, fh)
         mode, done = run(proj, question)
         assert mode == "init", mode
@@ -388,6 +388,15 @@ def selftest():
         assert os.path.isdir(os.path.join(proj, "__instrumenta__")) and load(os.path.join(proj, IGNORE_FILE)) == IGNORE_BLOCK
         assert any(d.startswith("wrote .ignore") for d in done), done
         assert any(d.startswith("built the colgrep index of the lab") for d in done) == bool(shutil.which("colgrep")), done
+        # Every file of the new lab is LF on every OS: a Windows text-mode write puts a CR before each LF.
+        crlf = {}
+        for dirpath, _, files in os.walk(proj):
+            for name in files:
+                with open(os.path.join(dirpath, name), "rb") as fh:
+                    crlf[os.path.relpath(os.path.join(dirpath, name), proj).replace(os.sep, "/")] = fh.read().count(b"\r")
+        assert {"__statera__/user_words.md", "__statera__/wave-01.md", "__design__/framing.md", IGNORE_FILE,
+                LOCAL_SETTINGS.replace(os.sep, "/")} <= set(crlf), crlf
+        assert not any(crlf.values()), crlf
         # The line follows what colgrep reports (the shapes of its output, then the real command on two cases).
         here = os.path.join(tmp, "lab")
         say = lambda text, folder=here: describe_index(text, folder)
@@ -404,12 +413,12 @@ def selftest():
             case_parent = os.path.join(tmp, "indexed-parent")
             case_lab = os.path.join(case_parent, "lab")
             os.makedirs(case_lab)
-            with open(os.path.join(case_parent, "a.py"), "w", encoding="utf-8") as fh:
+            with open(os.path.join(case_parent, "a.py"), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write("def f(): pass\n")
             fresh_line = build_index(case_parent)  # a folder with no index: one is built
             print("SELFTEST fresh index:      " + fresh_line)
             assert fresh_line.startswith("built the colgrep index of the lab"), fresh_line
-            with open(os.path.join(case_lab, "b.py"), "w", encoding="utf-8") as fh:
+            with open(os.path.join(case_lab, "b.py"), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write("def g(): pass\n")
             joined_line = build_index(case_lab)  # a lab inside the indexed folder: its index is used
             print("SELFTEST lab in a parent:  " + joined_line)
@@ -425,7 +434,7 @@ def selftest():
                               ("data/derived/walk_table.py", '"""Walks log files and tallies lines per file."""\ndef walk3(): pass\n'),
                               ("notes/walk_notes.md", "# notes\nWalks log files and tallies lines per file.\n")):
                 os.makedirs(os.path.dirname(os.path.join(proj, rel)), exist_ok=True)
-                with open(os.path.join(proj, rel), "w", encoding="utf-8") as fh:
+                with open(os.path.join(proj, rel), "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
             hit = subprocess.run(["colgrep", "search", "walks log files and tallies lines per file", "-k", "50", "-l", "--color", "never", proj],
                                  capture_output=True, text=True, encoding="utf-8").stdout
@@ -439,7 +448,7 @@ def selftest():
         # colgrep output that is not UTF-8 must not stop the init (a ValueError would read as bad settings)
         fake_bin = os.path.join(tmp, "fake-bin")
         os.makedirs(fake_bin)
-        with open(os.path.join(fake_bin, "colgrep"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(fake_bin, "colgrep"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("#!/bin/sh\nprintf '\\377\\376 odd' >&2\n")
         os.chmod(os.path.join(fake_bin, "colgrep"), 0o755)
         save_path = os.environ["PATH"]
@@ -476,7 +485,7 @@ def selftest():
         _, done = run(proj, "restore the instruments")
         assert os.path.isdir(os.path.join(proj, "__instrumenta__")) and load(os.path.join(proj, IGNORE_FILE)) == IGNORE_BLOCK
         assert "created __instrumenta__/" in done and any(d.startswith("wrote .ignore") for d in done), done
-        with open(os.path.join(proj, IGNORE_FILE), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, IGNORE_FILE), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("mine/")
         ensure_ignore(proj)
         ensure_ignore(proj)
@@ -494,14 +503,14 @@ def selftest():
         _, done = run(proj, "and another one")
         assert load(os.path.join(proj, LOCAL_SETTINGS)) == before_text and not any("settings" in d for d in done), done
         # A different agent is kept and reported on append too; invalid settings stop before the append.
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": "mine"}, fh)
         _, done = run(proj, "with another agent")
         assert json.loads(load(os.path.join(proj, LOCAL_SETTINGS)))["agent"] == "mine"
         assert any("kept the existing" in d for d in done), done
         assert json.loads(load(os.path.join(proj, LOCAL_SETTINGS)))["permissions"]["deny"] == DENY
         words_before = load(os.path.join(proj, "__statera__", "user_words.md"))
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("{broken")
         try:
             run(proj, "never recorded")
@@ -509,12 +518,12 @@ def selftest():
         except ValueError:
             pass
         assert load(os.path.join(proj, "__statera__", "user_words.md")) == words_before
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": AGENT, "permissions": {"deny": list(DENY)}}, fh)
         # A different `agent`, in either settings file, is kept and reported.
         other = os.path.join(tmp, "other")
         os.makedirs(os.path.join(other, ".claude"))
-        with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": "mine"}, fh)
         _, done = run(other, "q")
         assert json.loads(load(os.path.join(other, LOCAL_SETTINGS)))["agent"] == "mine"
@@ -522,13 +531,13 @@ def selftest():
         # An `agent` already there, whatever it names, leaves the file byte for byte when nothing else is missing.
         for name in ("mine", AGENT):
             odd_text = '{ "agent":"%s",\n\t"permissions": {"deny": ["Bash(pkill:*)", "Bash(killall:*)"]} }' % name
-            with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+            with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(odd_text)
             run(other, "again " + name)
             assert load(os.path.join(other, LOCAL_SETTINGS)) == odd_text, name
         team = os.path.join(tmp, "team")
         os.makedirs(os.path.join(team, ".claude"))
-        with open(os.path.join(team, SHARED_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(team, SHARED_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": "team-lead"}, fh)
         _, done = run(team, "q")
         assert "agent" not in json.loads(load(os.path.join(team, LOCAL_SETTINGS)))
@@ -537,7 +546,7 @@ def selftest():
         # Invalid personal settings stop the init before anything is written.
         bad = os.path.join(tmp, "bad")
         os.makedirs(os.path.join(bad, ".claude"))
-        with open(os.path.join(bad, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(bad, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("{not json")
         try:
             run(bad, "q")
@@ -548,7 +557,7 @@ def selftest():
         # From scratch: no .claude folder at all, and a framing file the project already has is kept.
         fresh = os.path.join(tmp, "fresh")
         os.makedirs(os.path.join(fresh, "__design__"))
-        with open(os.path.join(fresh, "__design__", "framing.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(fresh, "__design__", "framing.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("my own framing\n")
         _, done = run(fresh, "q")
         fresh_local = json.loads(load(os.path.join(fresh, LOCAL_SETTINGS)))

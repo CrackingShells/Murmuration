@@ -169,7 +169,7 @@ def hook_selftest(root, binary):
             out = []
             for n, (which, event, transcript) in enumerate(steps):
                 if transcript is not None:
-                    with open(tx, "w", encoding="utf-8") as fh:
+                    with open(tx, "w", encoding="utf-8", newline="\n") as fh:
                         fh.write(transcript)
                 cmd = [sys.executable, "-S", "-I", os.path.join(root, "scripts", "run_hook.py"), which] if who == "python" else [binary, which]
                 try:

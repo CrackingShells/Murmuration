@@ -286,7 +286,7 @@ def append_words(root, text, when=None):
     path = os.path.join(folder, FILE_NAME)
     entry = "\n## %s\n\n%s\n" % (when.strftime("%Y-%m-%d %H:%M"), text.rstrip("\n"))
     new = not os.path.exists(path) or os.path.getsize(path) == 0
-    with open(path, "a", encoding="utf-8") as fh:
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:  # LF on every OS; a typed `\r\n` stays `\r\n`
         fh.write((HEADER if new else "") + entry)
     return path
 
@@ -340,7 +340,7 @@ def selftest_origin():
         lab = os.path.join(tmp, "lab")
         os.makedirs(os.path.join(lab, STORE), exist_ok=True)
         tpath = os.path.join(tmp, "t.jsonl")
-        with open(tpath, "w", encoding="utf-8") as fh:
+        with open(tpath, "w", encoding="utf-8", newline="\n") as fh:
             for r in records or []:
                 fh.write(json.dumps(r) + "\n")
             fh.write(raw or "")
@@ -355,7 +355,7 @@ def selftest_origin():
         if late is not None:  # the record reaches the file after the hook has started
             def append():
                 time.sleep(late_after)
-                with open(tpath, "a", encoding="utf-8") as fh:
+                with open(tpath, "a", encoding="utf-8", newline="\n") as fh:
                     fh.write(json.dumps(late) + "\n")
             threading.Thread(target=append).start()
         out, err = proc.communicate(json.dumps(event))
@@ -436,13 +436,13 @@ def selftest_lab_root():
         if git == "dir":
             os.makedirs(os.path.join(path, ".git"), exist_ok=True)
         elif git == "file":  # a linked worktree has a `.git` file
-            with open(os.path.join(path, ".git"), "w", encoding="utf-8") as fh:
+            with open(os.path.join(path, ".git"), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write("gitdir: /elsewhere/.git/worktrees/x\n")
         return path
 
     def transcript(path, cwds, lead=2, pad=0):
         """A session file: `lead` queue records without cwd, `pad` records without cwd, then one record per cwd."""
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             for _ in range(lead + pad):
                 fh.write(json.dumps({"type": "queue-operation", "operation": "enqueue"}) + "\n")
             for cwd in cwds:
@@ -510,12 +510,12 @@ def selftest_lab_root():
         # a head with no cwd within the limit counts as no transcript yet: the payload cwd decides
         assert land(cwd=other, tpath=T("h", [wt], pad=HEAD_LINES), project_dir=main) == ["other"]
         # a damaged head: an unparsable record and a relative cwd are skipped, a later good record is used
-        with open(os.path.join(tmp, "i.jsonl"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "i.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write('{"type":"user","cwd": truncated\n{"type":"user","cwd":"relative/dir"}\n{"cwd":7}\n')
             fh.write(json.dumps({"type": "user", "cwd": wt}) + "\n")
         assert land(cwd=main, tpath=os.path.join(tmp, "i.jsonl"), project_dir=main) == ["wt"]
         # a first line larger than the byte budget is not read in full: the head gives up and the payload cwd decides
-        with open(os.path.join(tmp, "big.jsonl"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "big.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write('{"type":"attachment","pad":"' + "x" * (HEAD_BYTES + 10) + '"}\n')
             fh.write(json.dumps({"type": "user", "cwd": wt}) + "\n")
         assert land(cwd=other, tpath=os.path.join(tmp, "big.jsonl"), project_dir=main) == ["other"]
@@ -675,6 +675,13 @@ def selftest():
                 body = open(path, encoding="utf-8", newline="").read()
                 got = re.split(r"^## \d{4}-\d{2}-\d{2} \d{2}:\d{2}\n\n", body, flags=re.M)[-1][:-1]
             assert got == want, (prompt, got, want)
+    # The file, byte for byte: LF everywhere, and the typed `\r\n` as typed (a Windows text-mode write makes `\r\r\n`).
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, STORE))
+        fire(tmp, "one\r\ntwo")
+        with open(os.path.join(tmp, STORE, FILE_NAME), "rb") as fh:
+            data = fh.read()
+        assert re.fullmatch(re.escape(HEADER.encode()) + rb"\n## \d{4}-\d{2}-\d{2} \d{2}:\d{2}\n\none\r\ntwo\n", data), data
     selftest_lab_root()
     selftest_origin()
     print("PASS user_words")
