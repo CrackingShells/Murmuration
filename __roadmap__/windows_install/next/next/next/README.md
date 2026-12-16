@@ -16,7 +16,7 @@ The install proven in CI on macOS, Linux and Windows, and releases cut by CI.
 ```mermaid
 graph TD
     install[Install path and first Windows session]:::done
-    next[Release]:::inprogress
+    next[Release]:::done
     release_lifecycle[Adopt the writing-release lifecycle]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,7 +29,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `install.md` | 📄 Leaf Task | ✅ Done |
-| `next/` | 📁 Directory | 🔄 In Progress |
+| `next/` | 📁 Directory | ✅ Done |
 | `release_lifecycle.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log

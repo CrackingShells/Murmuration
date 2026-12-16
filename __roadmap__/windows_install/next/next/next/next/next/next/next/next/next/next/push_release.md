@@ -2,13 +2,13 @@
 
 **Goal**: The branch reaches `main` through a reviewed PR and CI cuts 0.3.3 after its `build(bin)` commit.
 **Pre-conditions**:
-- [ ] `live_dev_copy` done
-- [ ] A machine with GitHub credentials (Eliott, on site)
+- [x] `live_dev_copy` done (merged in #5)
+- [x] A machine with GitHub credentials (Eliott's Mac pushed and opened #6; bic-msi pushed nothing)
 **Success Gates**:
-- ⬜ [run] No `fixup!` subject in the pushed range; `cz check --rev-range main..HEAD` passes
-- ⬜ [run] PR green on 5 targets; `preview` prints 0.3.3
-- ⬜ [run] After the merge: `build(bin)` with all 5 targets, binaries print `murmuration 0.3.3`, `chore(release): murmuration 0.3.3`, tag `v0.3.3`, GitHub Release
-- ⬜ [behavioral] Installed from Nest on Windows: data `murmuration.exe --version` prints 0.3.3
+- ✅ [run] No `fixup!` subject in the pushed range; `cz check --rev-range main..HEAD` passes (#5 `commits` job passed, run 49720495273; #6 `commits` passed too)
+- ✅ [run] PR green on 5 targets; `preview` prints 0.3.3 (#5: 5 `build` rows, 3 `install_smoke` rows, `preview`, `title`, `commits` all pass, run 49720495273; the log shows `murmuration 0.3.3` on every target)
+- ✅ [run] After the merge: `build(bin)` with all 5 targets, binaries print `murmuration 0.3.3`, `chore(release): murmuration 0.3.3`, tag `v0.3.3`, GitHub Release (#5 merged as 423afe1, `build(bin)` c828864 with 5 targets, manifest 0.3.3; its push run 49722950917 failed in `release` at step 2, exit 141, `git log | head -20` under pipefail, nothing bumped; fixed by #6, df8d3c1; push run 49727505422 then passed: `build(bin)` c99f68c, `chore(release): murmuration 0.3.3 [skip ci]` 5367f10, annotated tag `v0.3.3` 9de2901, Release https://github.com/CrackingShells/Murmuration/releases/tag/v0.3.3)
+- ✅ [behavioral] Installed from Nest on Windows: data `murmuration.exe --version` prints 0.3.3 (bic-msi, `claude plugin marketplace update cracking-shells`, then `claude plugin update murmuration@cracking-shells --scope project` in `mm_live`: 0.3.2 to 0.3.3; one headless `claude -p` turn ran SessionStart; the data dir's `murmuration.exe --version` printed `murmuration 0.3.3`)
 **References**: CONTRIBUTING lanes (Reviewed PR); writing-release
 
 ## Step 1: Autosquash, push, PR

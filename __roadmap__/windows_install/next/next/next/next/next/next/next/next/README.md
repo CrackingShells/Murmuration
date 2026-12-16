@@ -16,7 +16,7 @@ Every F-line's "Done when" confirmed against the code by an agent that did not w
 ```mermaid
 graph TD
     verify[Verify the 0.3.3 diff]:::done
-    next[Live check]:::inprogress
+    next[Live check]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -28,7 +28,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `verify.md` | 📄 Leaf Task | ✅ Done |
-| `next/` | 📁 Directory | 🔄 In Progress |
+| `next/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
