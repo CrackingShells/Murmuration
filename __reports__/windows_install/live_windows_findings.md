@@ -103,23 +103,23 @@ Pass: `handback`, `resume_brief`, `build_manifest`, `check_text_io`. No `--selft
 ## 0.3.3 decisions
 Taken with Eliott on 2026-12-15 (A3); commits on `fix/windows-0-3-3`.
 
-**F1.** Every text-mode write in the scripts passes `newline="\n"` (6deb71d, 0b8fa8c). The `newline` rule of `check_text_io` now covers every script, not only the three the binary is hashed with (03f560f). A lab also writes a `.gitattributes` block, `# Murmuration lab: line endings`, that pins its stores, `__reports__`, `.ignore` and `.gitattributes` itself to LF; a lab made before 0.3.3 gets it on its next `/lab` (4ceb8b7). Checked by hand: a clone with `autocrlf=true` gives `user_words.md` with 0 CR bytes, against 8 without the block.
+**F1.** Every text-mode write in the scripts passes `newline="\n"` (305b9f7, bb73d7e). The `newline` rule of `check_text_io` now covers every script, not only the three the binary is hashed with (cc1ae02). A lab also writes a `.gitattributes` block, `# Murmuration lab: line endings`, that pins its stores, `__reports__`, `.ignore` and `.gitattributes` itself to LF; a lab made before 0.3.3 gets it on its next `/lab` (484bf16). Checked by hand: a clone with `autocrlf=true` gives `user_words.md` with 0 CR bytes, against 8 without the block.
 
-**F2.** `lab_init` finds colgrep through one seam, `colgrep_argv()`; the self-test swaps in a Python stand-in, so the same cases run on every OS (bffe4f4).
+**F2.** `lab_init` finds colgrep through one seam, `colgrep_argv()`; the self-test swaps in a Python stand-in, so the same cases run on every OS (4334afb).
 
 **F3 (decided by Eliott).** `python3` stays required for now, under that name. Rejected:
 - exec'ing `bin/x86_64-pc-windows-msvc/murmuration.exe` directly: the `hooks.json` rows are shared by every OS, and the install is what checks the binary against the Python hooks;
 - a `python3`, then `python`, then `py` fallback: it needs shell-form rows, which were not probed on Windows.
 
-The READMEs say how to get `python3` on each OS (d379652).
+The READMEs say how to get `python3` on each OS (ac5c51b).
 
-**F4, F7.** README Requirements text (d379652): what counts as no Python, the restart, the silent user-words failure, and that the budget and hand-back hooks need no Python once the binary is installed.
+**F4, F7.** README Requirements text (ac5c51b): what counts as no Python, the restart, the silent user-words failure, and that the budget and hand-back hooks need no Python once the binary is installed.
 
-**F5.** Lockstep: CI stamps the version the push would cut into each binary (`MURMURATION_VERSION`), the manifest records it, and `release` pushes no tag whose binaries print another (1b96c2e, 6bef5a2). A push that releases rebuilds even if the hashed sources did not change; one that releases nothing rebuilds only when they did.
+**F5.** Lockstep: CI stamps the version the push would cut into each binary (`MURMURATION_VERSION`), the manifest records it, and `release` pushes no tag whose binaries print another (47bd6f4, d24a6a4). A push that releases rebuilds even if the hashed sources did not change; one that releases nothing rebuilds only when they did.
 
-**F6.** The start note joins the `__instrumenta__` path with the root's own separator, in `budget.py` and `budget.rs` alike (39a9427).
+**F6.** The start note joins the `__instrumenta__` path with the root's own separator, in `budget.py` and `budget.rs` alike (bb08705).
 
-**F8.** Cause: no `fcntl` on Windows, so the Python fallback took no lock; 4 parallel hooks at the ceiling sent 2 to 4 blocks in 30–48% of rounds. Fix (b4d501a): `msvcrt.LK_NBLCK`, polled every 5 ms. A batch of 4 hooks:
+**F8.** Cause: no `fcntl` on Windows, so the Python fallback took no lock; 4 parallel hooks at the ceiling sent 2 to 4 blocks in 30–48% of rounds. Fix (53732c9): `msvcrt.LK_NBLCK`, polled every 5 ms. A batch of 4 hooks:
 
 | Lock | Time |
 |:--|--:|
@@ -129,9 +129,9 @@ The READMEs say how to get `python3` on each OS (d379652).
 
 An uncontended Python hook is no slower: 70.4 ms against 71.2 ms. With `MURMURATION_EXE` set, the self-test's 4-way ceiling case also runs against the binary. The mutation that drops the lock fails about 60% of runs: it is a race.
 
-**F9.** Cause: `os.path.relpath` gives `\` on Windows. One helper, `_shown`, prints every lab path with `/`, and `resume_brief` imports it (0b8fa8c). The puzzle "listed twice" is by design: the self-test raises the same puzzle twice in one file.
+**F9.** Cause: `os.path.relpath` gives `\` on Windows. One helper, `_shown`, prints every lab path with `/`, and `resume_brief` imports it (bb73d7e). The puzzle "listed twice" is by design: the self-test raises the same puzzle twice in one file.
 
-**CI.** `install_smoke`'s Windows row now runs seven self-tests: `user_words`, `lab_init`, `lab_status`, `budget`, `handback`, `resume_brief`, `build_manifest` (affede9). They take 64 s on a local Windows machine, 51 s of it `user_words`, whose fallback cases wait by design.
+**CI.** `install_smoke`'s Windows row now runs seven self-tests: `user_words`, `lab_init`, `lab_status`, `budget`, `handback`, `resume_brief`, `build_manifest` (144e8b8). They take 64 s on a local Windows machine, 51 s of it `user_words`, whose fallback cases wait by design.
 
 **Still open.**
 - The live session with `python3` on the hook PATH (A3, `live_dev_copy`).
