@@ -606,7 +606,8 @@ jobs:
             echo "::error::the last tag $last is not an ancestor of origin/main ($(git rev-parse --short HEAD)); cz would bump from the wrong baseline. Nothing was released."
             exit 1
           fi
-          git log --oneline "$last..HEAD" | head -20
+          # -20, not `| head -20`: under pipefail, head closing the pipe kills git log with SIGPIPE (exit 141) once the range has more than 20 commits
+          git log --oneline -20 "$last..HEAD"
       - name: 3. The binaries in bin/ were built from this tip's sources
         run: |
           if ! python3 -I .github/scripts/manifest_matches.py; then
