@@ -3,7 +3,7 @@
     "aarch64-apple-darwin": "aaab643d28703729c6a13d80a0f5b1a5aa21e8b140b4d52336eb8a84d68b6e69",
     "aarch64-unknown-linux-gnu": "9817034e0abb3340227ebd2153fdba577a84f7a568870593474a72fc3702aeec",
     "x86_64-apple-darwin": "3a27f6ebfeda3d51f226149c3f3ed4134295b1934115ca2f642ba68e3d23080a",
-    "x86_64-pc-windows-msvc": "d33e93c0137f9ff6b8983fb7b0e773fd8e6aa84b56bc09702eaaa64ef968145d",
+    "x86_64-pc-windows-msvc": "8fb7a6f593f3d5d674c655cc968cc79afbd477126cabb201efd2b3918fd1d598",
     "x86_64-unknown-linux-gnu": "91a690804ee14027417c4f88c34edd9114934728567448bbea16b9b3a940d8f4"
   },
   "format": 2,
