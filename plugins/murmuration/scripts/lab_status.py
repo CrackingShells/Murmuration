@@ -106,6 +106,11 @@ def natural(path):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", path)]
 
 
+def shown_path(path, root):
+    """`path` relative to `root` with `/` between its parts, as the reports print it on every OS (Windows' relpath gives `\\`)."""
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 
 
@@ -177,7 +182,7 @@ def scan_puzzles(root):
     seen = {}  # id -> first file
     pairs = set()
     for path in sorted(glob.glob(os.path.join(root, "__scrupuli__", "*.md")), key=natural):
-        rel = os.path.relpath(path, root)
+        rel = shown_path(path, root)
         current = None
         text = read(path)
         before = len(puzzles)
@@ -576,7 +581,7 @@ def read_claims(root):
     claims = []
     for path in sorted(glob.glob(os.path.join(root, "__pondus__", "*.md")), key=natural):
         info = current_label(read(path), root)
-        info["file"] = os.path.relpath(path, root)
+        info["file"] = shown_path(path, root)
         info["id"] = info["id"] or os.path.splitext(os.path.basename(path))[0]
         claims.append(info)
     by_id = {c["id"]: c for c in claims}
@@ -669,7 +674,12 @@ def first_cwd(path, limit=300):
 
 
 def under(cwd, roots):
-    return bool(cwd) and any(cwd == r or cwd.startswith(r.rstrip("/") + "/") for r in roots)
+    """True when cwd is a root or below one. Compared through normcase: on Windows a transcript's cwd has `\\` and
+    `git worktree list` gives `/`, in any letter case."""
+    if not cwd:
+        return False
+    cwd = os.path.normcase(cwd)
+    return any(cwd == r or cwd.startswith(r.rstrip(os.sep) + os.sep) for r in map(os.path.normcase, roots))
 
 
 def find_sessions(roots):
@@ -809,9 +819,9 @@ class Cache:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             gitignore = os.path.join(os.path.dirname(self.path), ".gitignore")
             if os.path.basename(os.path.dirname(self.path)) == ".harness" and not os.path.exists(gitignore):   # the lab's own state folder; a folder named by $LAB_STATUS_CACHE is left as it is
-                with open(gitignore, "w", encoding="utf-8") as fh:
+                with open(gitignore, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write("*\n")
-            with open(tmp, "w", encoding="utf-8") as fh:
+            with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
                 json.dump({"v": CACHE_VERSION, "files": self.seen}, fh)
             os.replace(tmp, self.path)
         except OSError:
@@ -935,7 +945,7 @@ def report_spend(root):
         base = next((r for r in sorted(roots, key=len, reverse=True) if under(cwd, [r])), None)
         label = "(cwd unknown)" if base is None else "this checkout" if os.path.realpath(base) == here else \
             "main checkout" if os.path.realpath(base) == main_checkout else "worktree " + os.path.basename(base.rstrip("/"))
-        if base is not None and cwd != base:
+        if base is not None and os.path.normcase(cwd) != os.path.normcase(base):
             label += ", sessions started below it"
         usd = sum(r["usd"] for r in s["rows"].values())
         unpriced += sum(r["unpriced"] for r in s["rows"].values())
@@ -999,13 +1009,13 @@ def report(root):
         return "No lab in %s: `__statera__/` is missing. Run `/lab <question>` to start one." % os.path.abspath(root)
     parts = [report_puzzles(root), report_claims(root), report_spend(root)]
     wave = current_wave(root)
-    head = "# Lab status\n\nCurrent wave note: %s" % (os.path.relpath(wave[1], root) if wave else "none")
+    head = "# Lab status\n\nCurrent wave note: %s" % (shown_path(wave[1], root) if wave else "none")
     return head + "\n\n" + "\n\n".join("\n".join(p) for p in parts)
 
 
 def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
 
 
@@ -1049,6 +1059,11 @@ def selftest():
         _write(os.path.join(root, "__statera__", "wave-02.md"),
                "# Wave 02\n\nopened: 2026-01-10\n\n## Puzzle dispositions (at close)\n\n"
                "| S-w02-author-w02-1-1 | followed: w03-c1 |\n")  # open note: does not count
+        # The report names lab paths with `/` whatever the OS separator (Windows' relpath gives `__scrupuli__\...`).
+        text = report(root)
+        listed = [l for l in text.splitlines() if l.startswith("- S-")]
+        assert len(listed) == 5 and all("(__scrupuli__/wave-0" in l and "\\" not in l for l in listed), listed
+        assert "Current wave note: __statera__/wave-02.md\n" in text, text
         found = [(p["file"].split("/")[-1], p["id"]) for p in open_puzzles(root)]
         assert found == [
             ("wave-01-explorer-w01-a.md", "S-w01-explorer-w01-a-3"),
@@ -1587,7 +1602,7 @@ def selftest():
         assert [f for f in os.listdir(os.path.dirname(cache_file)) if f.endswith(".tmp")] == [], "the temporary file is renamed away"
         bbb = os.path.join(sub, "agent-bbb.jsonl")
         before = open(bbb, encoding="utf-8").read()
-        open(bbb, "a", encoding="utf-8").write(record("b2", sonnet, 4, 40))
+        open(bbb, "a", encoding="utf-8", newline="\n").write(record("b2", sonnet, 4, 40))
         grown = spend()
         assert grown != plain, "a longer file is read again"
         os.environ["LAB_STATUS_CACHE"] = "off"
@@ -1595,13 +1610,13 @@ def selftest():
         del os.environ["LAB_STATUS_CACHE"]
         # a size or a time that differs, the other the same: read again (a mutant that compares only one of them must fail here)
         st_ = os.stat(bbb)
-        open(bbb, "a", encoding="utf-8").write(record("b3", sonnet, 4, 40))
+        open(bbb, "a", encoding="utf-8", newline="\n").write(record("b3", sonnet, 4, 40))
         os.utime(bbb, ns=(st_.st_atime_ns, st_.st_mtime_ns))   # longer, with the time it had
         assert spend() != grown, "another size, the same time: read again"
         spend()
         cur = open(bbb, encoding="utf-8").read()
         st_ = os.stat(bbb)
-        open(bbb, "w", encoding="utf-8").write(cur.replace('"output_tokens": 40', '"output_tokens": 41', 1))
+        open(bbb, "w", encoding="utf-8", newline="\n").write(cur.replace('"output_tokens": 40', '"output_tokens": 41', 1))
         os.utime(bbb, ns=(st_.st_atime_ns, st_.st_mtime_ns + 5_000_000_000))   # the same size, another time
         os.environ["LAB_STATUS_CACHE"] = "off"
         fresh = spend()
@@ -1611,7 +1626,7 @@ def selftest():
         for junk in ("{not json", '{"v": 0, "files": {}}', '{"v": %d, "files": 5}' % CACHE_VERSION, "[]",
                      json.dumps(dict(good, v=CACHE_VERSION + 1, files={p: e[:2] + [[], None, None] for p, e in good["files"].items()})),
                      ) + tuple(json.dumps(dict(good, files={p: e[:2] + [bad, e[3], e[4]] for p, e in good["files"].items()})) for bad in (5, [[1]], [["k", "not a dict"]], [["k", {"usage": None}]], [["k", {"model": "m"}]])):   # the last: another version, with emptied entries of the right stamps; then entries that are valid JSON of the right stamps but not what was written (the report reads everything again)
-            open(cache_file, "w", encoding="utf-8").write(junk)
+            open(cache_file, "w", encoding="utf-8", newline="\n").write(junk)
             assert spend() == fresh, "a cache file that is unusable is ignored: " + junk[:40]
             assert json.load(open(cache_file, encoding="utf-8"))["v"] == CACHE_VERSION, "and replaced"
         # a message copied into a second file: merging the copy must not change what the cache holds for the first (a cache that shares the usage dict fails here)
@@ -1634,7 +1649,7 @@ def selftest():
             real_replace(src, dst)
         os.replace = spy
         try:
-            open(cp1, "a", encoding="utf-8").write(record("cm2", sonnet, 1, 7, sid="s7"))
+            open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm2", sonnet, 1, 7, sid="s7"))
             spend()
         finally:
             os.replace = real_replace
@@ -1645,7 +1660,7 @@ def selftest():
         before_bytes = open(cache_file, encoding="utf-8").read()
         os.replace = failing
         try:
-            open(cp1, "a", encoding="utf-8").write(record("cm3", sonnet, 1, 7, sid="s7"))
+            open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm3", sonnet, 1, 7, sid="s7"))
             spend()
         finally:
             os.replace = real_replace
@@ -1661,9 +1676,9 @@ def selftest():
         def racing(path, warnings):
             out = real_parse(path, warnings)
             if path == cp1:
-                open(cp1, "a", encoding="utf-8").write(record("cm4", sonnet, 1, 9, sid="s7"))
+                open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm4", sonnet, 1, 9, sid="s7"))
             return out
-        open(cp1, "a", encoding="utf-8").write(record("cm5", sonnet, 1, 1, sid="s7"))
+        open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm5", sonnet, 1, 1, sid="s7"))
         globals()["parse_transcript"] = racing
         try:
             spend()
@@ -1686,7 +1701,9 @@ def selftest():
         elsewhere = os.path.join(tmp, "elsewhere")
         report_spend(elsewhere)
         assert not os.path.exists(os.path.join(elsewhere, "__statera__")), "a folder that is no lab gets no cache folder"
-        if os.geteuid() != 0:   # a cache that cannot be written is not an error
+        if os.name == "nt":   # chmod cannot make a folder unwritable there
+            print("skipped: unwritable cache check (Windows has no POSIX folder modes)")
+        elif os.geteuid() != 0:   # a cache that cannot be written is not an error
             os.unlink(cache_file)
             os.chmod(os.path.dirname(cache_file), 0o500)
             try:

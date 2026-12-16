@@ -6,11 +6,12 @@
 
 Python opens a text file, and reads a text-mode subprocess pipe, in the locale's code page unless told otherwise (cp1252 on a Windows runner), so a UTF-8 file with one non-ASCII
 byte fails there and passes on macOS and Linux. Findings, for each *.py in DIR (default: this folder):
-  open: a text-mode open(), io.open(), read_text() or write_text() without encoding=
+  open: a text-mode open(), io.open(), os.fdopen(), read_text() or write_text() without encoding=
   subprocess: a subprocess call with text=True or universal_newlines=True and no encoding=
   stdio: a def main( that does not start with _utf8_stdio(), or a _utf8_stdio that does not reconfigure the streams to UTF-8
-  newline: in the scripts the binary is built from (HASHED), a text-mode open() for writing without newline=, or an os.open() for writing without os.O_BINARY. A Windows text file
-           and a C-runtime fd translate "\\n" to "\\r\\n" unless told not to, and the binary writes LF, so the two would write different bytes
+  newline: a text-mode open() or os.fdopen() for writing, or a write_text(), without newline= (or with newline=None), or an os.open() for writing without
+           os.O_BINARY. A Windows text file and a C-runtime fd
+           translate "\\n" to "\\r\\n" unless told not to, so lab files would get CRLF on Windows only, and the binary, which writes LF, would differ from its scripts
 A mode that is not a literal string, or a call that passes **kwargs, cannot be checked and is a finding. Binary opens (a "b" in the mode) are exempt.
 """
 import ast
@@ -20,7 +21,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUBPROCESS_CALLS = ("run", "Popen", "check_output", "check_call", "call")
-HASHED = ("budget.py", "handback.py", "run_hook.py")   # as SCRIPTS in install_binary.py: the files whose output the binary must reproduce byte for byte
 
 
 def _call_name(fn):
@@ -36,17 +36,17 @@ def _findings_for_call(n):
     kws = {k.arg: k.value for k in n.keywords}
     if name is None:
         return []
-    is_open = (name == "open" and owner in (None, "io")) or name in ("read_text", "write_text")
+    is_open = (name == "open" and owner in (None, "io")) or (name == "fdopen" and owner == "os") or name in ("read_text", "write_text")
     is_run = name in SUBPROCESS_CALLS and owner in ("subprocess", "sp")
     if not (is_open or is_run):
         return []
     if None in kws:
         return [("open" if is_open else "subprocess", n.lineno, "%s(**kwargs) cannot be checked" % name)]
     if is_open:
-        if name == "open":
+        if name in ("open", "fdopen"):
             mode = n.args[1] if len(n.args) > 1 else kws.get("mode")
             if mode is not None and not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
-                return [("open", n.lineno, "open() with a mode that is not a literal string")]
+                return [("open", n.lineno, "%s() with a mode that is not a literal string" % name)]
             if mode is not None and "b" in mode.value:
                 return []
         elif name == "read_text" and len(n.args) > 0 or name == "write_text" and len(n.args) > 1:
@@ -61,13 +61,17 @@ def _findings_for_call(n):
 
 
 def _newline_findings(n):
-    """The `newline` findings for one call, in a HASHED script."""
+    """The `newline` findings for one call."""
     name, owner = _call_name(n.func)
     kws = {k.arg: k.value for k in n.keywords}
-    if name == "open" and owner in (None, "io"):
+    newline = n.args[3] if name == "write_text" and len(n.args) > 3 else kws.get("newline")
+    unset = newline is None or isinstance(newline, ast.Constant) and newline.value is None   # newline=None translates too
+    if name == "open" and owner in (None, "io") or name == "fdopen" and owner == "os":
         mode = n.args[1] if len(n.args) > 1 else kws.get("mode")
-        if isinstance(mode, ast.Constant) and isinstance(mode.value, str) and "b" not in mode.value and any(c in mode.value for c in "wax+") and "newline" not in kws:
-            return [("newline", n.lineno, "open() for writing in text mode without newline=")]
+        if isinstance(mode, ast.Constant) and isinstance(mode.value, str) and "b" not in mode.value and any(c in mode.value for c in "wax+") and unset:
+            return [("newline", n.lineno, "%s() for writing in text mode without newline=" % name)]
+    elif name == "write_text" and unset:
+        return [("newline", n.lineno, "write_text() without newline=")]
     elif name == "open" and owner == "os":
         flags = n.args[1] if len(n.args) > 1 else kws.get("flags")
         names = {a.attr for a in ast.walk(flags) if isinstance(a, ast.Attribute)} | {a.value for a in ast.walk(flags) if isinstance(a, ast.Constant)} if flags is not None else set()   # getattr(os, "O_BINARY", 0) counts
@@ -82,13 +86,11 @@ def _calls(node, name):
 
 def check_source(src, label):
     """The findings, as (kind, line, text), for one source text."""
-    tree = ast.parse(src)
+    tree = ast.parse(src, label)
     found = []
     for n in ast.walk(tree):
         if isinstance(n, ast.Call):
-            found += _findings_for_call(n)
-            if os.path.basename(label) in HASHED:
-                found += _newline_findings(n)
+            found += _findings_for_call(n) + _newline_findings(n)
     mains = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"]
     helper = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_utf8_stdio"]
     for m in mains:
@@ -119,33 +121,28 @@ def check_dir(folder):
 
 def selftest():
     bad = {
-        "open": ("def f():\n    open('x')\n", "open('x', 'w')\n", "open('x', mode='a')\n", "import io\nio.open('x')\n", "p.read_text()\n", "p.write_text('x')\n", "open('x', m)\n", "open('x', **kw)\n"),
+        "open": ("def f():\n    open('x')\n", "open('x', 'w')\n", "open('x', mode='a')\n", "import io\nio.open('x')\n", "p.read_text()\n", "p.write_text('x')\n", "open('x', m)\n", "open('x', **kw)\n", "import os\nos.fdopen(fd, 'w')\n"),
         "subprocess": ("import subprocess\nsubprocess.run(['x'], text=True)\n", "import subprocess\nsubprocess.Popen(['x'], universal_newlines=True)\n", "import subprocess\nsubprocess.check_output(['x'], text=True, errors='replace')\n"),
         "stdio": ("def main():\n    pass\n", "def _utf8_stdio():\n    pass\ndef main():\n    _utf8_stdio()\n",
                   "def _utf8_stdio():\n    sys.stdin.reconfigure(encoding='ascii')\ndef main():\n    _utf8_stdio()\n",
                   "def _utf8_stdio():\n    sys.stdin.reconfigure(encoding='utf-8')\ndef main():\n    x = 1\n    _utf8_stdio()\n"),
+        "newline": ("open('x', 'w', encoding='utf-8')\n", "open('x', mode='a', encoding='utf-8')\n", "open('x', 'r+', encoding='utf-8')\n", "import os\nos.open('x', os.O_WRONLY | os.O_APPEND)\n",
+                    "import os\nos.open('x', os.O_CREAT | os.O_EXCL)\n", "p.write_text('x', encoding='utf-8')\n", "import os\nos.fdopen(fd, 'w', encoding='utf-8')\n",
+                    "open('x', 'w', encoding='utf-8', newline=None)\n", "p.write_text('x', 'utf-8', None, None)\n"),
     }
-    bad_hashed = ("open('x', 'w', encoding='utf-8')\n", "open('x', mode='a', encoding='utf-8')\n", "open('x', 'r+', encoding='utf-8')\n", "import os\nos.open('x', os.O_WRONLY | os.O_APPEND)\n", "import os\nos.open('x', os.O_CREAT | os.O_EXCL)\n")
-    good_hashed = ("open('x', 'w', encoding='utf-8', newline='\\n')\n", "open('x', encoding='utf-8')\n", "open('x', 'wb')\n", "import os\nos.open('x', os.O_WRONLY | getattr(os, 'O_BINARY', 0))\n",
-                   "import os\nos.open('x', os.O_WRONLY | BINARY)\n", "import os\nos.open('x', os.O_RDONLY)\n")
-    good = ("open('x', 'rb')\n", "open('x', 'wb')\n", "open('x', encoding='utf-8')\n", "open('x', 'w', encoding='utf-8', errors='replace')\n", "p.read_text(encoding='utf-8')\n", "p.read_text('utf-8')\n",
+    good = ("open('x', 'rb')\n", "open('x', 'wb')\n", "open('x', encoding='utf-8')\n", "open('x', 'w', encoding='utf-8', errors='replace', newline='\\n')\n", "p.read_text(encoding='utf-8')\n", "p.read_text('utf-8')\n",
             "import subprocess\nsubprocess.run(['x'], capture_output=True)\n", "import subprocess\nsubprocess.run(['x'], text=True, encoding='utf-8')\n", "os.open('x', 0)\n",
-            "def _utf8_stdio():\n    sys.stdin.reconfigure(encoding='utf-8')\ndef main():\n    '''doc'''\n    _utf8_stdio()\n")
+            "def _utf8_stdio():\n    sys.stdin.reconfigure(encoding='utf-8')\ndef main():\n    '''doc'''\n    _utf8_stdio()\n",
+            "import os\nos.open('x', os.O_WRONLY | getattr(os, 'O_BINARY', 0))\n", "import os\nos.open('x', os.O_WRONLY | BINARY)\n", "import os\nos.open('x', os.O_RDONLY)\n",
+            "p.write_text('x', encoding='utf-8', newline='\\n')\n", "p.write_text('x', 'utf-8', None, '\\n')\n", "import os\nos.fdopen(fd, 'w', encoding='utf-8', newline='\\n')\n",
+            "import os\nos.fdopen(fd, 'wb')\n", "import os\nos.fdopen(fd, encoding='utf-8')\n", "open('x', 'w', encoding='utf-8', newline='')\n")
     ok = True
     for kind, sources in bad.items():
         for s in sources:
-            kinds = {f[0] for f in check_source(s, "<mutation>")}
+            kinds = {f[0] for f in check_source(s, "lab_init.py")}   # any script, not only those the binary is built from
             if kind not in kinds:
                 ok = False
                 print("FAIL: not caught as %s: %r (caught %s)" % (kind, s, sorted(kinds)))
-    for s in bad_hashed:
-        if "newline" not in {f[0] for f in check_source(s, "budget.py")} or "newline" in {f[0] for f in check_source(s, "lab_init.py")}:
-            ok = False
-            print("FAIL: newline rule wrong for %r" % s)
-    for s in good_hashed:
-        if check_source(s, "handback.py"):
-            ok = False
-            print("FAIL: flagged without cause in a hashed script: %r -> %s" % (s, check_source(s, "handback.py")))
     for s in good:
         if check_source(s, "<control>"):
             ok = False

@@ -71,8 +71,12 @@ import time
 
 try:
     import fcntl
-except ImportError:   # no file lock on this platform: the request count still keeps parallel calls to one block in practice
+except ImportError:   # Windows: `locked` uses msvcrt instead
     fcntl = None
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -92,6 +96,7 @@ SCHEDULE = (0.5, 0.75, 0.875, 0.9375)   # the notes below 1.0
 OVER_AT, HARD_AT = 1.0, 1.5
 HALT_AFTER = 3   # the backstop needs this many earlier ceiling blocks: an agent that hands back and then writes its report is not halted
 PENDING_TTL = 600   # seconds a dispatch record waits for its SubagentStart
+LOCK_POLL = 0.005   # seconds between tries for the state lock on Windows
 OVER_SENTENCE = ("If one or two more steps finish the result, finish it. Otherwise hand back now: what you have, "
                  "what is missing, and what more budget would buy.")
 
@@ -277,6 +282,11 @@ def quote_path(path):
     return "".join(out)
 
 
+def instrumenta_path(root):
+    """`__instrumenta__` under the root, joined with the root's own separator so that a Windows root gets no `/`."""
+    return root.rstrip("/\\") + ("\\" if "\\" in root else "/") + "__instrumenta__"
+
+
 def start_note(B, T, source, root):
     where = {"brief": "your budget for this run is USD %.2f and %g minutes (from your brief)",
              "default": "your budget for this run is USD %.2f and %g minutes (the defaults for your role; a line `Budget: USD <number>` or `Time: min <number>` in your brief replaces them)",
@@ -288,7 +298,7 @@ def start_note(B, T, source, root):
         "From 100%% you choose: if one or two more steps finish the result, finish it; otherwise hand back what you have, what is missing, and what more budget would buy. "
         "The principal investigator holds the money and decides whether to resume you with more. "
         "Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, "
-        "then `search` with `paths: [\"%s/__instrumenta__\"]` (absolute: a relative path searches the main checkout) and `limit: 5`." % (where, quote_path(root.rstrip("/"))))
+        "then `search` with `paths: [\"%s\"]` (absolute: a relative path searches the main checkout) and `limit: 5`." % (where, quote_path(instrumenta_path(root))))
 
 
 def state_path(root, aid):
@@ -303,14 +313,25 @@ class locked:
         self.fh = None
 
     def __enter__(self):
-        if fcntl:
+        if fcntl or msvcrt:
             self.fh = open(self.path, "w", encoding="utf-8", newline="\n")
+        if fcntl:
             fcntl.flock(self.fh, fcntl.LOCK_EX)
+        elif msvcrt:
+            while True:   # byte 0, polled: LK_LOCK retries only once a second
+                try:
+                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except PermissionError:   # another hook holds it
+                    time.sleep(LOCK_POLL)
         return self
 
     def __exit__(self, *exc):
         if self.fh:
-            self.fh.close()   # closing releases the lock
+            if not fcntl:   # Windows may release a lock some time after the close: unlock first
+                self.fh.seek(0)
+                msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
+            self.fh.close()   # closing releases the flock
 
 
 def load_state(root, aid):
@@ -696,12 +717,16 @@ def selftest():
     assert all(x in start_note(3.0, 20.0, "brief", "/lab") for x in ("USD 3.00 and 20 minutes (from your brief)", "50%, 75%, 87.5% and 93.75%", "at every step from 100%", "holds the money", "select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files", "`limit: 5`"))
     assert start_note(3.0, 20.0, "brief", "/a/lab").endswith('then `search` with `paths: ["/a/lab/__instrumenta__"]` (absolute: a relative path searches the main checkout) and `limit: 5`.')
     assert '"/__instrumenta__"' in start_note(3.0, 20.0, "default", "/") and '"/lab/__instrumenta__"' in start_note(1.0, 1.0, "unknown", "/lab/")
+    # a Windows root keeps its own separator (F6: it was `C:\\lab/__instrumenta__`), shown JSON-quoted
+    assert r'"C:\\lab\\__instrumenta__"' in start_note(3.0, 20.0, "brief", "C:\\lab") and r'"C:\\__instrumenta__"' in start_note(3.0, 20.0, "brief", "C:\\")
 
     # 4. hooks end to end, in a temporary lab (the way the platform runs the script, and in-process where time is set)
-    def fire(cwd, **kw):
-        env = dict(os.environ)
+    py = [sys.executable, os.path.abspath(__file__)]
+
+    def fire(cwd, prog=py, **kw):   # prog: this script, or the binary's `[exe, "budget"]`, which needs the plugin root
+        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=os.path.dirname(HERE))
         env.pop("CLAUDE_PROJECT_DIR", None)
-        proc = subprocess.run([sys.executable, os.path.abspath(__file__)], input=json.dumps(dict(cwd=cwd, **kw)), capture_output=True, text=True, env=env, encoding="utf-8")
+        proc = subprocess.run(prog, input=json.dumps(dict(cwd=cwd, **kw)), capture_output=True, text=True, env=env, encoding="utf-8")
         assert proc.returncode == 0 and not proc.stderr, (proc.returncode, proc.stderr)
         return json.loads(proc.stdout) if proc.stdout.strip() else None
 
@@ -779,13 +804,27 @@ def selftest():
         assert [x["over"] for x in notes] == [False] * 4 + [True] * 2 and [round(x["frac"], 2) for x in notes] == [0.5, 0.8, 0.88, 0.94, 1.01, 1.02], notes
         # the ceiling: PostToolUse blocks from 1.5; parallel calls (concurrent hook processes) send one block; the batch's PostToolBatch is then quiet
         spend("r12", 0.49)
-        outs = []
-        threads = [threading.Thread(target=lambda: outs.append(fire(tmp, **dict(use, tool_use_id="p%d" % i)))) for i in range(4)]
-        [t.start() for t in threads]
-        [t.join() for t in threads]
-        blocks = [o for o in outs if o]
-        assert len(blocks) == 1 and blocks[0]["decision"] == "block" and "continue" not in blocks[0], outs
-        assert re.match(r"Spent 1\.51 of USD 1\.00 \(151%\); 0\.\d of 100 min \(0%\)\. Hand back now with SubagentHandback", blocks[0]["reason"]) and "more budget" in blocks[0]["reason"], blocks[0]
+
+        def ceiling(prog):
+            outs = []
+            threads = [threading.Thread(target=lambda: outs.append(fire(tmp, prog, **dict(use, tool_use_id="p%d" % i)))) for i in range(4)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+            blocks = [o for o in outs if o]
+            assert len(blocks) == 1 and blocks[0]["decision"] == "block" and "continue" not in blocks[0], (prog, outs)
+            assert re.match(r"Spent 1\.51 of USD 1\.00 \(151%\); 0\.\d of 100 min \(0%\)\. Hand back now with SubagentHandback", blocks[0]["reason"]) and "more budget" in blocks[0]["reason"], blocks[0]
+            return blocks[0]
+
+        exe = os.environ.get("MURMURATION_EXE")
+        if exe:   # the binary's lock (`File::lock`) on the same state, then the state and log put back for the script's turn
+            saved = {p: open(p, "rb").read() for p in (state_path(tmp, "a1"), os.path.join(tmp, "__statera__", "harness.jsonl"))}
+            by_exe = ceiling([exe, "budget"])
+            for p, data in saved.items():
+                open(p, "wb").write(data)
+        block = ceiling(py)
+        if exe:   # the same block from both, the minutes aside: the clock moved between the two turns
+            same = [dict(b, reason=re.sub(r"; 0\.\d of 100 min ", "; ", b["reason"])) for b in (by_exe, block)]
+            assert same[0] == same[1], (by_exe, block)
         assert fire(tmp, **post) is None, "the block was this check's message"
         spend("r12b", 0.001)
         assert fire(tmp, **dict(use, tool_name="SubagentHandback")) is None, "the hand-back call is never blocked, on a request no block has covered yet"

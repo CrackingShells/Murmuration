@@ -35,7 +35,7 @@ def brief(root):
     wave = lab_status.current_wave(root)
     if wave:
         number, path, text = wave
-        out += ["## Current wave note: %s" % os.path.relpath(path, root), "", text.rstrip(), ""]
+        out += ["## Current wave note: %s" % lab_status.shown_path(path, root), "", text.rstrip(), ""]
     else:
         out += ["No wave note yet in `__statera__/`.", ""]
     puzzles = lab_status.open_puzzles(root)
@@ -72,24 +72,25 @@ def selftest():
         os.makedirs(os.path.join(tmp, "__statera__"))
         out = run()
         assert "No wave note yet" in out and "none" in out
-        with open(os.path.join(tmp, "__statera__", "wave-01.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "__statera__", "wave-01.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("# Wave 01\n\nopened: 2026-01-01\n\nWAVE ONE BODY\n\nclosed: 2026-01-05\n")
-        with open(os.path.join(tmp, "__statera__", "wave-02.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "__statera__", "wave-02.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n")
         os.makedirs(os.path.join(tmp, "__scrupuli__"))
-        with open(os.path.join(tmp, "__scrupuli__", "wave-01-explorer.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "__scrupuli__", "wave-01-explorer.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("## S-w01-explorer-1\nodd rows\nrefs: a.csv\n\n## S-w01-explorer-2\nodd figure\nrefs: b.png\n")
-        with open(os.path.join(tmp, "__statera__", "wave-01.md"), "a", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "__statera__", "wave-01.md"), "a", encoding="utf-8", newline="\n") as fh:
             fh.write("\n| S-w01-explorer-2 | parked: cosmetic |\n")
         out = run()
         assert "WAVE TWO BODY" in out and "WAVE ONE BODY" not in out, out
+        assert "## Current wave note: __statera__/wave-02.md\n" in out and "(__scrupuli__/wave-01-explorer.md)" in out, out
         assert "S-w01-explorer-1" in out and "odd rows" in out and "S-w01-explorer-2" not in out, out
         assert "! " not in out, out
-        with open(os.path.join(tmp, "__scrupuli__", "wave-02-explorer-w02-a.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "__scrupuli__", "wave-02-explorer-w02-a.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("## Puzzle without an id\nbody\n\n## S-w02-explorer-w02-a-1\nsecond explorer\n")
         out = run()
         assert "S-w02-explorer-w02-a-1" in out and "! " in out and "'## Puzzle without an id' is not a puzzle id" in out, out
-        with open(os.path.join(tmp, "__scrupuli__", "wave-02-explorer-w02-a.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "__scrupuli__", "wave-02-explorer-w02-a.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("1. numbered prose, no heading\n")
         os.remove(os.path.join(tmp, "__scrupuli__", "wave-01-explorer.md"))
         out = run()
@@ -110,16 +111,16 @@ def selftest_e0():
 
     def lab(path, body, git):
         os.makedirs(os.path.join(path, "__statera__"))
-        with open(os.path.join(path, "__statera__", "wave-01.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(path, "__statera__", "wave-01.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("# Wave 01\n\nopened: 2026-01-01\n\n%s\n" % body)
         if git == "dir":
             os.makedirs(os.path.join(path, ".git"))
         else:
-            with open(os.path.join(path, ".git"), "w", encoding="utf-8") as fh:
+            with open(os.path.join(path, ".git"), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write("gitdir: /elsewhere/.git/worktrees/x\n")
 
     def session(path, cwds):
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps({"type": "queue-operation"}) + "\n")
             for cwd in cwds:
                 fh.write(json.dumps({"type": "user", "cwd": cwd}) + "\n")

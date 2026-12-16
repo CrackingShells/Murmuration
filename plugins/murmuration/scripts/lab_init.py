@@ -19,6 +19,7 @@ Initializing creates, without overwriting anything that exists:
     __design__/framing.md        the framing, from the research-loop template
     __instrumenta__/             helper scripts, one file each, named for what it does
     .ignore                      the folders colgrep, ripgrep and fd leave out: saved hand-backs, raw/, runs/, generated/
+    .gitattributes               the lab's folders, .ignore and itself checked out LF, whatever `core.autocrlf` says
 and builds the colgrep index of the lab once (the `colgrep` command; skipped, with a line saying so, when it is absent;
 the line says from colgrep's own report whether an index was built, was already up to date, or the lab joined the
 index of a folder above it),
@@ -65,6 +66,12 @@ IGNORE_BLOCK = IGNORE_MARK + """
 **/runs/
 **/generated/
 """
+GITATTRIBUTES_FILE = ".gitattributes"
+GITATTRIBUTES_MARK = "# Murmuration lab: line endings"
+GITATTRIBUTES_BLOCK = (GITATTRIBUTES_MARK + "\n"
+                       + "".join("%s/** text=auto eol=lf\n" % store for store in STORES + ["__reports__"])
+                       + "%s/%s -text\n" % (user_words.STORE, user_words.FILE_NAME)  # after its store's line, so it wins: a typed `\r\n` stays
+                       + "".join("%s text eol=lf\n" % name for name in (IGNORE_FILE, GITATTRIBUTES_FILE)))
 INDEX_TIMEOUT = 90
 
 
@@ -167,24 +174,48 @@ def merge_settings(data, shared=None):
     return notes
 
 
+def ensure_block(path, mark, block, why):
+    """Write the file at `path` with `block`, or append `block` to the file that is there unless it holds `mark`.
+
+    Returns a note (`why` says what the new file is for), or None when the block is there already. A file
+    that is not UTF-8 is left untouched, with a note: PowerShell 5.1's `>` writes UTF-16, which git cannot
+    read as `.gitattributes` anyway, and a UTF-8 block appended to it would make it unreadable to anything.
+    """
+    name = os.path.basename(path)
+    if not os.path.exists(path):
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(block)
+        return "wrote %s (%s)" % (name, why)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except UnicodeDecodeError:  # a ValueError: uncaught, it would read as bad settings in main()
+        return ("left the existing %s untouched: it is not UTF-8, so the lab's block was not added; save it as UTF-8 "
+                "and the next /lab adds it, or add the block by hand" % name)
+    if mark in text:
+        return None
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(("" if text.endswith("\n") or not text else "\n") + block)
+    return "added the lab's block to the existing %s" % name
+
+
 def ensure_ignore(root):
     """Write `.ignore` with the lab's block, or append the block to the file that is there. Returns a note, or None.
 
     colgrep reads `.ignore` in a folder that is not a git repository too (it reads `.gitignore` only in one),
     and a `.gitignore` would hide the same paths from git's own view of what to commit.
     """
-    path = os.path.join(root, IGNORE_FILE)
-    if not os.path.exists(path):
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(IGNORE_BLOCK)
-        return "wrote %s (paths colgrep leaves out of the index)" % IGNORE_FILE
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    if IGNORE_MARK in text:
-        return None
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(("" if text.endswith("\n") or not text else "\n") + IGNORE_BLOCK)
-    return "added the lab's block to the existing %s" % IGNORE_FILE
+    return ensure_block(os.path.join(root, IGNORE_FILE), IGNORE_MARK, IGNORE_BLOCK, "paths colgrep leaves out of the index")
+
+
+def ensure_gitattributes(root):
+    """Write `.gitattributes` with the lab's block, or append the block to the file that is there. Returns a note, or None.
+
+    A clone with `core.autocrlf=true` (the Windows default) would check the lab's files out CRLF, and the
+    scripts' LF appends would then mix line endings in one file.
+    """
+    return ensure_block(os.path.join(root, GITATTRIBUTES_FILE), GITATTRIBUTES_MARK, GITATTRIBUTES_BLOCK,
+                        "the lab's files stay LF in a clone on every OS")
 
 
 INDEXED_RE = re.compile(r"^(Indexed|Index is up to date for) (.+?)(?: \(subdir: [^)]*\))? \(((?:added|\d+ file).*)\)\s*$", re.M)
@@ -216,14 +247,20 @@ def describe_index(report, root):
     return "the colgrep index of the lab was already there and up to date (%s)" % detail
 
 
+def colgrep_argv():
+    """The command that runs colgrep, as a list, or None when it is not installed. The self-test swaps it for a fake."""
+    exe = shutil.which("colgrep")
+    return [exe] if exe else None
+
+
 def build_index(root):
     """Build the colgrep index of the lab once. Returns one line saying what happened; never raises."""
-    exe = shutil.which("colgrep")
-    if not exe:
+    argv = colgrep_argv()
+    if not argv:
         return ("colgrep is not installed: no index built. Search `__instrumenta__/` with Glob and read the first line "
                 "of each file")
     try:
-        out = subprocess.run([exe, "init", "-y", "--color", "never", os.path.abspath(root)], capture_output=True,
+        out = subprocess.run(argv + ["init", "-y", "--color", "never", os.path.abspath(root)], capture_output=True,
                              text=True, errors="replace", timeout=INDEX_TIMEOUT, encoding="utf-8")
     except (OSError, subprocess.SubprocessError) as err:
         return "colgrep index not built (%s); a first search builds it" % type(err).__name__
@@ -252,22 +289,20 @@ def initialize(root, question, now=None, index=True):
         done.append("kept the existing __design__/framing.md (the team's briefs expect the research-loop "
                     "framing format: question, notation, scope, rules)")
     else:
-        with open(framing, "w", encoding="utf-8") as fh:
+        with open(framing, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(template("framing.md"))
         done.append("wrote __design__/framing.md (a stub for the PI to fill in)")
-    note = ensure_ignore(root)
-    if note:
-        done.append(note)
+    done += [n for n in (ensure_ignore(root), ensure_gitattributes(root)) if n]
     user_words.append_words(root, question, now)
     done.append("recorded the question in __statera__/user_words.md")
     wave = os.path.join(root, "__statera__", "wave-01.md")
     if not os.path.exists(wave):
-        with open(wave, "w", encoding="utf-8") as fh:
+        with open(wave, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(first_wave_note(question, now.strftime("%Y-%m-%d")))
         done.append("wrote __statera__/wave-01.md")
     notes = merge_settings(settings, shared)
     os.makedirs(os.path.dirname(settings_path), exist_ok=True)
-    with open(settings_path, "w", encoding="utf-8") as fh:
+    with open(settings_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(settings, fh, indent=2)
         fh.write("\n")
     local = ".claude/settings.local.json"
@@ -314,7 +349,7 @@ def restore_settings(root):
     notes = merge_settings(settings, shared)
     if json.dumps(settings, sort_keys=True) != before:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(settings, fh, indent=2)
             fh.write("\n")
     return [".claude/settings.local.json: " + n for n in notes]
@@ -324,16 +359,15 @@ def run(root, question, index=True):
     """Initialize or append. Returns (mode, what was done). Raises NestedLab inside another lab.
 
     With a lab already present the question is appended and any missing personal settings are
-    restored (a clone of the project, or a deleted settings file, has none).
+    restored (a clone of the project, or a deleted settings file, has none), and so are the lab's
+    `.ignore` and `.gitattributes` blocks.
     """
     if os.path.isdir(os.path.join(root, "__statera__")):
         notes = restore_settings(root)  # before writing anything: invalid settings stop here
         if not os.path.isdir(os.path.join(root, "__instrumenta__")):
             os.makedirs(os.path.join(root, "__instrumenta__"))
             notes.append("created __instrumenta__/")
-        note = ensure_ignore(root)
-        if note:
-            notes.append(note)
+        notes += [n for n in (ensure_ignore(root), ensure_gitattributes(root)) if n]  # a lab made before 0.3.3 has no .gitattributes
         if user_words.last_entry(root) == question.strip():
             done = ["the question is already the newest entry in __statera__/user_words.md; not repeated"]
         else:
@@ -361,9 +395,9 @@ def selftest():
         # Shared settings are never written; pre-existing personal settings are merged, not replaced.
         os.makedirs(os.path.join(proj, ".claude"))
         shared_text = json.dumps({"model": "opus", "permissions": {"allow": ["Read"]}})
-        with open(os.path.join(proj, SHARED_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, SHARED_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(shared_text)
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"env": {"A": "1"}, "permissions": {"allow": ["Edit"], "deny": ["Bash(pkill:*)"]}}, fh)
         mode, done = run(proj, question)
         assert mode == "init", mode
@@ -387,7 +421,22 @@ def selftest():
         # The instruments folder and the ignore file are there; the index is built, or its absence is said.
         assert os.path.isdir(os.path.join(proj, "__instrumenta__")) and load(os.path.join(proj, IGNORE_FILE)) == IGNORE_BLOCK
         assert any(d.startswith("wrote .ignore") for d in done), done
-        assert any(d.startswith("built the colgrep index of the lab") for d in done) == bool(shutil.which("colgrep")), done
+        # `.gitattributes` pins each lab folder and `.ignore` to LF, written out here, not from the constant.
+        assert load(os.path.join(proj, GITATTRIBUTES_FILE)) == (
+            "# Murmuration lab: line endings\n" + "".join("%s/** text=auto eol=lf\n" % d for d in (
+                "__statera__", "__pondus__", "__scrupuli__", "__design__", "__instrumenta__", "__reports__")) +
+            "__statera__/user_words.md -text\n.ignore text eol=lf\n.gitattributes text eol=lf\n")
+        assert any(d.startswith("wrote .gitattributes") for d in done), done
+        assert any(d.startswith("built the colgrep index of the lab") for d in done) == bool(colgrep_argv()), done
+        # Every file of the new lab is LF on every OS: a Windows text-mode write puts a CR before each LF.
+        crlf = {}
+        for dirpath, _, files in os.walk(proj):
+            for name in files:
+                with open(os.path.join(dirpath, name), "rb") as fh:
+                    crlf[os.path.relpath(os.path.join(dirpath, name), proj).replace(os.sep, "/")] = fh.read().count(b"\r")
+        assert {"__statera__/user_words.md", "__statera__/wave-01.md", "__design__/framing.md", IGNORE_FILE,
+                GITATTRIBUTES_FILE, LOCAL_SETTINGS.replace(os.sep, "/")} <= set(crlf), crlf
+        assert not any(crlf.values()), crlf
         # The line follows what colgrep reports (the shapes of its output, then the real command on two cases).
         here = os.path.join(tmp, "lab")
         say = lambda text, folder=here: describe_index(text, folder)
@@ -400,23 +449,23 @@ def selftest():
         assert sub.startswith("no new colgrep index: the lab is inside the index of %s, which" % tmp) and "subdir" not in sub, sub
         assert say("Index is up to date for %s (0 files)\n" % here).startswith("no colgrep index: colgrep found no files"), "0 files is not an index"
         assert say("something new\n").startswith("ran `colgrep init`; it said: something new")
-        if shutil.which("colgrep"):
+        if colgrep_argv():
             case_parent = os.path.join(tmp, "indexed-parent")
             case_lab = os.path.join(case_parent, "lab")
             os.makedirs(case_lab)
-            with open(os.path.join(case_parent, "a.py"), "w", encoding="utf-8") as fh:
+            with open(os.path.join(case_parent, "a.py"), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write("def f(): pass\n")
             fresh_line = build_index(case_parent)  # a folder with no index: one is built
             print("SELFTEST fresh index:      " + fresh_line)
             assert fresh_line.startswith("built the colgrep index of the lab"), fresh_line
-            with open(os.path.join(case_lab, "b.py"), "w", encoding="utf-8") as fh:
+            with open(os.path.join(case_lab, "b.py"), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write("def g(): pass\n")
             joined_line = build_index(case_lab)  # a lab inside the indexed folder: its index is used
             print("SELFTEST lab in a parent:  " + joined_line)
             assert joined_line.startswith("no new colgrep index: the lab is inside the index of ") and "built" not in joined_line.split(":")[0], joined_line
             assert os.path.realpath(case_parent) in joined_line, joined_line
-            subprocess.run(["colgrep", "clear", "--color", "never", case_parent], capture_output=True)
-        if shutil.which("colgrep"):
+            subprocess.run(colgrep_argv() + ["clear", "--color", "never", case_parent], capture_output=True)
+        if colgrep_argv():
             # what colgrep lists for the lab: instruments and the lab's own notes in; hand-backs, raw runs, tables out
             for rel, text in (("__instrumenta__/walk_logs.py", '"""Walks log files and tallies lines per file."""\ndef walk(): pass\n'),
                               ("__statera__/handbacks/a-1.md", "# hand-back\nWalks log files and tallies lines per file.\n"),
@@ -425,37 +474,32 @@ def selftest():
                               ("data/derived/walk_table.py", '"""Walks log files and tallies lines per file."""\ndef walk3(): pass\n'),
                               ("notes/walk_notes.md", "# notes\nWalks log files and tallies lines per file.\n")):
                 os.makedirs(os.path.dirname(os.path.join(proj, rel)), exist_ok=True)
-                with open(os.path.join(proj, rel), "w", encoding="utf-8") as fh:
+                with open(os.path.join(proj, rel), "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
-            hit = subprocess.run(["colgrep", "search", "walks log files and tallies lines per file", "-k", "50", "-l", "--color", "never", proj],
+            hit = subprocess.run(colgrep_argv() + ["search", "walks log files and tallies lines per file", "-k", "50", "-l", "--color", "never", proj],
                                  capture_output=True, text=True, encoding="utf-8").stdout
-            listed = {os.path.relpath(x.strip(), os.path.realpath(proj)) for x in hit.splitlines() if x.strip()}
+            listed = {os.path.relpath(x.strip(), os.path.realpath(proj)).replace(os.sep, "/") for x in hit.splitlines() if x.strip()}
             assert {"__instrumenta__/walk_logs.py", "notes/walk_notes.md", "data/derived/walk_table.py", "notes/check.txt"} <= listed, hit
             assert not any(x.startswith(("__statera__/handbacks", "data/raw")) for x in listed), hit
-            subprocess.run(["colgrep", "clear", "--color", "never", proj], capture_output=True)
+            subprocess.run(colgrep_argv() + ["clear", "--color", "never", proj], capture_output=True)
             for rel in ("__statera__/handbacks", "data", "notes"):
                 shutil.rmtree(os.path.join(proj, rel))
             os.remove(os.path.join(proj, "__instrumenta__", "walk_logs.py"))
-        # colgrep output that is not UTF-8 must not stop the init (a ValueError would read as bad settings)
-        fake_bin = os.path.join(tmp, "fake-bin")
-        os.makedirs(fake_bin)
-        with open(os.path.join(fake_bin, "colgrep"), "w", encoding="utf-8") as fh:
-            fh.write("#!/bin/sh\nprintf '\\377\\376 odd' >&2\n")
-        os.chmod(os.path.join(fake_bin, "colgrep"), 0o755)
-        save_path = os.environ["PATH"]
-        os.environ["PATH"] = fake_bin
+        # colgrep through its seam, a Python stand-in that runs on every OS (a shell script on PATH does not run on Windows)
+        fake = os.path.join(tmp, "fake_colgrep.py")
+        with open(fake, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write('import sys\nsys.stderr.buffer.write(b"\\xff\\xfe odd")\n')
+        real_argv = colgrep_argv
         try:
+            # colgrep output that is not UTF-8 must not stop the init (a ValueError would read as bad settings)
+            globals()["colgrep_argv"] = lambda: [sys.executable, fake]
             odd = build_index(proj)
             assert odd.startswith("ran `colgrep init`; it said:") and "odd" in odd, odd
-        finally:
-            os.environ["PATH"] = save_path
-        # colgrep absent: no index, a line that says so, and the lab is made all the same
-        save_path = os.environ["PATH"]
-        os.environ["PATH"] = os.path.join(tmp, "empty-bin")
-        try:
+            # colgrep absent: no index, a line that says so, and the lab is made all the same
+            globals()["colgrep_argv"] = lambda: None
             assert "not installed" in build_index(proj) and "Glob" in build_index(proj)
         finally:
-            os.environ["PATH"] = save_path
+            globals()["colgrep_argv"] = real_argv
         # The first wave note is open to the status scripts, and the lab is readable by them.
         import lab_status
         assert lab_status.current_wave(proj)[0] == 1 and lab_status.open_puzzles(proj) == []
@@ -476,12 +520,36 @@ def selftest():
         _, done = run(proj, "restore the instruments")
         assert os.path.isdir(os.path.join(proj, "__instrumenta__")) and load(os.path.join(proj, IGNORE_FILE)) == IGNORE_BLOCK
         assert "created __instrumenta__/" in done and any(d.startswith("wrote .ignore") for d in done), done
-        with open(os.path.join(proj, IGNORE_FILE), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, IGNORE_FILE), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("mine/")
         ensure_ignore(proj)
         ensure_ignore(proj)
         kept = load(os.path.join(proj, IGNORE_FILE))
         assert kept == "mine/\n" + IGNORE_BLOCK and kept.count(IGNORE_MARK) == 1, kept
+        # A lab made before 0.3.3 gets `.gitattributes` on append; the project's own file gets the block once, after its lines.
+        attributes = os.path.join(proj, GITATTRIBUTES_FILE)
+        os.remove(attributes)
+        _, done = run(proj, "a lab from 0.3.2")
+        assert load(attributes) == GITATTRIBUTES_BLOCK and any(d.startswith("wrote .gitattributes") for d in done), done
+        with open(attributes, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("*.png binary")
+        _, done = run(proj, "the project has its own")
+        assert "added the lab's block to the existing .gitattributes" in done, done
+        _, done = run(proj, "and once more")
+        with open(attributes, "rb") as fh:
+            kept = fh.read()
+        assert kept == b"*.png binary\n" + GITATTRIBUTES_BLOCK.encode() and not any(".gitattributes" in d for d in done), (kept, done)
+        # One that is not UTF-8 (PowerShell 5.1's `>` writes UTF-16) is left byte for byte, said so, and the question is recorded.
+        utf16 = "*.png binary\r\n".encode("utf-16")
+        with open(attributes, "wb") as fh:
+            fh.write(utf16)
+        _, done = run(proj, "despite a UTF-16 .gitattributes")
+        with open(attributes, "rb") as fh:
+            assert fh.read() == utf16
+        assert any(d.startswith("left the existing .gitattributes untouched: it is not UTF-8") for d in done), done
+        assert user_words.last_entry(proj) == "despite a UTF-16 .gitattributes"
+        with open(attributes, "wb") as fh:
+            fh.write(kept)
         # Merging again is idempotent.
         assert merge_settings(json.loads(load(os.path.join(proj, LOCAL_SETTINGS)))) == []
         # An existing lab with no personal settings (a clone, or a deleted file): appending restores them.
@@ -494,14 +562,14 @@ def selftest():
         _, done = run(proj, "and another one")
         assert load(os.path.join(proj, LOCAL_SETTINGS)) == before_text and not any("settings" in d for d in done), done
         # A different agent is kept and reported on append too; invalid settings stop before the append.
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": "mine"}, fh)
         _, done = run(proj, "with another agent")
         assert json.loads(load(os.path.join(proj, LOCAL_SETTINGS)))["agent"] == "mine"
         assert any("kept the existing" in d for d in done), done
         assert json.loads(load(os.path.join(proj, LOCAL_SETTINGS)))["permissions"]["deny"] == DENY
         words_before = load(os.path.join(proj, "__statera__", "user_words.md"))
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("{broken")
         try:
             run(proj, "never recorded")
@@ -509,12 +577,12 @@ def selftest():
         except ValueError:
             pass
         assert load(os.path.join(proj, "__statera__", "user_words.md")) == words_before
-        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proj, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": AGENT, "permissions": {"deny": list(DENY)}}, fh)
         # A different `agent`, in either settings file, is kept and reported.
         other = os.path.join(tmp, "other")
         os.makedirs(os.path.join(other, ".claude"))
-        with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": "mine"}, fh)
         _, done = run(other, "q")
         assert json.loads(load(os.path.join(other, LOCAL_SETTINGS)))["agent"] == "mine"
@@ -522,13 +590,13 @@ def selftest():
         # An `agent` already there, whatever it names, leaves the file byte for byte when nothing else is missing.
         for name in ("mine", AGENT):
             odd_text = '{ "agent":"%s",\n\t"permissions": {"deny": ["Bash(pkill:*)", "Bash(killall:*)"]} }' % name
-            with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+            with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(odd_text)
             run(other, "again " + name)
             assert load(os.path.join(other, LOCAL_SETTINGS)) == odd_text, name
         team = os.path.join(tmp, "team")
         os.makedirs(os.path.join(team, ".claude"))
-        with open(os.path.join(team, SHARED_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(team, SHARED_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"agent": "team-lead"}, fh)
         _, done = run(team, "q")
         assert "agent" not in json.loads(load(os.path.join(team, LOCAL_SETTINGS)))
@@ -537,7 +605,7 @@ def selftest():
         # Invalid personal settings stop the init before anything is written.
         bad = os.path.join(tmp, "bad")
         os.makedirs(os.path.join(bad, ".claude"))
-        with open(os.path.join(bad, LOCAL_SETTINGS), "w", encoding="utf-8") as fh:
+        with open(os.path.join(bad, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("{not json")
         try:
             run(bad, "q")
@@ -548,7 +616,7 @@ def selftest():
         # From scratch: no .claude folder at all, and a framing file the project already has is kept.
         fresh = os.path.join(tmp, "fresh")
         os.makedirs(os.path.join(fresh, "__design__"))
-        with open(os.path.join(fresh, "__design__", "framing.md"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(fresh, "__design__", "framing.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("my own framing\n")
         _, done = run(fresh, "q")
         fresh_local = json.loads(load(os.path.join(fresh, LOCAL_SETTINGS)))

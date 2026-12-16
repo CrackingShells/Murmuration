@@ -41,7 +41,10 @@ The script decides by itself:
 - **No `__statera__/` folder: it initializes the lab.** It creates `__statera__/`, `__pondus__/`,
   `__scrupuli__/`, `__design__/` and `__instrumenta__/` (helper scripts); writes a `.ignore` (folders colgrep
   and Grep leave out: saved hand-backs, `raw/`, `runs/`, `generated/`; added to a `.ignore` that
-  exists, never replacing it); builds the colgrep index once, and says so when `colgrep` is not installed;
+  exists, never replacing it); writes a `.gitattributes` block so that git, Windows'
+  `core.autocrlf` included, never changes the line endings of the lab's files (the project may already track its own `.gitattributes`: the marked block is
+  appended to it once, never replacing it, and a file that is not UTF-8 is left untouched, with a
+  line saying so); builds the colgrep index once, and says so when `colgrep` is not installed;
   writes `__design__/framing.md` (a stub from the
   `research-loop` template), `__statera__/user_words.md` (the question, dated) and
   `__statera__/wave-01.md` (the first wave note); and merges into `.claude/settings.local.json`
@@ -54,7 +57,9 @@ The script decides by itself:
   dated heading (unless it is already the newest entry). It also restores the deny rules missing
   from `.claude/settings.local.json`, which a fresh clone of the project does not have, and says
   what it restored; it does not set `agent`, and an existing one is left alone. It also creates
-  `__instrumenta__/` and the `.ignore` block when they are missing. Nothing else changes.
+  `__instrumenta__/`, the `.ignore` block and the `.gitattributes` block when they are missing (a
+  lab made before 0.3.3 has no `.gitattributes` block; a tracked `.gitattributes` of the project's
+  own gets it appended once). Nothing else changes.
 
 - **A folder above this one already holds a lab: it creates nothing** and says where that lab is.
   Tell the user to run `/lab` from that folder, or start Claude Code there.

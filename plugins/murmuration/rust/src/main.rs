@@ -6,6 +6,7 @@
 //!
 //! murmuration budget    the port of scripts/budget.py; murmuration handback    the port of scripts/handback.py.
 //! An event the port does not model is handed to the Python script (`$CLAUDE_PLUGIN_ROOT/scripts/run_hook.py`) before anything is written.
+//! `--version` prints the release `MURMURATION_VERSION` named at compile time (CI sets it before the build), else `(unreleased build)`.
 
 #![deny(unsafe_code)]
 #![deny(warnings)]
@@ -97,7 +98,9 @@ fn main() -> ExitCode {
         Some("budget") => run_hook("budget"),
         Some("handback") => run_hook("handback"),
         Some("--version" | "-V") => {
-            println!("murmuration {}", env!("CARGO_PKG_VERSION"));
+            // not CARGO_PKG_VERSION: the release bump rewrites plugin.json only, so CI stamps the version it is about to cut
+            let version = option_env!("MURMURATION_VERSION").filter(|v| !v.is_empty());
+            println!("murmuration {}", version.unwrap_or("(unreleased build)"));
             ExitCode::SUCCESS
         }
         _ => {

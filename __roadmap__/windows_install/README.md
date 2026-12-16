@@ -48,6 +48,7 @@ graph TD
 |:---|:-----|:-------|:------------|:----------|
 | A1 | 2026-10-29 | `__reports__/windows_install/A1_retire_guard.md` | ["retire_guard.md"] | The guard's Windows reading cannot converge; Claude Code's own settings cover the risk |
 | A2 | 2026-10-30 | `__reports__/windows_install/A2_lifecycle_and_live_split.md` | ["next/next/next/release_lifecycle.md", "next/next/next/next/next/", "next/next/next/next/next/live_session.md"] | Adopt writing-release v2.0.0; split the live Windows session out of `install` (no Windows machine this week) |
+| A3 | 2026-12-15 | `__reports__/windows_install/A3_windows_0_3_3_fixes.md` | ["next/next/next/next/next/next/"] | The live Windows check found F1–F9; they ship as 0.3.3 |
 
 ## Progress
 | Node | Branch | Commits | Notes |
