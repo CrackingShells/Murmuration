@@ -1,29 +1,30 @@
 {
   "binaries": {
-    "aarch64-apple-darwin": "dc656f2227d083063cafa6d5ec1f4320fc82fd18854c180630764a6cac2b70ef",
-    "aarch64-unknown-linux-gnu": "dd03fe6bb2a4f0ac6d2d15f29884e1ee7d47566c3d17933d71d9a2fe59b696c9",
-    "x86_64-apple-darwin": "b978b0969c21aeb5071d250660ede866d4f3e17ba72c72f8dbd00a8164cb6612",
-    "x86_64-pc-windows-msvc": "26b421d6dbf15a8d92092d5f3ded910496f1c9b1e5c24b79c983eea122d8447d",
-    "x86_64-unknown-linux-gnu": "d9e0ae4711405b9f25d9d543875047ec1421a9e33c2ed1008c8eec961e78241e"
+    "aarch64-apple-darwin": "aaab643d28703729c6a13d80a0f5b1a5aa21e8b140b4d52336eb8a84d68b6e69",
+    "aarch64-unknown-linux-gnu": "9817034e0abb3340227ebd2153fdba577a84f7a568870593474a72fc3702aeec",
+    "x86_64-apple-darwin": "3a27f6ebfeda3d51f226149c3f3ed4134295b1934115ca2f642ba68e3d23080a",
+    "x86_64-pc-windows-msvc": "d33e93c0137f9ff6b8983fb7b0e773fd8e6aa84b56bc09702eaaa64ef968145d",
+    "x86_64-unknown-linux-gnu": "91a690804ee14027417c4f88c34edd9114934728567448bbea16b9b3a940d8f4"
   },
   "format": 2,
   "rust_sources": {
     "rust/Cargo.lock": "42f6f460e9a1b42775fdb7f05edf0bde26af0563fad7c3899b5e15753b457369",
     "rust/Cargo.toml": "6087d503b93d3c8163f7f1557e0f7ad0098332ac81714f792bf0a8a1f0838103",
     "rust/gen_tables.py": "490f35030b5f698d0a7db763a92f5229e1b4bd0e21cede87f1d9c26053afa481",
-    "rust/src/budget.rs": "a6c1643627aef4dc6c30067eb1bde12a1c40fb0eb6c309e2b2a945c412f06fec",
+    "rust/src/budget.rs": "faf357b708e6fb5d7cc7f132d1a4ebebe265b6040c0f993829bfded8082a56df",
     "rust/src/handback.rs": "1e946341d83351f96f8bb9a4b69d56b29f59cbdc78258a06d7ae1297b915dbba",
     "rust/src/hook.rs": "a8cb25a7c67cc68f72ed09401d3a0cf180342d517ea4e06c4f6b0e3916e7e95e",
     "rust/src/json.rs": "aa26520fd0fb858183f3bae37b4f2f55f93d4aa187d5d13c0ea1b862612af854",
-    "rust/src/main.rs": "854948b91ac46ed0888229a6672d7a4f1617c9bdbc69b42403e1bb846cec2dae",
+    "rust/src/main.rs": "51f7d3d56d62dcfa5bb4bdd39ed7bc1cff3d813f1593b423d2969b8a753bef75",
     "rust/src/platform.rs": "38f329f5d004add70a6979aeea0c5d44372249f06084982fe3b518d86588257a",
     "rust/src/tables.rs": "18cf858030137929d7c82c74de7a13afff7dc10beb0cdf1d104162874c45893e",
     "rust/src/text.rs": "ed54324e884b9a35e877e6bcec9a6fe9fc37a9dd23a970a83d62d8df032c6d64"
   },
-  "rust_sources_sha256": "77af77e206d99965569e98e31a6fab72f11ca899a743ff49835ba6035b16170d",
+  "rust_sources_sha256": "9f52074afcbb58723ff70d8fab3d93b7804196cafa52ad883bcd5fffe773ab39",
   "scripts_sha256": {
-    "budget.py": "68c1f648af2f0b276c0fba3d2ac400d497c0d776ebaf1a3cc3624b2fe57eb4cf",
+    "budget.py": "fce595fecc27dc98c29d240330bd63841d89329fa9a3b97ff5e1ca606ec44213",
     "handback.py": "c6616fe3162aad0115102725f5d37da90a694f632d4198380c3e351f48a61b49",
     "run_hook.py": "61dee9dc2058151d6d071fe224cef3e2f8798df4250cf14a414f14c26107d66e"
-  }
+  },
+  "version": "0.3.3"
 }
