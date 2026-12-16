@@ -37,4 +37,4 @@ graph TD
 ## Progress
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
-| `verify.md` | `fix/windows-0-3-3` | 4f29c74, 99e0e14, 51d6ede, ad0bb21, 41612dc, 4eecb2f (fixups) | Verifier: F1, F2, F5, F6, F8, F9 reproduce as fixed; 8 findings, 6 fixed, 2 declined. Rust reviewer: no bug; 2 nits fixed; 4 old clippy errors declined |
+| `verify.md` | `fix/windows-0-3-3` | fixes squashed into bb08705, 47bd6f4, bb73d7e, ac5c51b, 484bf16, cc1ae02 | Verifier: F1, F2, F5, F6, F8, F9 reproduce as fixed; 8 findings, 6 fixed, 2 declined. Rust reviewer: no bug; 2 nits fixed; 4 old clippy errors declined |

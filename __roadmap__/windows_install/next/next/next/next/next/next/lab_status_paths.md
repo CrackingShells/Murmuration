@@ -4,8 +4,8 @@
 **Pre-conditions**:
 - [x] A3 approved (Eliott, 2026-12-15)
 **Success Gates**:
-- ✅ [run] `python3 -I plugins/murmuration/scripts/lab_status.py --selftest` and `resume_brief.py --selftest` pass on Windows: PASS, lab_status 2-5 s, resume_brief 1-2 s (0b8fa8c)
-- ✅ [static] F9's cause recorded: `os.path.relpath` gives `\` on Windows; the puzzle "listed twice" is the self-test's own duplicate id in one file, by design: in the 0b8fa8c commit message
+- ✅ [run] `python3 -I plugins/murmuration/scripts/lab_status.py --selftest` and `resume_brief.py --selftest` pass on Windows: PASS, lab_status 2-5 s, resume_brief 1-2 s (bb73d7e)
+- ✅ [static] F9's cause recorded: `os.path.relpath` gives `\` on Windows; the puzzle "listed twice" is the self-test's own duplicate id in one file, by design: in the bb73d7e commit message
 **References**: findings F9; A3 report
 
 ## Step 1: One path form in the reports

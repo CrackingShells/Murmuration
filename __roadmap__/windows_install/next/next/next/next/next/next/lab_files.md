@@ -4,9 +4,9 @@
 **Pre-conditions**:
 - [x] A3 approved (Eliott, 2026-12-15)
 **Success Gates**:
-- ✅ [run] `python3 -I plugins/murmuration/scripts/user_words.py --selftest` passes on Windows, including a typed `\r\n` stored as `\r\n`: PASS, 51 s (6deb71d)
-- ✅ [run] `python3 -I plugins/murmuration/scripts/lab_init.py --selftest` passes on Windows; a lab it writes has 0 CR bytes: PASS in 0.75-0.88 s, 0 CR bytes across the lab (6deb71d, bffe4f4)
-- ✅ [run] A lab committed with `core.autocrlf=true` and cloned again checks `__statera__/user_words.md` out LF: checked by hand: 0 CR with the block, 8 CR without (4ceb8b7)
+- ✅ [run] `python3 -I plugins/murmuration/scripts/user_words.py --selftest` passes on Windows, including a typed `\r\n` stored as `\r\n`: PASS, 51 s (305b9f7)
+- ✅ [run] `python3 -I plugins/murmuration/scripts/lab_init.py --selftest` passes on Windows; a lab it writes has 0 CR bytes: PASS in 0.75-0.88 s, 0 CR bytes across the lab (305b9f7, 4334afb)
+- ✅ [run] A lab committed with `core.autocrlf=true` and cloned again checks `__statera__/user_words.md` out LF: checked by hand: 0 CR with the block, 8 CR without (484bf16)
 **References**: `__reports__/windows_install/live_windows_findings.md` F1, F2; A3 report
 
 ## Step 1: LF writers

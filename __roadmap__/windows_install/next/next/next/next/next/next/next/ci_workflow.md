@@ -4,10 +4,10 @@
 **Pre-conditions**:
 - [ ] `version_stamp` and `budget_fixes` done (`--version`, `MURMURATION_EXE`)
 **Success Gates**:
-- ✅ [static] The workflow parses; every job that reads the version gets it from `changes`: parses (pyyaml); actionlint clean; shellcheck of every `run:` clean, and a planted SC2086 is caught (6bef5a2)
+- ✅ [static] The workflow parses; every job that reads the version gets it from `changes`: parses (pyyaml); actionlint clean; shellcheck of every `run:` clean, and a planted SC2086 is caught (d24a6a4)
 - ⬜ [run] The PR run is green on 5 targets and its `preview` prints 0.3.3 (in `push_release`)
 - ⬜ [run] The push run: binaries print `murmuration 0.3.3`, `bin/manifest.json` has `"version": "0.3.3"`, `release` cuts v0.3.3 (in `push_release`)
-- ✅ [static] Added Windows-row minutes stated from measured self-test times: 64 s on a local Windows machine, 51 s of it user_words (affede9)
+- ✅ [static] Added Windows-row minutes stated from measured self-test times: 64 s on a local Windows machine, 51 s of it user_words (144e8b8)
 **References**: findings F5; `guard-binaries.yml` jobs `changes`, `build`, `assemble`, `install_smoke`, `release`, `preview`
 
 ## Step 1: The next version, stamped and checked

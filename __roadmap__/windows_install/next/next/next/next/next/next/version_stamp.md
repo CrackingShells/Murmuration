@@ -4,8 +4,8 @@
 **Pre-conditions**:
 - [x] A3 approved (Eliott, 2026-12-15: lockstep)
 **Success Gates**:
-- ✅ [run] Built with `MURMURATION_VERSION=0.3.3`, `murmuration.exe --version` prints `murmuration 0.3.3`; built without it, `murmuration (unreleased build)`: both checked (1b96c2e)
-- ✅ [run] `build_manifest.py --version 0.3.3` writes `"version": "0.3.3"`; `manifest_matches.py --version` fails on a mismatch; `build_manifest.py --selftest` passes: PASS (1b96c2e)
+- ✅ [run] Built with `MURMURATION_VERSION=0.3.3`, `murmuration.exe --version` prints `murmuration 0.3.3`; built without it, `murmuration (unreleased build)`: both checked (47bd6f4)
+- ✅ [run] `build_manifest.py --version 0.3.3` writes `"version": "0.3.3"`; `manifest_matches.py --version` fails on a mismatch; `build_manifest.py --selftest` passes: PASS (47bd6f4)
 **References**: findings F5; `.cz.toml` (the bump rewrites only `plugin.json`)
 
 ## Step 1: Stamp and record the version
