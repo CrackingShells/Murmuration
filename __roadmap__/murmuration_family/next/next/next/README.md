@@ -31,7 +31,7 @@ Both plugins carry their final names and behaviour: research renamed with a migr
 graph TD
     next[End-to-end verification and pilot]:::planned
     research_rename[Research rename]:::inprogress
-    software_hooks[Software hooks]:::inprogress
+    software_hooks[Software hooks]:::done
     leaf_command[Leaf command]:::done
     lead_handoff[Lead hand-off]:::inprogress
     prediction_ledger[Prediction ledger]:::done
@@ -47,7 +47,7 @@ graph TD
 |:-----|:-----|:-------|
 | `next/` | 📁 Directory | ⬜ Planned |
 | `research_rename.md` | 📄 Leaf Task | 🔄 In Progress |
-| `software_hooks.md` | 📄 Leaf Task | 🔄 In Progress |
+| `software_hooks.md` | 📄 Leaf Task | ✅ Done |
 | `leaf_command.md` | 📄 Leaf Task | ✅ Done |
 | `lead_handoff.md` | 📄 Leaf Task | 🔄 In Progress |
 | `prediction_ledger.md` | 📄 Leaf Task | ✅ Done |
