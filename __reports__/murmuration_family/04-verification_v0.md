@@ -6,7 +6,7 @@ Tree: `task/mf-family-verification` off `feat/murmuration-family` (all of L0-L3 
 ## Findings
 
 1. **Gates 1-4 pass; gate 5 half passes.** Both plugins install from a scratch marketplace and their MCP servers connect through the loader. `check_plugin.py` reports 18 and 20 problems, in four classes, all from design choices the checker does not know (below).
-2. **No merged leaf was found wrong.** Three points for the coordinator: the research hook binary on this branch is stale, the software plugin ships no binary, and `check_plugin.py` and the family disagree on four conventions.
+2. **One merged leaf was wrong, and is fixed.** `cost_predict` and `ledger_predict` refused every plugin role. Each profile now maps its roles to calibrated Candler types (`policy.calibrated_as`, with basis and source), merged before this report. Two other points remain open: the hook binaries wait for a CI rebuild, and `check_plugin.py` and the family disagree on four conventions, which the roadmap records as a deviation.
 3. **No model session was used.** The hook payloads are scripted in the shape the platform sends; what that leaves open is listed per gate.
 
 ## Gates
@@ -29,8 +29,8 @@ Total: 54 checks, 0 failures (`scripts/e2e_family.py --install`). The scratch ro
 | Stale research binary | `install_binary.py` refuses the shipped research binaries: `scripts/budget.py` changed since they were built | Hooks run as Python until CI rebuilds; the Rust path is covered by gate 1 only |
 | No software binary | `plugins/murmuration-software` has no `bin/` | Same fallback, no Rust path in production until CI builds one |
 | Checker conventions | `check_plugin.py` 1.2.0 expects `uv run` launchers and portable events; the family chose a data-folder binary and `PostToolBatch` | Either the spec records the deviations or the family follows the checker; gate 5a cannot pass as worded |
-| Small drift | Research MCP launch has `-I`, software has not | Cosmetic |
-| Cost model roles | `ledger_predict` knows only the lab's agent types (`general-purpose`, `Plan`, `spec-verifier`, `main`); `implementer` as a role is refused | A software lead must give `role: general-purpose` and `label: implementer` |
+| Small drift | Research MCP launch had `-I`, software had not | Fixed with the role mapping; both now launch `python3 -I` (re-run: 0 failures) |
+| Cost model roles | `ledger_predict` knew only the lab's agent types (`general-purpose`, `Plan`, `spec-verifier`, `main`); `implementer` was refused | Fixed: `policy.calibrated_as` maps implementer and reviewer to measured Candler types, scout and the research roles to unmeasured proxies; the coordinator predicted an implementer over the software MCP server (USD 2.05, 0.37-11.34) |
 
 ## Not verified
 
