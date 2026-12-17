@@ -7,6 +7,6 @@ A module exports
                       Raise ValueError (or profile.ProfileError) with a message the model can act on: it becomes a result with isError. Any other exception is logged and
                       reported without its detail.
 `ctx` is the server's Context: plugin_root, data_dir (None unless the host gives one), project_root, profile, merged() -> (profile, overridden), lab_root().
-A tool reads with a cap on every file and does not write: the server's contract is read-only, and a tool that records something belongs in its own leaf with its own tests.
+A tool reads with a cap on every file and does not write: the server's contract is read-only. The exceptions are `ledger_predict` and `ledger_close` (one appended line each, annotated readOnlyHint false); a tool that records something else belongs in its own leaf with its own tests.
 A broken module is logged and skipped at start; the server serves the rest. A new module needs a server restart.
 """

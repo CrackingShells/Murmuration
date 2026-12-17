@@ -3,6 +3,7 @@ import itertools
 import json
 import os
 
+import ledger   # the prediction ledger, read with a cap
 import profile as profile_mod   # the family's profile.py (mcp_server puts it first on the path)
 
 MAX_AGENTS = 200          # state files read
@@ -15,7 +16,8 @@ TOOL = {
     "name": "status",
     "title": "Spend and policy status",
     "description": "Spend per agent as the budget hook recorded it (agent id, name, type, role, budget in USD and minutes, USD spent at the hook's last check, active seconds, running or not), "
-                   "the total, and `overridden`: the policy keys the project replaced, with their sources. `lab_root` is null when the project has none of the plugin's folders.",
+                   "the total, and `overridden`: the policy keys the project replaced, with their sources. `lab_root` is null when the project has none of the plugin's folders. "
+                   "`ledger` is the last cost prediction against its actuals (interval, ratio, inside or drift notice, missing agents) and the ledger's measures; null before the first prediction.",
     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}},
     "annotations": {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False},
 }
@@ -96,6 +98,7 @@ def call(args, ctx):
     out = {"plugin": profile["name"], "lab_root": lab, "agents": [], "total_spent_usd": 0.0, "overridden": overridden, "truncated": False,
            "note": "spent_usd is the `used` of the hook's last record for the agent: list price since its last start, output estimated"}
     out["skipped_outside_lab"] = 0
+    out["ledger"] = None
     if lab:
         store = os.path.join(lab, profile["store"])
         logp = os.path.join(store, "harness.jsonl")
@@ -113,4 +116,20 @@ def call(args, ctx):
                                   "active_s": num(lg.get("active_s")) if num(lg.get("active_s")) is not None else num(st.get("acc")), "running": bool(st.get("run_open")) if st else None,
                                   "last_event": lg.get("last_event"), "last_event_t": lg.get("last_event_t")})
         out["total_spent_usd"] = round(sum(a["spent_usd"] or 0.0 for a in out["agents"]), 6)
+        lp = ledger.ledger_path(store)
+        if ctx.inside(lab, lp):
+            try:
+                recs, bad = ledger.read(lp)
+            except (profile_mod.ProfileError, ledger.LedgerError) as e:   # over the cap, a symlink or not a regular file: say so, keep the spend report
+                recs, bad, out["ledger"] = [], 0, {"error": str(e)}
+            if recs or bad:
+                out["ledger"] = {"last": ledger.last_pair(recs), "measures": ledger.measures(recs), "bad_lines": bad}
+                if bad and not recs:
+                    out["ledger"]["notice"] = "All %d lines of the ledger are unreadable: none is a record, so nothing is predicted, closed or measured. Archive the file or repair it." % bad
+            full = ledger.full_notice(lp)
+            if full:
+                out["ledger"] = dict(out.get("ledger") or {}, full=full)
+        elif os.path.lexists(lp):
+            out["skipped_outside_lab"] += 1
+            out["ledger"] = {"error": "%s resolves outside the lab (a symlink?): it is not read, and no tool writes through it" % lp}
     return out
