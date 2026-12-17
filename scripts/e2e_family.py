@@ -180,7 +180,7 @@ def toy_repo(tmp, name="toy", both=False):
     with open(os.path.join(repo, "src.txt"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("one\n")
     with open(os.path.join(repo, ".gitignore"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("__instrumenta__/\n__statera__/\n.murmuration/\n")
+        fh.write("__opificium__/\n__instrumenta__/\n__statera__/\n.murmuration/\n")
     if both:
         os.makedirs(os.path.join(repo, "__statera__"))
     git(repo, "add", "-A")

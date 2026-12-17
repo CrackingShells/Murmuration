@@ -25,7 +25,7 @@ In the project's root folder:
 2. Start the lead: `claude --agent murmuration-software:lead`, or add `"agent": "murmuration-software:lead"`
    to `.claude/settings.local.json` so every session there opens as the lead. Give it the request in your
    own words; it reads the `build-loop` skill, designs, writes the roadmap and dispatches.
-3. Records go to `__instrumenta__/`: `agents.jsonl` (every agent started), `leaves.jsonl` (worktrees),
+3. Records go to `__opificium__/`: `agents.jsonl` (every agent started), `leaves.jsonl` (worktrees),
    `harness.jsonl` (budget notes, hand-offs, restarts), `handoffs/` (the lead's notes) and the prediction ledger.
 4. To change a policy value (λ, the hand-off size, `lead.continuity`, a role's calibration) for this
    project only, put it in `.murmuration/policy.json`; the `policy_show` MCP tool lists every value, its
@@ -68,14 +68,14 @@ ships one build to every plugin. Python 3 is needed either way.
   over uncommitted changes, `git rebase -x` without `env -u GIT_DIR -u GIT_WORK_TREE`, `git config` writes, and `git push` from a subagent. It reads the command as a shell would (quotes, `${IFS}`,
   wrappers, `sh -c`, functions, aliases) and asks `git status --porcelain` about the tree, with 4 s per question and 6 s in all: a probe that fails or times out denies the command and the
   deny says so. It acts on this plugin's agents and on unprefixed built-ins, not on another family's `x:y` agent types; with no readable profile it acts on every agent.
-- The registry (SubagentStart) appends one line per agent to `__instrumenta__/agents.jsonl` and never writes through a link. A `leaf_report` role is blocked once at hand-back when the file named by
+- The registry (SubagentStart) appends one line per agent to `__opificium__/agents.jsonl` and never writes through a link. A `leaf_report` role is blocked once at hand-back when the file named by
   the brief's `report:` line is missing, empty or not a regular file inside the project; with no usable `report:` line it is let through and `harness.jsonl` records `leaf_report_unchecked`.
 - Out of scope: PowerShell (a command run by `pwsh` or `powershell` is read only for the word `git`, as for any other interpreter), scripts that call git (`bash x.sh`, `make`) and remote shells.
 
 ## Roadmaps
 
 The marker is `__roadmap__`: the hooks act only in a folder that holds one, and keep their records in
-`__instrumenta__`. The plugin carries a pinned copy of the `managing-roadmaps` skill (version and source
+`__opificium__`. The plugin carries a pinned copy of the `managing-roadmaps` skill (version and source
 in `core/vendor.json`), vendored into `skills/managing-roadmaps/`. Its `dirtree-rdm` binaries exist for
 macOS (arm64 and x64) only: there are no Linux or Windows binaries upstream, so on those systems the
 skill's commands that call `dirtree-rdm` do not run.
