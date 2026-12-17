@@ -168,7 +168,7 @@ def check_skill_examples(tmp):
         check(not pred.get("isError") and pred.get("recorded") and not closed.get("isError") and closed.get("closed"), "%s: the example calls succeed (predict, then close)" % key, (pred, closed))
         # the documented ledger.py commands run against this project's store: a reviewer hand-back and a worker transcript are made at the paths the examples name
         cmds = dict(re.findall(r"```sh (ledger_review|ledger_restart|ledger_merge)\n(.*?)\n```", text, re.S))
-        want = {"software": {"ledger_review", "ledger_restart", "ledger_merge"}, "research": set()}[key]
+        want = {"software": {"ledger_review", "ledger_restart", "ledger_merge"}, "research": {"ledger_restart"}}[key]
         check(set(cmds) == want, "%s: the loop skill shows one example of each ledger.py command that applies" % key, sorted(cmds))
         os.makedirs(os.path.join(proj, "__opificium__", "handbacks"), exist_ok=True)
         with open(os.path.join(proj, "__opificium__", "handbacks", "reviewer-alpha.md"), "w", encoding="utf-8", newline="\n") as fh:

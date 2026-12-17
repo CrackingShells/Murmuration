@@ -229,6 +229,17 @@ Once per wave, so that the cost model is checked against what the wave really co
 {"level": "wave-03"}
 ```
 
+Of the ledger's other records, one applies here. A `restart` is filed when the wave is closed, for each worker
+of the wave (not at each dispatch: K is counted over the whole first segment, complete only when the worker has
+ended), from the worker's `subagents/agent-<agent id>.jsonl` beside the session transcript; skip a worker whose
+path you cannot see. A `review` does not fit: its parser reads the software verdict words, and the verifiers'
+verdicts (SUPPORTED, SOUND, ...) are not those, so none is filed. A `merge` does not fit either: it counts
+calls per roadmap leaf, and a research wave has none.
+
+```sh ledger_restart
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl
+```
+
 ## For the PI
 
 | When | Read |
