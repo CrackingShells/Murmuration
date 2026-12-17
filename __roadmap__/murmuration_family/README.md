@@ -39,7 +39,7 @@ Both plugins install and run from this repository, share one vendored core, and 
 graph TD
     next[Core, cost model, software roles]:::planned
     profile_contract[Profile contract and policy block]:::inprogress
-    harness_reach_probe[Harness reach probe]:::inprogress
+    harness_reach_probe[Harness reach probe]:::done
     brief_contract[Brief contract skill]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -53,7 +53,7 @@ graph TD
 |:-----|:-----|:-------|
 | `next/` | 📁 Directory | ⬜ Planned |
 | `profile_contract.md` | 📄 Leaf Task | 🔄 In Progress |
-| `harness_reach_probe.md` | 📄 Leaf Task | 🔄 In Progress |
+| `harness_reach_probe.md` | 📄 Leaf Task | ✅ Done |
 | `brief_contract.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
