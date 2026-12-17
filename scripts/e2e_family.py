@@ -26,7 +26,7 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.dont_write_bytecode = True
-import e2e_handoff as eh  # noqa: E402  (the hand-off scorer's stub, scorer and roadmap tool)
+import e2e_handoff as eh  # noqa: E402  (the hand-off scorer's stub and scorer)
 import golden_hooks as gh  # noqa: E402  (transcript records)
 
 PLUGINS = {}
@@ -149,7 +149,7 @@ SCHEMA_CHECK = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nimport mcp_s
 
 def check_skill_examples(tmp):
     """The example arguments the loop skills print for ledger_predict and ledger_close validate against the live input schemas, and the calls succeed (the docs cannot drift from the tools)."""
-    for key, marker in (("software", "__roadmap__"), ("research", "__statera__")):
+    for key, marker in (("software", "__opificium__"), ("research", "__statera__")):
         plug = PLUGINS[key]
         text = open(os.path.join(plug["root"], SKILL_WITH_EXAMPLES[key]), encoding="utf-8").read()
         examples = dict(re.findall(r"```json (ledger_predict|ledger_close)\n(.*?)\n```", text, re.S))
@@ -208,22 +208,13 @@ def decide(plug, project, question):
     return json.loads(done.stdout)
 
 
-def rdm(tmp, *args):
-    eh.rdm(tmp, *args)
-
-
 def toy_repo(tmp, name="toy", both=False):
-    """A git repository with a three-leaf roadmap (alpha done, beta in progress, gamma planned) made by the vendored roadmap tool, one commit on main.
+    """A git repository whose `leaves.jsonl` holds three leaves (alpha closed, beta and gamma open), one commit on main.
     `both` adds the research plugin's `__statera__` folder, so that a project holds the markers of the two plugins."""
     repo = os.path.join(tmp, name)
-    os.makedirs(os.path.join(repo, eh.MARKER))
+    os.makedirs(repo)
     git(repo, "init", "-q", "-b", "main")
-    rdm(repo, "init", eh.MARKER + "/camp")
-    for leaf in eh.LEAVES:
-        rdm(repo, "add", "%s/camp/%s.md" % (eh.MARKER, leaf), "--title", leaf)
-    for leaf, status in eh.LEAVES.items():
-        if status != "planned":
-            rdm(repo, "update", "%s/camp/%s.md" % (eh.MARKER, leaf), status)
+    eh.write_leaves(repo)
     with open(os.path.join(repo, "src.txt"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("one\n")
     with open(os.path.join(repo, ".gitignore"), "w", encoding="utf-8", newline="\n") as fh:
@@ -265,7 +256,7 @@ def check_overrides(tmp):
     """Changing lambda, restart_overhead_K or lead.continuity in `.murmuration/policy.json` changes the answers, with no rebuild; `status` shows the override and its source."""
     soft, res = PLUGINS["software"], PLUGINS["research"]
     proj = os.path.join(tmp, "over")
-    os.makedirs(os.path.join(proj, "__roadmap__"))
+    os.makedirs(os.path.join(proj, "__opificium__"))
     data, mode = install_hooks(soft, tmp)
     print("INFO software hooks run as: " + mode)
 
@@ -407,9 +398,9 @@ def check_software_loop(tmp):
     clean = [denied(hook(soft, data, "git_guard", bash(repo, c), repo)[1]) for c in ("git stash", "git checkout -- src.txt")]
     check(clean == [False, False], "on a clean tree stash and checkout -- pass (nothing to lose: the guard asks git status)", clean)
 
-    # the roadmap and the registry before a hand-off; the hooks register the agents
+    # the leaf records and the registry before a hand-off; the hooks register the agents
     for aid, name, role, leaf_name in eh.AGENTS:
-        ev = subagent_start(soft, data, repo, aid, "murmuration-software:" + role, name, leaf="%s/camp/%s.md" % (eh.MARKER, leaf_name))
+        ev = subagent_start(soft, data, repo, aid, "murmuration-software:" + role, name, leaf="camp/%s.md" % leaf_name)
         hook(soft, data, "registry", ev, repo)
     reg = jsonl(os.path.join(repo, soft["store"], "agents.jsonl"))
     check([(a["name"], a["role"]) for a in reg] == [(n, r) for _, n, r, _ in eh.AGENTS], "the registry hook wrote the three agents", reg)
@@ -436,10 +427,10 @@ def check_software_loop(tmp):
     check(r1.returncode == r2.returncode == 0 and r3.returncode != 0 and [(r["leaf"], r["verdict"], len(r["findings"])) for r in recs] == [("camp/alpha", "ACCEPT", 0), ("camp/beta", "FIX", 2)],
           "verdicts parse into review records (ACCEPT, FIX with two findings); a text with no verdict is refused and files nothing", (r1.stderr, r2.stderr, r3.stderr, recs))
 
-    # the lead hand-off: the note, the stub host command that reads only the note, the SessionStart brief; the roadmap and registry untouched
-    keep = {p: open(os.path.join(repo, p), "rb").read() for p in [os.path.join(eh.MARKER, "camp", n + ".md") for n in eh.LEAVES] + [os.path.join(soft["store"], "agents.jsonl")]}
-    want = dict(in_progress=["beta"], planned=1, done=1, open_reviews=["reviewer-beta"], registry=sorted(n for _, n, _, _ in eh.AGENTS), decisions=sorted(eh.DECISIONS))
-    written = run(soft, "handoff.py", ["write", "--goal", "Finish camp.", "--decision", eh.DECISIONS[0], "--decision", eh.DECISIONS[1], "--constraint", "no push", "--done", "alpha merged"], repo, data=data)
+    # the lead hand-off: the note, the stub host command that reads only the note, the SessionStart brief; the leaf records and the registry untouched
+    keep = {p: open(os.path.join(repo, p), "rb").read() for p in [os.path.join(soft["store"], "leaves.jsonl"), os.path.join(soft["store"], "agents.jsonl")]}
+    want = dict(open_leaves=sorted(eh.OPEN_LEAVES), roadmap=eh.ROADMAP, open_reviews=["reviewer-beta"], registry=sorted(n for _, n, _, _ in eh.AGENTS), decisions=sorted(eh.DECISIONS))
+    written = run(soft, "handoff.py", ["write", "--goal", "Finish camp.", "--decision", eh.DECISIONS[0], "--decision", eh.DECISIONS[1], "--constraint", "no push", "--done", "alpha merged", "--find", eh.FIND], repo, data=data)
     note = written.stdout.strip()
     with open(os.path.join(tmp, "stub.py"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(eh.STUB)
@@ -451,8 +442,8 @@ def check_software_loop(tmp):
           (written.stderr, started.stdout[-300:], started.stderr[-300:], shown and shown.group(1)))
     brief = run(soft, "resume_brief.py", [], repo, data=data, stdin=json.dumps(dict(cwd=repo, source="compact"))).stdout
     got = eh.from_brief(brief, repo)
-    check(len(eh.score(got, want)) == len(want), "the SessionStart compact brief carries the same roadmap, reviews, registry and decisions", (got, want))
-    check(all(open(os.path.join(repo, p), "rb").read() == b for p, b in keep.items()), "the hand-off left the roadmap files and the registry as they were")
+    check(len(eh.score(got, want)) == len(want), "the SessionStart compact brief carries the same open leaves, roadmap pointer, reviews, registry and decisions", (got, want))
+    check(all(open(os.path.join(repo, p), "rb").read() == b for p, b in keep.items()), "the hand-off left the leaf records and the registry as they were")
 
     # a predicted level closes with a drift verdict
     prices = dict(u=3.0, r=0.3, y=15.0, w=3.75)

@@ -1212,9 +1212,9 @@ def selftest():
     with tempfile.TemporaryDirectory() as tmp:
         plug, lab = os.path.join(tmp, "plugin"), os.path.join(tmp, "lab")
         os.makedirs(plug)
-        os.makedirs(os.path.join(lab, "__roadmap__"))
+        os.makedirs(os.path.join(lab, "__opificium__"))
         with open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(dict(name="murmuration-software", prefix="murmuration-software:", marker="__roadmap__", store="__opificium__", scratch="__opificium__", resume_brief="software",
+            json.dump(dict(name="murmuration-software", prefix="murmuration-software:", marker="__opificium__", store="__opificium__", scratch="__opificium__", resume_brief="software",
                            other_role=dict(budget_usd=2.0, time_min=15.0), roles=dict(implementer=dict(budget_usd=6.0, time_min=60.0, handback_check="none"))), fh)
         env = dict(os.environ, CLAUDE_PLUGIN_ROOT=plug)
         env.pop("CLAUDE_PROJECT_DIR", None)

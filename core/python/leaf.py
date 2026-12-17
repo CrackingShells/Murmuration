@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""The worktree lifecycle of a roadmap leaf: create it, clean it, list it (Python standard library only; no plugin names anything here, the profile drives the folders).
+"""The worktree lifecycle of a leaf of your roadmap: create it, clean it, list it (Python standard library only; no plugin names anything here, the profile drives the folders).
 
-    leaf.py [--project DIR] new CAMPAIGN/LEAF [--base BRANCH]   worktree + branch task/<slug> + a target dir for cargo; prints a JSON record
+    leaf.py [--project DIR] new GROUP/LEAF [--base BRANCH]     worktree + branch task/<slug> + a target dir for cargo; prints a JSON record
     leaf.py [--project DIR] done SLUG                          remove the worktree, the branch and the target dir of a merged leaf with nothing uncommitted
     leaf.py [--project DIR] list                               open leaves, their disk use, and leftovers where the record and the disk disagree
     leaf.py --selftest
 
 Layout, from the project (the main checkout, found even when run inside one of its worktrees): worktree `<project>-worktrees/<slug>`, cargo target `<project>-worktrees/.targets/<slug>`
 (outside the worktree, so it never dirties it; the lead exports it as CARGO_TARGET_DIR), records in `<project>/<store>/leaves.jsonl` (`store` from the plugin's profile.json; one JSON
-event per line, appended). SLUG is `<campaign>-<leaf>` with `_` written `-`. The base is the branch the main checkout is on, or --base.
+event per line, appended). GROUP/LEAF is any two names you choose for the leaf (a group of leaves, then the leaf); SLUG is `<group>-<leaf>` with `_` written `-`. The base is the branch the main checkout is on, or --base.
 
 Git safety: git runs with an explicit cwd and GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and GIT_COMMON_DIR removed; it never writes config, never runs checkout --, restore or stash, and `done` has
 no force: it refuses unless `git branch --merged <base>` lists the branch and `git status` is clean, then `git worktree remove` and `git branch -d` (which refuse by themselves otherwise).
@@ -59,7 +59,7 @@ def layout(project, slug):
 def slug_of(spec):
     parts = spec.split("/")
     if len(parts) != 2 or not all(PART.match(p) for p in parts):
-        raise LeafError("expected CAMPAIGN/LEAF in lowercase letters, digits and _ (got %r)" % spec)
+        raise LeafError("expected GROUP/LEAF, two names of lowercase letters, digits and _ (got %r)" % spec)
     return "-".join(p.replace("_", "-") for p in parts)
 
 

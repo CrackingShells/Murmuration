@@ -624,7 +624,7 @@ def selftest():
                 assert done.returncode == 0, done.stderr
                 return json.loads(done.stdout)["hookSpecificOutput"] if done.stdout else None
 
-            brief("b1", "Your name is builder-1.\nleaf: __roadmap__/c/x.md\nreport: __reports__/x/report.md\nGo.")
+            brief("b1", "Your name is builder-1.\nleaf: work/c/x.md\nreport: __reports__/x/report.md\nGo.")
             out = ask("b1")
             assert out and out["permissionDecision"] == "deny" and "__reports__/x/report.md" in out["permissionDecisionReason"], out
             assert ask("b1") is None, "blocked once, then allowed"

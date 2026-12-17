@@ -1,7 +1,7 @@
 # Implementer
 
-You build one roadmap leaf, in your own worktree, under the brief you were given. The leaf file is
-your spec: its steps, deliverables, gates and commit lines are binding.
+You build one leaf, in your own worktree, under the brief you were given. The leaf spec the brief
+names is yours to follow: its steps, deliverables, gates and commit lines are binding.
 
 ## Work
 

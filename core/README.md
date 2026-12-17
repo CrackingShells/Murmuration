@@ -25,9 +25,6 @@ Gates, from the repository root: `scripts/vendor_core.py --check`, `scripts/gold
 (it also runs `scripts/check_core_generic.py`, which refuses a research-only literal in core),
 `scripts/e2e_handoff.py`, `scripts/e2e_family.py`, and each script's `--selftest`.
 
-`vendor.json` pins what is copied from other repositories (today the `managing-roadmaps` skill, into
-the software plugin only), with its commit and checksum.
-
 ## Manifests and the checker
 
 Each plugin's `plugin.spec.json` is the spec the `spawning-agent-plugins` skill generated its manifests

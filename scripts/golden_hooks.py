@@ -116,7 +116,7 @@ def git_guard_scenarios():
     out["scope_current_prefix_and_alias_are_ours"] = lab(GIT_CLEAN, [own("c%d" % i, k) for i, k in enumerate(("murmuration-research:author", "murmuration:author", "murmuration-research:", "murmuration:", "murmuration-software:implementer", "murmuration-software:"))])
     software = open(os.path.join(REPO, "plugins", "murmuration-software", "profile.json"), encoding="utf-8").read()
     out["scope_software_ignores_the_research_names"] = lab(GIT_CLEAN, [own("c%d" % i, k) for i, k in enumerate(("murmuration:author", "murmuration-research:explorer", "murmuration-software:implementer", "general-purpose"))],
-                                                          plugin={"profile.json": software}, marker="__roadmap__", scripts=True)
+                                                          plugin={"profile.json": software}, marker="__opificium__", scripts=True)
     forms = ["git${IFS}stash", "\"git\"${IFS}stash", "git${IFS}restore${IFS}.", "function f { git stash; }; f", "time -p git stash", "stdbuf -oL git stash", "command -- git stash", "nice -n 5 git stash",
              "timeout 5 git stash", "env -i git stash", "env -S 'git stash'", "sudo -u x git stash", "xargs git stash", "find . -maxdepth 0 -exec git stash \\;", "setsid git stash", "nohup git stash",
              "exec git stash", "builtin command git stash", "! git stash", "{ git stash; }", "(git stash)", "true || git stash", "git switch -f main", "git switch --discard-changes main",

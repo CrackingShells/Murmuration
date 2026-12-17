@@ -6,7 +6,7 @@
     handoff.py --selftest
 
 `write` assembles `<store>/handoffs/<UTC timestamp>.md` under the brief contract (skills/brief-contract): the lead gives the four parts
-(goal, decisions already made, constraints, when done) and the colgrep pointers; the script adds what the files hold: roadmap status, the agent registry (`<store>/agents.jsonl`) and open reviews, all read with the SessionStart resume brief's own functions (`resume_brief.roadmap_status`, `read_registry`, `has_verdict`), so the note and the compact brief agree. What does not exist yet is named in the note as missing, never invented. The note is
+(goal, decisions already made, constraints, when done) and the colgrep pointers; the script adds what the files hold: the open leaves (`<store>/leaves.jsonl`), the agent registry (`<store>/agents.jsonl`) and open reviews, all read with the SessionStart resume brief's own functions (`resume_brief.open_leaves`, `read_registry`, `has_verdict`), so the note and the compact brief agree. The pointers (`--find`) are where the lead names the project's roadmap, its design and the code to read first: the brief reloads them. What does not exist yet is named in the note as missing, never invented. The note is
 refused (nothing written, exit 1) when a part is empty or when it names a file that is neither an `--artefact` nor a `--contract`.
 
 `start` prints the first message for the new lead and, per host, how to start from it (`claude "<message>"`, `codex "<message>"`,
@@ -29,14 +29,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("CLAUDE_PLUGIN_ROOT", os.path.dirname(HERE))   # this script belongs to the software plugin: its profile, not the research fallback
 sys.path.insert(0, HERE)
 import handback  # noqa: E402  (a sibling script: the plugin's profile and the harness log)
-import resume_brief  # noqa: E402  (a sibling script: the roadmap walk, the registry reader and the verdict rule the SessionStart brief uses)
+import resume_brief  # noqa: E402  (a sibling script: the open-leaf reader, the registry reader and the verdict rule the SessionStart brief uses)
 
 REGISTRY = "agents.jsonl"
 HANDOFFS = "handoffs"
 PARTS = ("Goal", "Decisions already made", "Constraints", "When done")
-STATE = ("Roadmap status", "Open reviews", "Agent registry", "Locating code", "Artefacts and contracts")
-FIRST_MESSAGE = ("You are the new lead of this project. Read the hand-off note %s: it holds the goal, the decisions already made, the roadmap status, "
-                 "the open reviews and the agent registry. Continue from it; do not start over.")
+STATE = ("Open leaves", "Open reviews", "Agent registry", "Locating code", "Artefacts and contracts")
+FIRST_MESSAGE = ("You are the new lead of this project. Read the hand-off note %s: it holds the goal, the decisions already made, the open leaves, "
+                 "the open reviews and the agent registry, and its pointers say where to look, the roadmap included. Continue from it; do not start over.")
 EXTENSIONS = "py|rs|md|json|jsonl|toml|sh|ps1|ts|tsx|js|yml|yaml|txt|cfg|lock|html|css|c|h|cpp|go|java|rb"
 FILE_TOKEN = re.compile(r"(?<![\w/.-])[\w.-]+(?:/[\w.-]+)*\.(?:%s)\b" % EXTENSIONS)
 URL = re.compile(r"\w+://\S+")
@@ -74,26 +74,14 @@ def store(root):
 
 
 def node_name(raw):
-    """A node as the roadmap names it, without its folder, slash or `.md`: a name, never a file."""
+    """A leaf's name without its folder, slash or `.md`: a name, never a file."""
     name = os.path.basename(str(raw).strip().rstrip("/"))
     return name[:-3] if name.endswith(".md") else name
 
 
-def roadmap_lines(root):
-    """(lines, missing): one line per campaign, from the resume brief's own roadmap walk (`resume_brief.roadmap_status`): counts by status, then the leaves in progress by name."""
-    status, why = resume_brief.roadmap_status(root, profile()["marker"])
-    if status is None:
-        return [], why
-    out = []
-    for camp, info in status.items():
-        counts = ", ".join("%d %s" % (n, k) for k, n in sorted(info["counts"].items())) or "no leaves"
-        line = "- %s: %s" % (camp, counts)
-        if info["open"]:
-            line += "; in progress: " + ", ".join(node_name(x) for x in info["open"])
-        if info["note"]:
-            line += " (%s)" % info["note"]
-        out.append(line)
-    return out, None if out else "no campaign under %s" % profile()["marker"]
+def leaf_lines(root):
+    """One line per open leaf (`<store>/leaves.jsonl`): its slug and branch, as the resume brief reads them."""
+    return ["%s (%s)" % (slug, branch) for slug, branch in resume_brief.open_leaves(root, profile()["store"])]
 
 
 def registry(root):
@@ -154,14 +142,14 @@ def assemble(root, goal, decisions, constraints, done, finds, artefacts, contrac
             raise ValueError("the %s part is empty; the brief contract needs all four" % label)
     if not "".join(decisions).strip() and not carried:
         raise ValueError("the decision part is empty; the brief contract needs all four")
-    lines, missing = roadmap_lines(root)
+    leaves = leaf_lines(root)
     agents, reg_missing = registry(root)
     partial = None if reg_missing else resume_brief.registry_partial(root, profile()["store"])
     dec = bullets(decisions) if decisions else ""
     if carried:
         dec += ("\n" if dec else "") + "Carried from %s:\n%s" % (carried_from, bullets(carried))
     out = ["# Hand-off note", "", "## Goal", goal.strip(), "", "## Decisions already made", dec, "", "## Constraints", bullets(constraints), "", "## When done", bullets(done), ""]
-    out += ["## Roadmap status", "\n".join(lines) if lines else "Missing: " + missing, ""]
+    out += ["## Open leaves", bullets(leaves) if leaves else "none: no leaf has an open worktree", ""]
     if reg_missing:
         out += ["## Open reviews", "Unknown: " + reg_missing, ""]
     else:
@@ -369,30 +357,22 @@ def selftest():
     import tempfile
     import datetime
 
-    fake = os.path.join(tempfile.mkdtemp(prefix="handoff-rdm-"), "fake-rdm.sh")   # the resume brief's own stand-in for the roadmap tool: a leaf's status is the word after `status:`
-    with open(fake, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(resume_brief.FAKE_TOOL)
-    resume_brief.roadmap_tool = lambda: fake
-
     def handback_section(aid, kind, text):
         body = text.encode("utf-8")
         return ("## hand-back 1 | 2026-12-17T10:00:00+00:00 | agent_id=%s type=%s event=SubagentStop status=delivered bytes=%d sha256=%s\n%s\n\n" % (aid, kind, len(body), "0" * 12, handback.FRAME)).encode("utf-8") + body + b"\n"
 
-    def project(with_registry=True, with_roadmap=True):
+    def project(with_registry=True, with_leaves=True):
         tmp = tempfile.mkdtemp(prefix="handoff-")
-        marker, st = profile()["marker"], profile()["store"]
+        st = profile()["store"]
         os.makedirs(os.path.join(tmp, st, "handbacks"))
-        if with_roadmap:
-            os.makedirs(os.path.join(tmp, marker, "camp"))
-            with open(os.path.join(tmp, marker, "camp", "README.md"), "w", encoding="utf-8") as fh:
-                fh.write("# camp\n")
-            for name, status in (("alpha", "done"), ("beta", "in progress"), ("gamma", "blocked"), ("delta", "planned")):
-                with open(os.path.join(tmp, marker, "camp", name + ".md"), "w", encoding="utf-8") as fh:
-                    fh.write("# leaf\nstatus: %s\n" % status)
+        if with_leaves:
+            with open(os.path.join(tmp, st, "leaves.jsonl"), "w", encoding="utf-8") as fh:
+                for ev in ({"event": "new", "slug": "camp-alpha", "branch": "task/camp-alpha"}, {"event": "new", "slug": "camp-beta", "branch": "task/camp-beta"}, {"event": "done", "slug": "camp-alpha", "branch": "task/camp-alpha"}):
+                    fh.write(json.dumps(ev) + "\n")
         if with_registry:
             with open(os.path.join(tmp, st, REGISTRY), "w", encoding="utf-8") as fh:
-                for rec in ({"id": "a1", "name": "implementer-beta", "role": "implementer", "leaf": marker + "/camp/beta.md", "ts": "t"},
-                            {"id": "r1", "name": "reviewer-alpha", "role": "reviewer", "leaf": marker + "/camp/alpha.md", "ts": "t"},
+                for rec in ({"id": "a1", "name": "implementer-beta", "role": "implementer", "leaf": "camp/beta.md", "ts": "t"},
+                            {"id": "r1", "name": "reviewer-alpha", "role": "reviewer", "leaf": "camp/alpha.md", "ts": "t"},
                             {"id": "r2", "name": "reviewer-beta", "role": "reviewer", "leaf": None, "ts": "t"}):
                     fh.write(json.dumps(rec) + "\n")
             with open(os.path.join(tmp, st, "handbacks", "reviewer-alpha.md"), "wb") as fh:
@@ -403,7 +383,7 @@ def selftest():
     when = datetime.datetime(2026, 12, 17, 9, 0, 0, tzinfo=datetime.timezone.utc)
 
     def write(root, **kw):
-        a = dict(parts, finds=["where the budget notice fires | core/python"], artefacts=["handoff.py"], contracts=["brief-contract"], now=when)
+        a = dict(parts, finds=["where the budget notice fires | core/python", "the project roadmap | docs/roadmap"], artefacts=["handoff.py"], contracts=["brief-contract"], now=when)
         a.update(kw)
         return write_note(root, a["goal"], a["decisions"], a["constraints"], a["done"], a["finds"], a["artefacts"], a["contracts"], a["now"], carry=a.get("carry", True))
 
@@ -413,9 +393,10 @@ def selftest():
         assert os.path.basename(path) == "20261217T090000Z.md" and os.path.dirname(path).endswith(os.path.join(profile()["store"], HANDOFFS)), path
         text = open(path, encoding="utf-8").read()
         assert check_note(text) == [], check_note(text)
-        for want in ("## Goal\nShip the hand-off.", "- camp: 1 blocked, 1 done, 1 in progress, 2 planned; in progress: beta", "- reviewer-beta (leaf ?)", "- implementer-beta: implementer, leaf beta",
-                     "colgrep search where the budget notice fires in core/python", "- to change: handoff.py"):
+        for want in ("## Goal\nShip the hand-off.", "- camp-beta (task/camp-beta)", "- reviewer-beta (leaf ?)", "- implementer-beta: implementer, leaf beta",
+                     "colgrep search where the budget notice fires in core/python", "colgrep search the project roadmap in docs/roadmap", "- to change: handoff.py"):
             assert want in text, (want, text)
+        assert "camp-alpha (" not in text.split("## Open leaves")[1].split("##")[0] and "## Roadmap" not in text, "a closed leaf is not open; the note carries no roadmap section"
         assert "reviewer-alpha (leaf" not in text.split("## Open reviews")[1].split("##")[0], "a reviewer with a verdict is not open"
         assert write(root).endswith("20261217T090000Z-2.md"), "two notes in one second keep both"
         # refusals: an empty part; a file beyond the artefacts and contracts, in any part; nothing is written
@@ -522,11 +503,11 @@ def selftest():
     finally:
         import shutil
         shutil.rmtree(root, ignore_errors=True)
-    # degradation: no registry, no roadmap: the note says so
-    root = project(with_registry=False, with_roadmap=False)
+    # degradation: no registry, no leaf records: the note says so
+    root = project(with_registry=False, with_leaves=False)
     try:
         text = open(write(root), encoding="utf-8").read()
-        assert "Missing: %s cannot be read" % profile()["marker"] in text and "Missing: no agent registry yet" in text and "Unknown: no agent registry" in text, text
+        assert "## Open leaves\nnone: no leaf has an open worktree" in text and "Missing: no agent registry yet" in text and "Unknown: no agent registry" in text, text
         assert check_note(text) == []
         assert latest_note(root) and start_command(root, latest_note(root), "codex")["forms"]
     finally:

@@ -20,12 +20,14 @@ values in force.
 
 ## The loop
 
-1. **Frame.** Restate the request in the person's words and fix the scope.
+1. **Frame.** First, create `__opificium__/` in the project root if it is missing, before any agent is
+   dispatched: the hooks act only in a project that has it, so budgets and records run from the first
+   scout. Then restate the request in the person's words and fix the scope.
 2. **Design.** Write the architecture report. Dispatch a scout here only when a design question
    needs semantic information that is expensive to retrieve (`scout.when` states the rule). A scout
    is never a pre-leaf step: a leaf whose design question is still open goes back to design.
-3. **Roadmap.** Decompose with the `managing-roadmaps` skill. Depth is order, siblings run in
-   parallel; mark [REVIEW] leaves.
+3. **Roadmap.** Decompose the design with the project's roadmap tool into leaves ordered by
+   dependency, and mark [REVIEW] leaves.
 4. **Per level.**
    - Dispatch the level's implementers as background subagents, one worktree per leaf, created with `/leaf new` (it prints the `CARGO_TARGET_DIR` to put in the brief). Each brief
      follows `brief-contract`: goal, decisions, constraints, done-when; colgrep to locate code;
@@ -85,6 +87,6 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" merge a1 leaf-alpha leaf-be
 
 `lead.continuity` selects hand-off or compaction; the project may override it, and `lead.handoff_at`,
 in `.murmuration/policy.json`. In `compact` mode the host compacts the session, and the SessionStart
-`compact` brief reloads roadmap status, open reviews and the registry. In `handoff` mode, when the budget
+`compact` brief reloads the open leaves, open reviews, the registry and the pointers of the latest hand-off note. In `handoff` mode, when the budget
 hook's notice arrives, read `references/handoff.md` and follow it: it writes the note, prints the start
 command and stops your dispatching.
