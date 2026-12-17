@@ -162,7 +162,8 @@ def build_simulator():
         ledger=ledger,
         floors=dict(claim="w02-c8", main={"Candler": 120600, "Murmuration": 105600}, subagent={"Candler": 77800, "Murmuration": 76800},
                     note="measured post-compaction floors F; the D7b grid also has 28k (old band) and 122k"),
-        closed_form_check=dict(report="__reports__/wave-01/explorer-w01-e/00-findings_v0.md lines 16 and 34",
+        closed_form_check=dict(claim=None, claim_note="no claim id exists for this check; it is cited to the wave-01 report only",
+                               report="__reports__/wave-01/explorer-w01-e/00-findings_v0.md lines 16 and 34",
                                inputs=dict(F=122000, q=17000, S=5700, o=5, rho=0.05, alpha=1.25, delta=2400), T_star_range_k=[256, 281]),
         realised_compaction_threshold=dict(value=218000, claim="w02-c10", note="the threshold the logged runs realised; the baseline arm of the paired runs"))
     dump("simulator.json", out)

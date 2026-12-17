@@ -85,3 +85,35 @@ Every number below is data with its claim id and report, in `fixtures/simulator.
 - **The leaf's "closed forms" do not generate the break-evens.** The gate "decide() reproduces rows 1 to 11" can only test the lookup, the interpolation and the decision rules.
 - **Row 5's -1.3% has no committed source** among the CSVs and claims I could read; it is typed from the synthesis.
 - **M6a had 972 scored calls, not 983** (941 warm, 21 first, 5 expiry, 5 compaction), as in `p_scores.csv`.
+
+## What each decision compares (fix round)
+
+Every decision compares the parameter its synthesis row says "flips if" with the break-even, so the parameter moves the answer.
+
+| Row | Parameter | Rule |
+|---|---|---|
+| 1, 2 | `restart_overhead_K` | restart iff K_high < K*(F, rho); `detail` gives the call at K_low and at K_high and `straddles` when they differ |
+| 3 | `cut`, the expected implementer-call cut (a question argument) | scout iff cut > x*; unmeasured (absent) means no scout |
+| 4 | `worker.turn_limit` and K | a limit is set only when the profile sets one (null: none, break-even still reported); it pays iff K_high < K*(N); K* is held at the nearest fixture N (20 or 40) beyond it and flagged `outside_fixture_range` |
+| 11 | `lambda` | two reviewers iff lambda > 9 strictly; a tie goes to `reviewers.on_tie` |
+
+Why 9 and not 8.978: the synthesis reports lambda* as 9, Eliott set lambda against that value, and the 95% interval 6 to 15 makes a 0.02 gap meaningless. The rounded 9 is the decision threshold; the unrounded mean of the two rows, 8.978, is in `detail.lambda_star_unrounded`. At rho other than 0.05 the result carries `outside_fixture_range`, since the rows exist only at 0.05.
+
+Inputs: NaN or infinite numbers (policy values, question arguments) and a K bracket with low above high raise ValueError. The host constants (cache lifetimes 3600 s and 300 s, warm gap 30 s) are in `providers.PROVIDERS["anthropic"]`, each with its source, selected by `prices["provider"]` (default `anthropic`). The 218k realised compaction threshold stays a fixture with claim w02-c10. `closed_form_check` has no claim id: the fixture says so and cites the wave-01 report.
+
+## Agenda for model v1
+
+What each row would need, and whether it is computable in stdlib Python.
+
+| Row | Needs | Computable in stdlib Python | How |
+|---|---|---|---|
+| 1, 2 (restart vs compaction) | K* from the model rather than a fixture | yes, to about 10% | renewal-reward: cost per call of a restart cycle against a compaction cycle, with the closed forms already in the port; the 10% is the expected gap to the simulator |
+| 3 (scout) | x* | partly | a scout ratio, 0.43 from the closed form against the simulator's 0.40; the catch/cut side stays unmeasured |
+| 4 (turn limit) | K*(N) for any N | yes | model.md section 6 gives the restart-per-N cost; replaces the N=20/40 interpolation |
+| 5 to 8 (child type, compaction threshold, wake-up batching, foreground) | paired counterfactual replays | no, not without the private ledger | `rq2_counterfactuals` replays the logged calls under each alternative; the ledger is private, so these stay fixtures |
+| 9, 10 (merge k, handback cap) | a measured saving and quality loss | no | the break-even is a simulator output and the saving is unmeasured |
+| 11 (reviewers) | catch rate | no | identified by no run; lambda* stays a fixture |
+
+## The predict interval
+
+The planned-mode interval is the p10 to p90 envelope of P0, L, delta and y taken together, so it assumes full correlation across sessions. On M6a it is 14.9 to 204 USD, with a point of 55.1 against 77.6 logged (inside, but too wide to be informative yet). With the true call counts it is 58.7 and 24.6 to 105.7. It is an envelope, not a confidence level; narrowing it needs the correlation between sessions, which v0 does not model.

@@ -5,7 +5,7 @@ closed_forms  the lab's closed forms (warm reads, expiry rewrite, compaction thr
 decide        decide(question, policy) and QUESTIONS: the synthesis rows 1-11, numbers from fixtures/simulator.json
 predict       predict(topology, policy, prices) -> Prediction, REGISTRY: the model chosen by policy.cost_model (architecture v0 section 4.2)
 """
-from . import replay, closed_forms, decide, predict   # the modules; use decide.decide(question, policy), predict.predict(topology, policy, prices)
+from . import providers, replay, closed_forms, decide, predict   # the modules; use decide.decide(question, policy), predict.predict(topology, policy, prices)
 from .replay import CallIn, CallFlow, Flows, replay_session, score_call, fit_p_sh, tau_of_tiers
 
-__all__ = ["replay", "closed_forms", "decide", "predict", "CallIn", "CallFlow", "Flows", "replay_session", "score_call", "fit_p_sh", "tau_of_tiers"]
+__all__ = ["providers", "replay", "closed_forms", "decide", "predict", "CallIn", "CallFlow", "Flows", "replay_session", "score_call", "fit_p_sh", "tau_of_tiers"]

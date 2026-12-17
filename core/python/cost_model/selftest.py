@@ -158,22 +158,107 @@ def rows_1_2_restart_vs_compaction():
     assert dc.decide("lead_continuity", pol)["choice"] == "compaction"
 
 
+def kbracket(low, high):
+    return {"low": low, "high": high, "source": "selftest"}
+
+
 @check
 def rows_3_4_scout_and_turn_limit():
-    """Row 3: scout break-even 0.40 +- 0.05 of implementer calls, above the believed 0.30, so drop. Row 4: a 20-call limit never pays, a 40-call limit
-    pays only below K* = 7.3 at rho 0.05 (the lab reads it 'roughly 6 to 7', a coarser grid gave 6.3); the bracket's top is 20, so no limit."""
+    """Row 3: scout break-even 0.40 +- 0.05 of implementer calls; with no measured cut the answer is no_scout. Row 4: a 20-call limit never pays,
+    a 40-call limit pays only below K* = 7.3 at rho 0.05 (the lab reads it 'roughly 6 to 7', a coarser grid gave 6.3); the bracket's top is 20, so no limit."""
     def chk(pol, rho, lab):
         s = dc.decide({"name": "scout", "corpus": "Candler"}, pol)
         near(s["break_even"], 0.40, 0.05, "row 3 scout " + lab)
-        assert s["choice"] == "drop"
-        t40 = dc.decide({"name": "turn_limit", "N": 40, "corpus": "Candler"}, pol)
-        t20 = dc.decide({"name": "turn_limit", "N": 20, "corpus": "Candler"}, pol)
+        assert s["choice"] == "no_scout" and not s["detail"]["cut_measured"]
+        pol40 = {**pol, "worker.turn_limit": {"value": 40, "source": "selftest"}}
+        pol20 = {**pol, "worker.turn_limit": {"value": 20, "source": "selftest"}}
+        t40, t20 = dc.decide({"name": "turn_limit", "corpus": "Candler"}, pol40), dc.decide({"name": "turn_limit", "corpus": "Candler"}, pol20)
         within(t40["break_even"], 6.3 - 0.05, 7.3 + 0.05, "row 4 K* at N=40 " + lab) if rho == 0.05 else near(t40["break_even"], 8.25, 0.05, "row 4 K* (CSV) " + lab)
         assert t40["choice"] == "none" and t20["choice"] == "none"
         assert t20["break_even"] < 3, "N=20 pays only below K=3 at F=120.6k (the bracket's bottom)"
         if rho == 0.05:
             assert t20["break_even"] == 0.0, "N=20 is dearer at every K at rho 0.05 (the lab has no root); the port must not borrow the rho=0.10 root"
     at_rho(chk)
+
+
+@check
+def each_parameter_moves_its_row():
+    """Rows 1-4 and 11: moving the parameter the synthesis row says 'flips if' across the break-even flips the choice, in both directions."""
+    base = merged_policy()
+    for name, corpus in (("lead_continuity", "Candler"), ("lead_continuity", "Murmuration"), ("subagent_continuity", None)):
+        q = {"name": name, **({"corpus": corpus} if corpus else {})}
+        ks = dc.decide(q, base)["break_even"]
+        below = dc.decide(q, {**base, "restart_overhead_K": kbracket(1, ks - 0.5)})
+        above = dc.decide(q, {**base, "restart_overhead_K": kbracket(ks + 0.5, ks + 5)})
+        straddle = dc.decide(q, {**base, "restart_overhead_K": kbracket(1, ks + 5)})
+        assert below["choice"] == "restart" and above["choice"] == "compaction", "%s: K does not move the choice" % name
+        assert straddle["choice"] == "compaction" and straddle["detail"]["straddles"], "%s: the conservative call uses K high" % name
+        assert straddle["detail"]["choice_at_low"] == "restart" and straddle["detail"]["choice_at_high"] == "compaction"
+    xs = dc.decide({"name": "scout", "corpus": "Candler"}, base)["break_even"]
+    assert dc.decide({"name": "scout", "corpus": "Candler", "cut": xs + 0.01}, base)["choice"] == "scout"
+    assert dc.decide({"name": "scout", "corpus": "Candler", "cut": xs - 0.01}, base)["choice"] == "no_scout"
+    q4 = {"name": "turn_limit", "corpus": "Candler"}
+    pol = {**base, "worker.turn_limit": {"value": 40, "source": "selftest"}}
+    k4 = dc.decide(q4, pol)["break_even"]
+    assert dc.decide(q4, {**pol, "restart_overhead_K": kbracket(1, k4 - 0.5)})["choice"] == "limit"
+    assert dc.decide(q4, {**pol, "restart_overhead_K": kbracket(k4 + 0.5, k4 + 3)})["choice"] == "none"
+    off = dc.decide(q4, {**pol, "restart_overhead_K": kbracket(1, k4 - 0.5), "worker.turn_limit": {"value": None, "source": "selftest"}})
+    assert off["choice"] == "none" and off["break_even"] is not None and not off["detail"]["limit_set"] and off["detail"]["would_pay"]
+    dflt = dc.decide(q4, base)   # the profile's limit (150) lies beyond the fixture's N=20/40: K* held at the nearest, and flagged
+    assert dflt["detail"]["N"] == 150 and dflt["detail"]["outside_fixture_range"]
+    lam = lambda v, **kw: dc.decide("second_reviewer", {**base, "lambda": {"value": v, "source": "selftest"}, **{k.replace("__", "."): {"value": x, "source": "selftest"} for k, x in kw.items()}})
+    assert lam(10)["choice"] == "two_reviewers" and lam(8)["choice"] == "one_reviewer" and lam(9)["choice"] == "one_reviewer"
+    assert lam(9, reviewers__on_tie=2)["choice"] == "two_reviewers"
+    assert abs(lam(9)["detail"]["lambda_star_unrounded"] - 8.978) < 0.001 and lam(9)["break_even"] == 9.0 and "outside_fixture_range" not in lam(9)["detail"]
+    assert "outside_fixture_range" in dc.decide("second_reviewer", {**with_rho(0.10), "lambda": {"value": 10, "source": "selftest"}})["detail"]
+
+
+@check
+def bad_inputs_raise():
+    """NaN and infinite numbers (policy values, question arguments) and a K bracket with low above high are errors, not answers."""
+    base = merged_policy()
+    nan, inf = float("nan"), float("inf")
+    cases = [("K nan", "lead_continuity", {**base, "restart_overhead_K": kbracket(3, nan)}),
+             ("K inf", "lead_continuity", {**base, "restart_overhead_K": kbracket(3, inf)}),
+             ("K low>high", "subagent_continuity", {**base, "restart_overhead_K": kbracket(20, 3)}),
+             ("rho nan", "lead_continuity", merged_policy(price_ratios={"rho": nan, "alpha": 1.25})),
+             ("lambda nan", "second_reviewer", {**base, "lambda": {"value": nan, "source": "selftest"}}),
+             ("cut nan", {"name": "scout", "cut": nan}, base),
+             ("F nan", {"name": "lead_continuity", "F": nan}, base),
+             ("N inf", "turn_limit", {**base, "worker.turn_limit": {"value": inf, "source": "selftest"}})]
+    for what, q, pol in cases:
+        try:
+            dc.decide(q, pol)
+        except ValueError:
+            continue
+        raise AssertionError(what + " was accepted")
+
+
+@check
+def provider_table_holds_the_host_constants():
+    """The cache lifetimes and the warm gap come from PROVIDERS, each with a source; the price vector selects the entry; an unknown host is an error."""
+    a = cm.providers.PROVIDERS["anthropic"]
+    assert (a["tau_main"]["value"], a["tau_sub"]["value"], a["warm_gap_s"]["value"]) == (3600.0, 300.0, 30.0) and all(v["source"] for v in a.values())
+    assert cm.providers.provider_of({}) == "anthropic" and cm.providers.provider_of({"provider": "anthropic"}) == "anthropic"
+    for call in (lambda: cm.providers.provider_of({"provider": "nowhere"}), lambda: cm.tau_of_tiers([None], True, "nowhere")):
+        try:
+            call()
+        except ValueError:
+            continue
+        raise AssertionError("an unknown provider was accepted")
+    saved = dict(cm.providers.PROVIDERS)
+    try:   # a second host with other lifetimes moves the replay: the constants are not module literals
+        cm.providers.PROVIDERS["testhost"] = {"tau_main": {"value": 10.0, "source": "selftest"}, "tau_sub": {"value": 10.0, "source": "selftest"}, "warm_gap_s": {"value": 5.0, "source": "selftest"}}
+        assert cm.tau_of_tiers([None], True, "testhost") == [10.0]
+        topo = {"sessions": [dict(role="spec-verifier", n=20)]}
+        warm = pr.predict(topo, merged_policy(), PRICES).total["w"]
+        other = pr.predict(topo, merged_policy(), {**PRICES, "provider": "testhost"}).total["w"]
+        assert other == warm, "a 5 s gap is inside a 10 s lifetime, so the same flows"
+        slow = pr.predict({"sessions": [dict(role="spec-verifier", n=20, gap_s=30)]}, merged_policy(), {**PRICES, "provider": "testhost"}).total["w"]
+        assert slow > warm, "a 30 s gap outlives a 10 s lifetime: expiries rewrite the prefix"
+    finally:
+        cm.providers.PROVIDERS.clear()
+        cm.providers.PROVIDERS.update(saved)
 
 
 @check

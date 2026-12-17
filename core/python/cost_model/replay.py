@@ -11,10 +11,11 @@ Rule, for call t with idle gap g since the call before it:
   compaction a compaction call:  C_t = cin (the floor F), r = min(p_sh, C_t), w = C_t - r   (renewal)
 """
 import statistics
+
+from .providers import pconst, DEFAULT as DEFAULT_PROVIDER
 from dataclasses import dataclass, field
 
 BRANCHES = ("warm", "expiry", "compaction", "first")
-TAU_MAIN, TAU_SUB = 3600.0, 300.0   # replay_refined.py rule 2 default: main session 1 h tier, subagent 5 min tier
 
 
 @dataclass
@@ -117,12 +118,14 @@ def fit_p_sh(first_reads):
     return {k: statistics.median(v) for k, v in g.items()}, {k: statistics.median(v) for k, v in gb.items()}
 
 
-def tau_of_tiers(tiers, is_main):
-    """tau of each call from the logged cache tier ('1h', '5m' or None): the field, else the last one seen, else main 1 h / subagent 5 min."""
+def tau_of_tiers(tiers, is_main, provider=DEFAULT_PROVIDER):
+    """tau of each call from the logged cache tier ('1h', '5m' or None): the field, else the last one seen, else the provider's main / subagent tier.
+    The two tier lifetimes come from the provider table (providers.py)."""
+    t_main, t_sub = pconst(provider, "tau_main"), pconst(provider, "tau_sub")
     out, last = [], None
     for f in tiers:
         if f in ("1h", "5m"):
             last = f
         t = last if last is not None else ("1h" if is_main else "5m")
-        out.append(3600.0 if t == "1h" else 300.0)
+        out.append(t_main if t == "1h" else t_sub)
     return out

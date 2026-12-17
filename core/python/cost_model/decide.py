@@ -12,6 +12,7 @@ Break-evens are read from the fixture grid: linear in the compaction floor F, th
 outside the grid the nearest value is used and `detail["outside_fixture_range"]` says so.
 """
 import json
+import math
 import os
 
 from .closed_forms import compaction_threshold, interp
@@ -35,26 +36,53 @@ def entry(policy, key, default=None):
     return policy[key]
 
 
+def finite(x, what):
+    """x as a finite number, else ValueError (NaN, infinity, a non-number)."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+        raise ValueError("%s must be a finite number, got %r" % (what, x))
+    return x
+
+
+def check_numbers(v, what):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            check_numbers(x, "%s.%s" % (what, k))
+    elif isinstance(v, (int, float)) and not isinstance(v, bool):
+        finite(v, what)
+
+
 def pvalue(policy, key, default=None):
     e = entry(policy, key, None if default is None else {"value": default})
     if "value" not in e:
         raise ValueError("policy %r has a range, a value is needed here" % key)
+    check_numbers(e["value"], "policy " + key)
     return e["value"]
 
 
 def prange(policy, key):
     e = entry(policy, key)
-    return (e["low"], e["high"]) if "low" in e else (e["value"], e["value"])
+    lo, hi = (e["low"], e["high"]) if "low" in e else (e["value"], e["value"])
+    finite(lo, "policy %s low" % key)
+    finite(hi, "policy %s high" % key)
+    if lo > hi:
+        raise ValueError("policy %s: low %r is above high %r" % (key, lo, hi))
+    return lo, hi
+
+
+def qnum(q, name, default=None):
+    """A numeric question argument, finite, or `default` when absent or None."""
+    v = q.get(name)
+    return default if v is None else finite(v, "question " + name)
 
 
 def rho_of(policy):
-    return pvalue(policy, "price_ratios")["rho"]
+    return finite(pvalue(policy, "price_ratios")["rho"], "price_ratios.rho")
 
 
 def floor_of(policy, role, corpus=None, F=None):
     """The compaction floor: an explicit F in the question, else the measured floor of the named corpus, else the policy's."""
     if F is not None:
-        return float(F)
+        return float(finite(F, "question F"))
     if corpus is not None:
         return fixture()["floors"][role][corpus]
     return pvalue(policy, "compaction_floor")[role]
@@ -108,18 +136,15 @@ def result(choice, break_even, margin, sources, **detail):
 
 def restart_or_compact(q, policy, role):
     """Rows 1 and 2. Params: corpus (Candler|Murmuration: the measured floor of that corpus) or F (tokens), instead of the policy's floor.
-    break_even: K*, the restart overhead in calls below which a fresh session beats compaction. The policy bracket
-    restart_overhead_K gives K_low, K_high: restart when K_high < K*, compaction when K_low > K*, otherwise restart is the
-    default and `thin` is set when the margin K* - K_high is under 15% of K*. margin = K* - K_high."""
+    break_even: K*, the restart overhead in calls below which a fresh session beats compaction. The parameter that flips the row is K,
+    the policy bracket restart_overhead_K (K_low, K_high). The conservative call uses K_high: restart iff K_high < K*, else compaction.
+    detail reports the call at both ends (choice_at_low, choice_at_high) and `straddles` when they differ. margin = K* - K_high."""
     F = floor_of(policy, role, q.get("corpus"), q.get("F"))
     kstar, _, flags = breakeven("d7b", F, rho_of(policy))
     lo, hi = prange(policy, "restart_overhead_K")
-    if lo > kstar:
-        choice = "compaction"
-    else:
-        choice = "restart"
+    at = lambda k: "restart" if k < kstar else "compaction"
     margin = kstar - hi
-    return result(choice, kstar, margin, [BE_SRC], F=F, K_bracket=[lo, hi], inside_bracket=lo <= kstar <= hi,
+    return result(at(hi), kstar, margin, [BE_SRC], F=F, K_bracket=[lo, hi], choice_at_low=at(lo), choice_at_high=at(hi), straddles=at(lo) != at(hi),
                   thin=abs(margin) < 0.15 * kstar, flags=flags, role=role)
 
 
@@ -132,26 +157,35 @@ def subagent(q, policy):
 
 
 def scout(q, policy):
-    """Row 3. break_even: the fraction of implementer calls an H0 scout must remove to pay. Believed range 0 to 0.3 (an assumption in the lab).
-    choice: drop when the break-even is above the top of that range. margin = break_even - top of the range."""
+    """Row 3. Param: cut, the expected fraction of implementer calls an H0 scout removes (default: unmeasured, so no scout). break_even x*: the cut
+    needed to pay. choice: scout iff cut > x*; with no cut given, no_scout. margin = cut - x* (None without a cut). The lab's believed range
+    is 0 to 0.3 (an assumption), returned in detail."""
     F = floor_of(policy, "main", q.get("corpus"), q.get("F"))
     be, rng, flags = breakeven("d8", F, rho_of(policy))
-    return result("drop" if be > rng[1] else "test", be, be - rng[1], [BE_SRC], F=F, believed_range=rng, flags=flags)
+    cut = qnum(q, "cut")
+    return result("scout" if cut is not None and cut > be else "no_scout", be, None if cut is None else cut - be, [BE_SRC], F=F, cut=cut,
+                  cut_measured=cut is not None, believed_range=rng, flags=flags)
 
 
 def turn_limit(q, policy):
-    """Row 4. Params: N (the limit, 20 or 40; default 40). break_even: the largest restart overhead K at which a limit of N calls
-    with a cold restart still pays (the lab's own reading of its 7.3 is 'roughly 6 to 7'; a coarser grid gave 6.3). A limit is chosen only if
-    it pays across the whole K bracket (K_high < K*); otherwise none. No root, or none inside the bracket's range: break_even is the root or 0."""
-    N = int(q.get("N", 40))
-    if N not in (20, 40):
-        raise ValueError("turn_limit: the fixture has N in (20, 40), not %r" % N)
+    """Row 4. The limit N is policy `worker.turn_limit` (null: no limit is set; a question's N, default 40, is then used only to report the break-even).
+    The fixture has N = 20 and 40; K* is linear in N between them and held at the nearest beyond (flagged outside_fixture_range). The parameter that
+    flips the row is K, the policy restart_overhead_K: a limit with a cold restart pays iff K_high < K*(N). choice: `limit` iff a limit is set and it
+    pays; `none` otherwise. detail.would_pay says whether a limit of that N pays, whatever the policy. margin = K* - K_high."""
+    e = entry(policy, "worker.turn_limit")
+    set_n = e.get("value") if "value" in e else None
+    N = finite(set_n if set_n is not None else q.get("N", 40), "turn limit N")
     F = floor_of(policy, "main", q.get("corpus"), q.get("F"))
-    kstar, rng, flags = breakeven("d4_n%d" % N, F, rho_of(policy))
+    rho = rho_of(policy)
+    k20, _, f20 = breakeven("d4_n20", F, rho)
+    k40, _, f40 = breakeven("d4_n40", F, rho)
+    kstar, clamped = interp(N, [20.0, 40.0], [k20, k40])
     lo, hi = prange(policy, "restart_overhead_K")
-    kstar = 0.0 if kstar is None else kstar
-    return result("limit" if hi < kstar else "none", kstar, kstar - hi, [BE_SRC], N=N, F=F, K_bracket=[lo, hi], inside_bracket=lo <= kstar <= hi,
-                  second_reading=fixture()["turn_limit_second_reading"]["value"] if N == 40 else None, flags=flags)
+    pays = hi < kstar
+    flags = f20 + f40 + (["N=%g outside the fixture limits 20 and 40; K* held at the nearest" % N] if clamped else [])
+    return result("limit" if set_n is not None and pays else "none", kstar, kstar - hi, [BE_SRC], N=N, limit_set=set_n is not None, would_pay=pays, F=F,
+                  K_bracket=[lo, hi], inside_bracket=lo <= kstar <= hi, second_reading=fixture()["turn_limit_second_reading"]["value"] if N == 40 else None,
+                  flags=flags)
 
 
 def child_type(q, policy):
@@ -232,13 +266,16 @@ def handback_cap(q, policy):
 def second_reviewer(q, policy):
     """Row 11. lambda is the price of one escaped defect, in leaf-costs (policy `lambda`). The simulator's break-even lambda* is 9.10 (F=28k) and
     8.86 (F=120.6k), which the lab states as 'about 9' with a 95% bootstrap interval of about 6 to 15; there is no rho=0.10 row, the lab calls it
-    F-independent. A second reviewer is added only when lambda > lambda* strictly, lambda* taken at the lab's stated precision (whole leaf-costs, 9).
+    F-independent. A second reviewer is added only when lambda > lambda* strictly, lambda* taken at the lab's stated precision (whole leaf-costs, 9): the synthesis reports 9, Eliott set lambda against that value, and the 95% interval 6 to 15 makes the 0.02 gap to the unrounded 8.978 meaningless, so 9 is the decision threshold and 8.978 is only reported (detail.lambda_star_unrounded). At rho other than 0.05 the result carries outside_fixture_range.
     A tie returns policy `reviewers.on_tie` (default 1). margin = lambda - lambda*; `inside_interval` tells whether lambda is inside the bootstrap interval,
     where the sign is not resolved."""
     rows = fixture()["breakeven"]["decisions"]["d6b"]
     mean = sum(r["value"] for r in rows["rows"]) / len(rows["rows"])
     lstar = float(round(mean))
     lam = pvalue(policy, "lambda")
+    finite(lam, "policy lambda")
+    rho = rho_of(policy)
+    flags = [] if rho == 0.05 else ["rho=%g: the lambda* rows exist only at rho=0.05 (the lab calls it F-independent, with no rho=0.10 row); outside_fixture_range" % rho]
     lo = min(v[0] for v in rows["bootstrap95"].values())
     hi = max(v[1] for v in rows["bootstrap95"].values())
     if lam > lstar:
@@ -248,7 +285,7 @@ def second_reviewer(q, policy):
     else:
         n = pvalue(policy, "reviewers.on_tie", 1)
     return result("two_reviewers" if n == 2 else "one_reviewer", lstar, lam - lstar, [BE_SRC], reviewers=n, tie=lam == lstar, lambda_star_unrounded=mean,
-                  interval95=[lo, hi], inside_interval=lo <= lam <= hi, rho_rows=[0.05])
+                  interval95=[lo, hi], inside_interval=lo <= lam <= hi, rho_rows=[0.05], flags=flags)
 
 
 QUESTIONS = {
