@@ -499,7 +499,7 @@ def selftest():
             json.dumps({"event": "note", "agent_id": "a1", "name": "worker-1", "type": "demo:worker", "used": 0.5, "frac": 0.25, "active_s": 61.5, "t": "2026-12-17T10:01:00+09:00"}), ""]))
 
         put(os.path.join(proj, "__demo__", "agents.jsonl"), "\n".join([
-            json.dumps({"id": "a1", "name": "worker-1", "role": "worker", "leaf": "__roadmap__/c/x.md", "ts": "2026-12-17T10:00:00+09:00"}), "{half a line",
+            json.dumps({"id": "a1", "name": "worker-1", "role": "worker", "leaf": "work/c/x.md", "ts": "2026-12-17T10:00:00+09:00"}), "{half a line",
             json.dumps({"id": "a2", "name": "scout-2", "role": "scout", "leaf": None, "ts": "2026-12-17T10:02:00+09:00"}),
             json.dumps({"id": "a3", "name": "worker-3", "role": "worker", "leaf": None, "ts": "2026-12-17T10:03:00+09:00"}), ""]))
 
@@ -596,7 +596,7 @@ def selftest():
         po = by[4]["result"]["structuredContent"]
         ok(po["policy"]["lambda"]["value"] == 5 and po["policy"]["cost_model"]["value"] == "cache_rule_v0" and po["overridden"] == {"lambda": "selftest 2026-12-17"}, "policy_show: the merged policy with sources")
         rl = by[30]["result"]["structuredContent"]
-        ok([a["id"] for a in rl["agents"]] == ["a1", "a2", "a3"] and rl["agents"][0]["leaf"] == "__roadmap__/c/x.md" and rl["agents"][1]["leaf"] is None and rl["count"] == 3 and not rl["truncated"],
+        ok([a["id"] for a in rl["agents"]] == ["a1", "a2", "a3"] and rl["agents"][0]["leaf"] == "work/c/x.md" and rl["agents"][1]["leaf"] is None and rl["count"] == 3 and not rl["truncated"],
            "registry_list: the agents in the file's order, a half line left out")
         r1 = by[31]["result"]["structuredContent"]
         ok([a["id"] for a in r1["agents"]] == ["a3"] and r1["count"] == 2 and r1["truncated"] and by[33]["result"]["structuredContent"]["agents"] == [] and by[32]["result"]["isError"],

@@ -4,7 +4,7 @@
 > Work in progress. Not yet run on a live project.
 
 A software team for coding agents: a lead who designs, writes the roadmap and integrates; implementers
-who build one roadmap leaf each in its own worktree; a reviewer per leaf; a scout for design-time
+who build one leaf of your roadmap each in its own worktree; a reviewer per leaf; a scout for design-time
 retrieval. The procedure is the `build-loop` skill; policy numbers are in `profile.json`, each with its
 source. The plugin shares its hooks, cost model and base skills with the research plugin
 (`murmuration-research`).
@@ -19,7 +19,7 @@ claude --plugin-dir Murmuration/plugins/murmuration-software
 
 In the project's root folder:
 
-1. Create `__roadmap__/`. The hooks act only in a project that has it; elsewhere they do nothing.
+1. Create `__opificium__/` (the lead does it on its first step when it is missing). The hooks act only in a project that has it; elsewhere they do nothing.
 2. Start the lead: `claude --agent murmuration-software:lead`, or add `"agent": "murmuration-software:lead"`
    to `.claude/settings.local.json` so every session there opens as the lead. Give it the request in your
    own words; it reads the `build-loop` skill, designs, writes the roadmap and dispatches.
@@ -72,11 +72,12 @@ Python 3 is needed either way.
 
 ## Roadmaps
 
-The marker is `__roadmap__`: the hooks act only in a folder that holds one, and keep their records in
-`__opificium__`. The plugin carries a pinned copy of the `managing-roadmaps` skill (version and source
-in `core/vendor.json`), vendored into `skills/managing-roadmaps/`. Its `dirtree-rdm` binaries exist for
-macOS (arm64 and x64) only: there are no Linux or Windows binaries upstream, so on those systems the
-skill's commands that call `dirtree-rdm` do not run.
+The plugin works with any roadmap tool and reads no roadmap. The lead decomposes the design into
+leaves with the project's own tool, names the roadmap in its hand-off note as one more pointer, and
+`/leaf new GROUP/LEAF` takes any two names you choose for a leaf. The marker is `__opificium__`: the
+hooks act only in a folder that holds one, and keep their records there. After a compaction the
+brief reloads the open leaves (from `leaves.jsonl`), the open reviews, the registry and the pointers
+of the latest hand-off note.
 
 ## Calibration
 

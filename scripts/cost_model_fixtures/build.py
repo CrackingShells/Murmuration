@@ -1,14 +1,44 @@
 """Regenerate the cost-model fixtures from the lab of recorded sessions they were fitted on (read-only).
 
-    python3 -I -B core/python/cost_model/fixtures/build.py LAB_ROOT SCRATCH_DIR [replay|simulator|calibration|m6a ...]
+    python3 -I -B scripts/cost_model_fixtures/build.py LAB_ROOT SCRATCH_DIR [replay|simulator|calibration|m6a ...]
 
 LAB_ROOT is the root of that lab. Nothing is written there: the lab's replay scripts are imported with
-bytecode off and run on a copy of a few ledger rows under SCRATCH_DIR. The outputs land beside this file.
+bytecode off and run on a copy of a few ledger rows under SCRATCH_DIR. The outputs land in core/python/cost_model/fixtures/, with the lab's corpus names and report paths replaced by neutral ones (RENAMES).
 """
 import csv, json, os, statistics, sys
 
 sys.dont_write_bytecode = True
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "python", "cost_model", "fixtures")
+RENAMES = [   # applied in order to every key and string of an output; the numbers are not touched
+    ("agent-cost-theory@691002c __instrumenta__/replay.py", "replay.py"),
+    ("agent-cost-theory@691002c; ", ""),
+    ("__reports__/wave-02/explorer-w02-a/calibration.csv", "the recorded calibration table"),
+    ("__reports__/wave-01/explorer-w01-a/calls.csv", "the recorded call ledger"),
+    ("__reports__/wave-02/author-w02-4/m6a_calls.csv", "the recorded M6a calls"),
+    ("__reports__/wave-02/author-w02-1/breakeven_c9.csv", "the recorded break-even table"),
+    ("__reports__/wave-01/explorer-w01-e/00-findings_v0.md", "the recorded findings"),
+    ("__reports__/wave-02/reproducer-w02-4/null_checks.csv, rq2_results.csv", "the recorded null checks and paired results"),
+    ("reproducer-w02-4's coarser grid", "a coarser grid"),
+    ("claim text of w02-c9", "claim text"),
+    ("synthesis.md row 5 (the lab's text; the run that produced it is not in the committed CSVs I could find)", "the lab's text for row 5; the run that produced it is not in the recorded tables"),
+    ("no claim id exists for this check; it is cited to the wave-01 report only", "no claim exists for this check; it is cited to the recorded findings only"),
+    ("w02-c9", "breakeven_simulation"), ("w02-c8", "compaction_floors"), ("w02-c10", "ledger_replay"),
+    ("wave-01 ledger", "recorded ledger"),
+    ("Candler", "campaign_software"), ("Murmuration", "campaign_research"),
+]
+
+
+def neutral(x):
+    """`x` (parsed JSON) with RENAMES applied to its keys and strings."""
+    if isinstance(x, str):
+        for a, b in RENAMES:
+            x = x.replace(a, b)
+        return x
+    if isinstance(x, dict):
+        return {neutral(k): neutral(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [neutral(v) for v in x]
+    return x
 LAB = SCR = None
 R = RR = None
 REAL = [("Candler", "68a13898", "a5a851d392"), ("Candler", "eaf7417c", "a825c2af3a")]   # (corpus, session prefix, agent prefix)
@@ -16,7 +46,7 @@ REAL = [("Candler", "68a13898", "a5a851d392"), ("Candler", "eaf7417c", "a825c2af
 
 def dump(name, obj):
     with open(os.path.join(HERE, name), "w") as f:
-        json.dump(obj, f, separators=(",", ":"), sort_keys=True)
+        json.dump(neutral(obj), f, separators=(",", ":"), sort_keys=True)
         f.write("\n")
 
 

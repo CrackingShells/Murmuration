@@ -134,7 +134,7 @@ def result(choice, break_even, margin, sources, **detail):
 
 
 def restart_or_compact(q, policy, role):
-    """Rows 1 and 2. Params: corpus (Candler|Murmuration: the measured floor of that corpus) or F (tokens), instead of the policy's floor.
+    """Rows 1 and 2. Params: corpus (campaign_software|campaign_research: the measured floor of that corpus) or F (tokens), instead of the policy's floor.
     break_even: K*, the restart overhead in calls below which a fresh session beats compaction. The parameter that flips the row is K,
     the policy bracket restart_overhead_K (K_low, K_high). The conservative call uses K_high: restart iff K_high < K*, else compaction.
     detail reports the call at both ends (choice_at_low, choice_at_high) and `straddles` when they differ. margin = K* - K_high."""
@@ -206,8 +206,8 @@ def compaction_threshold_row(q, policy):
     threshold is not favoured there either."""
     fx = fixture()
     T = float(q.get("T", 200000))
-    arms = {b: fx["ledger"]["compaction_threshold_vs_T218k"][b] for b in ("Candler", "Murmuration")}
-    ts = sorted(int(k) for k in arms["Candler"])
+    arms = {b: fx["ledger"]["compaction_threshold_vs_T218k"][b] for b in ("campaign_software", "campaign_research")}
+    ts = sorted(int(k) for k in arms["campaign_software"])
     extra, flags = {}, []
     base = fx["realised_compaction_threshold"]["value"] / 1000.0
     for b, arm in arms.items():
@@ -225,15 +225,15 @@ def compaction_threshold_row(q, policy):
 
 
 def wakeup_batching(q, policy):
-    """Row 7. The lead handles completions per level: the paired change in cost is negative in both corpora (Candler -0.54%, Murmuration -0.11%).
+    """Row 7. The lead handles completions per level: the paired change in cost is negative in both corpora (campaign_software -0.54%, campaign_research -0.11%).
     margin = the smaller saving; break_even None."""
     r = fixture()["ledger"]["wakeup_batching_per_level"]
     return result("batch_per_level", None, min(-v["R"] for v in r.values()), LEDGER_SRC, R=r)
 
 
 def foreground_background(q, policy):
-    """Row 8. Background is kept unless a step waits anyway: moving background children to foreground saves 0.5% (Candler) and 1.8%
-    (Murmuration) only if no parallelism is lost, and wall time is not in the model. margin = the smaller saving; break_even None."""
+    """Row 8. Background is kept unless a step waits anyway: moving background children to foreground saves 0.5% (campaign_software) and 1.8%
+    (campaign_research) only if no parallelism is lost, and wall time is not in the model. margin = the smaller saving; break_even None."""
     r = fixture()["ledger"]["background_to_foreground"]
     return result("background", None, min(-v["R"] for v in r.values()), LEDGER_SRC, R=r, wall_time_in_model=False)
 

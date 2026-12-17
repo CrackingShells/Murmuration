@@ -4,11 +4,11 @@
     python3 -I scripts/e2e_handoff.py          recorded transcripts and a stub host command: no model session, no tokens
     python3 -I scripts/e2e_handoff.py --live   the same scratch project, but the host command is `claude -p --plugin-dir ...` (spends tokens; not part of any gate)
 
-One scratch project (a three-leaf roadmap made by the vendored roadmap tool, the agent registry in the shape the SubagentStart hook writes, one open review and one closed) is built, and the software plugin's own scripts are run on it:
+One scratch project (the leaf records `/leaf` appends to `leaves.jsonl`: three leaves, one of them closed; the agent registry in the shape the SubagentStart hook writes, one open review and one closed) is built, and the software plugin's own scripts are run on it. The plugin reads no roadmap: the lead names it in the note as a `--find` pointer, and the scorer looks for that pointer:
   1. the budget hook, fed a recorded main-thread transcript, sends one hand-off notice when the context reaches `lead.handoff_at` (a project override sets it low),
      none below it, none a second time, and none under `lead.continuity = "compact"`;
   2. `handoff.py write` writes the note; `handoff.py start --run` runs the command the user configured (here a stub that reads ONLY the note and answers from it);
-  3. a script scores the answers (roadmap status, open reviews, registry) against the project's files; a note with a section cut out must score worse, so the scorer is not a tautology;
+  3. a script scores the answers (open leaves, the roadmap pointer, open reviews, registry) against the project's files; a note with a section cut out must score worse, so the scorer is not a tautology;
   4. auto-compaction firing first (the context is below `lead.handoff_at`, so no notice): the SessionStart `compact` brief is scored by the same scorer, in `handoff` and in `compact` mode;
      the decisions the lead made live only in its context (no file holds them), so the brief cannot return them: reported as a gap, not as a pass;
   5. the ledger takes the `handoff` and `restart` lines of harness.jsonl beside its own restart record without a line left unread.
@@ -25,9 +25,12 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration-software")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
-MARKER, STORE = "__roadmap__", "__opificium__"
+STORE = "__opificium__"
+ROADMAP = "docs/roadmap"   # where the lead says the project's roadmap is: any tool, any folder
+FIND = "the project roadmap | %s" % ROADMAP
 DECISIONS = ["beta is built before gamma", "reviews run on the merged tree"]   # what the lead tells `write`: the one thing no file holds
-LEAVES = {"alpha": "done", "beta": "inprogress", "gamma": "planned"}
+LEAF_EVENTS = [dict(event="new", slug="camp-alpha", branch="task/camp-alpha"), dict(event="new", slug="camp-beta", branch="task/camp-beta"), dict(event="new", slug="camp-gamma", branch="task/camp-gamma"), dict(event="done", slug="camp-alpha", branch="task/camp-alpha")]
+OPEN_LEAVES = ["camp-beta", "camp-gamma"]
 AGENTS = [("a1", "implementer-beta", "implementer", "beta"), ("r1", "reviewer-alpha", "reviewer", "alpha"), ("r2", "reviewer-beta", "reviewer", "beta")]   # role as the registry hook stores it: without the plugin prefix
 
 STUB = r'''
@@ -38,23 +41,13 @@ text = open(path, encoding="utf-8").read()   # the stub reads the note and nothi
 def section(name):
     m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(name), text, re.M | re.S)
     return m.group(1) if m else ""
-road = section("Roadmap status")
-def names(label):
-    m = re.search(r"%s: ([^;\n]+)" % label, road)
-    return sorted(x.strip() for x in m.group(1).split(",")) if m else []
+leaves = re.findall(r"^- (\S+) \(", section("Open leaves"), re.M)
+roadmap = re.search(r"^- colgrep search .*roadmap.* in (\S+)$", section("Locating code"), re.M)
 reviews = re.findall(r"^- (\S+) \(leaf", section("Open reviews"), re.M)
 registry = re.findall(r"^- (\S+):", section("Agent registry"), re.M)
 decisions = [x[2:].strip() for x in section("Decisions already made").splitlines() if x.startswith("- ")]
-count = lambda word: sum(int(n) for n in re.findall(r"(\d+) %s" % word, road))
-print("ANSWER " + json.dumps(dict(in_progress=names("in progress"), planned=count("planned"), done=count("done"), open_reviews=sorted(reviews), registry=sorted(registry), decisions=sorted(decisions))))
+print("ANSWER " + json.dumps(dict(open_leaves=sorted(leaves), roadmap=roadmap.group(1) if roadmap else None, open_reviews=sorted(reviews), registry=sorted(registry), decisions=sorted(decisions))))
 '''
-
-
-def rdm(tmp, *args):
-    """The vendored roadmap tool, the only thing that writes a roadmap in the shape the resume brief reads."""
-    done = subprocess.run(["bash", os.path.join(PLUGIN, "skills", "managing-roadmaps", "scripts", "dirtree-rdm.sh")] + list(args), cwd=tmp, capture_output=True, text=True, encoding="utf-8")
-    if done.returncode:
-        raise RuntimeError("dirtree-rdm %s: %s" % (" ".join(args), done.stderr.strip()))
 
 
 def section(aid, kind, text):
@@ -65,18 +58,20 @@ def section(aid, kind, text):
     return ("## hand-back 1 | 2026-12-17T10:00:00+00:00 | agent_id=%s type=%s event=SubagentStop status=delivered bytes=%d sha256=%s\n%s\n\n" % (aid, kind, len(body), "0" * 12, handback.FRAME)).encode("utf-8") + body + b"\n"
 
 
+def write_leaves(folder):
+    """`<store>/leaves.jsonl` as `leaf.py` appends it."""
+    os.makedirs(os.path.join(folder, STORE), exist_ok=True)
+    with open(os.path.join(folder, STORE, "leaves.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+        for ev in LEAF_EVENTS:
+            fh.write(json.dumps(dict(ev, at="2026-12-17T09:00:00Z")) + "\n")
+
+
 def build(tmp):
-    os.makedirs(os.path.join(tmp, MARKER))
-    rdm(tmp, "init", MARKER + "/camp")
-    for name in LEAVES:
-        rdm(tmp, "add", "%s/camp/%s.md" % (MARKER, name), "--title", name)
-    for name, status in LEAVES.items():
-        if status != "planned":
-            rdm(tmp, "update", "%s/camp/%s.md" % (MARKER, name), status)
+    write_leaves(tmp)
     os.makedirs(os.path.join(tmp, STORE, "handbacks"))
     with open(os.path.join(tmp, STORE, "agents.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
         for aid, name, role, leaf in AGENTS:
-            fh.write(json.dumps(dict(id=aid, name=name, role=role, leaf="%s/camp/%s.md" % (MARKER, leaf), ts="2026-12-17T09:00:00+09:00")) + "\n")
+            fh.write(json.dumps(dict(id=aid, name=name, role=role, leaf="camp/%s.md" % leaf, ts="2026-12-17T09:00:00+09:00")) + "\n")
     with open(os.path.join(tmp, STORE, "handbacks", "reviewer-alpha.md"), "wb") as fh:
         fh.write(section("r1", "murmuration-software:reviewer", "Looks right.\n\nverdict: ACCEPT\n"))
 
@@ -85,15 +80,15 @@ def truth(tmp):
     """What the files say, read here independently of handoff.py and of the resume brief."""
     reg = [json.loads(x) for x in open(os.path.join(tmp, STORE, "agents.jsonl"), encoding="utf-8")]
     closed = {f[:-3] for f in os.listdir(os.path.join(tmp, STORE, "handbacks")) if b"verdict: " in open(os.path.join(tmp, STORE, "handbacks", f), "rb").read()}
-    return dict(in_progress=sorted(n for n, s in LEAVES.items() if s == "inprogress"), planned=sum(s == "planned" for s in LEAVES.values()), done=sum(s == "done" for s in LEAVES.values()),
+    return dict(open_leaves=sorted(OPEN_LEAVES), roadmap=ROADMAP,
                 open_reviews=sorted(a["name"] for a in reg if "review" in a["role"] and a["name"] not in closed), registry=sorted(a["name"] for a in reg), decisions=sorted(DECISIONS))
 
 
 def from_brief(text, tmp):
     """The answers read out of the SessionStart brief (what a lead resumed by compaction sees). The decisions are read from the note the brief names, found the way the new lead finds it."""
     part = lambda head: (re.search(r"^## %s.*?\n(.*?)(?=^## |\Z)" % head, text, re.M | re.S) or [None, ""])[1]
-    count = lambda word: sum(int(n) for n in re.findall(r"(\d+) %s" % word, part("Roadmap")))
-    return dict(in_progress=sorted(os.path.basename(x)[:-3] for x in re.findall(r"^\s+in progress: (\S+)", part("Roadmap"), re.M)), planned=count("planned"), done=count("done"),
+    road = re.search(r"^- colgrep search .*roadmap.* in (\S+)$", part("Pointers"), re.M)
+    return dict(open_leaves=sorted(re.findall(r"^- (\S+) \(", part("Open leaves"), re.M)), roadmap=road.group(1) if road else None,
                 open_reviews=sorted(re.findall(r"^- (\S+) \(", part("Open reviews"), re.M)), registry=sorted(re.findall(r"^- (\S+) \[", part("Agents"), re.M)), decisions=named_note_decisions(text, tmp))
 
 
@@ -172,7 +167,7 @@ def main(argv):
                     failures.append("compaction %s (%s): a notice came below the threshold" % (label, mode))
                 brief = run_script("resume_brief.py", [], tmp, stdin=json.dumps(dict(cwd=tmp, source="compact"))).stdout
                 got = from_brief(brief, tmp)
-                keys = list(want) if note_exists else [k for k in want if k != "decisions"]   # before any note, nothing but the lead's context holds the decisions
+                keys = list(want) if note_exists else [k for k in want if k not in ("decisions", "roadmap")]   # before any note, nothing but the lead's context holds the decisions and the roadmap pointer
                 ok = score(got, {k: want[k] for k in keys})
                 if len(ok) != len(keys):
                     failures.append("compaction %s (%s): right on %s of %s; wanted %r, got %r" % (label, mode, ok, keys, want, got))
@@ -191,7 +186,7 @@ def main(argv):
         # 2. the note and the start through a stub host command
         shutil.rmtree(os.path.join(tmp, ".murmuration"), ignore_errors=True)
         done = run_script("handoff.py", ["write", "--goal", "Finish camp.", "--decision", DECISIONS[0], "--decision", DECISIONS[1], "--constraint", "no push", "--done", "all leaves done",
-                                         "--find", "where leaves are verified | src"], tmp)
+                                         "--find", "where leaves are verified | src", "--find", FIND], tmp)
         note = done.stdout.strip()
         if done.returncode or not os.path.isfile(note):
             failures.append("write: %s" % done.stderr)
@@ -199,7 +194,7 @@ def main(argv):
         with open(os.path.join(tmp, "stub.py"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(STUB)
         if live:
-            question = "\n\nThen answer only with JSON on one line prefixed ANSWER : keys in_progress (leaf names), planned (count), done (count), open_reviews (names), registry (names), decisions (the decision lines)."
+            question = "\n\nThen answer only with JSON on one line prefixed ANSWER : keys open_leaves (leaf names), roadmap (the folder the note gives for the roadmap), open_reviews (names), registry (names), decisions (the decision lines)."
             command = ["claude", "-p", "--plugin-dir", PLUGIN, "{message}" + question]
         else:
             command = [sys.executable, "-I", os.path.join(tmp, "stub.py"), "{message}"]
@@ -213,10 +208,12 @@ def main(argv):
             failures.append("resume: right on %s of %s; wanted %r, got %s" % (right, list(want), want, shown.group(1)))
         print("%s resume from the note: %d of %d answers match the files" % ("PASS" if len(right) == len(want) else "FAIL", len(right), len(want)))
 
-        # 3. the scorer notices what a note loses: its registry, its decisions (the verifier's mutation: the decisions replaced by a dummy)
+        # 3. the scorer notices what a note loses: its registry, its decisions (the verifier's mutation: the decisions replaced by a dummy), its roadmap pointer, its open leaves
         original = open(note, encoding="utf-8").read()
         mutants = dict(registry=re.sub(r"^## Agent registry\n.*?(?=^## )", "## Agent registry\n", original, flags=re.M | re.S),
-                       decisions=re.sub(r"^## Decisions already made\n.*?(?=^## )", "## Decisions already made\n- dummy\n\n", original, flags=re.M | re.S))
+                       decisions=re.sub(r"^## Decisions already made\n.*?(?=^## )", "## Decisions already made\n- dummy\n\n", original, flags=re.M | re.S),
+                       roadmap=re.sub(r"^- colgrep search .*roadmap.*\n", "", original, flags=re.M),
+                       open_leaves=re.sub(r"^## Open leaves\n.*?(?=^## )", "## Open leaves\nnone\n\n", original, flags=re.M | re.S))
         for name, text in mutants.items():
             path = os.path.join(tmp, "mutant-%s.md" % name)
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
@@ -224,7 +221,7 @@ def main(argv):
             lost = subprocess.run([sys.executable, "-I", os.path.join(tmp, "stub.py"), "You are the new lead of this project. Read the hand-off note %s: x" % path], capture_output=True, text=True, encoding="utf-8")
             if len(score(json.loads(lost.stdout.split("ANSWER ", 1)[1]), want)) == len(want):
                 failures.append("scorer: a note without its %s still scored full" % name)
-        print("%s scorer is not a tautology (registry cut, decisions replaced by a dummy)" % ("FAIL" if failures and failures[-1].startswith("scorer") else "PASS"))
+        print("%s scorer is not a tautology (registry cut, decisions replaced by a dummy, roadmap pointer dropped, open leaves cut)" % ("FAIL" if failures and failures[-1].startswith("scorer") else "PASS"))
         missing = [d for d in DECISIONS if d not in original]
         if missing:
             failures.append("note: decisions %r are not in the note" % missing)

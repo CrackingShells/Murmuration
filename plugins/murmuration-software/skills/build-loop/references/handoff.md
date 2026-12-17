@@ -6,8 +6,9 @@ The hook sends one notice per session when your context reaches `lead.handoff_at
 
 1. Park the step in hand: finish it, or leave it at a state you can describe in one line.
 2. Write the note: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/handoff.py" write --goal ... --decision ...
-   --constraint ... --done ... --find "<query> | <path>"` (each option repeats). It adds roadmap status, open
-   reviews and the agent registry from the files, and says what does not exist yet. Follow `brief-contract`:
+   --constraint ... --done ... --find "<query> | <path>"` (each option repeats). Name the roadmap as one
+   more pointer, by its folder or by a query, e.g. `--find "the roadmap of this project | docs/roadmap"`. It adds the
+   open leaves, open reviews and the agent registry from the files, and says what does not exist yet. Follow `brief-contract`:
    colgrep pointers instead of file lists; `--artefact` and `--contract` name the only files it may
    mention; a note that names others is refused, not written.
    The decisions of the latest earlier note are carried forward under "Carried from <note>", once each;
@@ -29,7 +30,6 @@ Log lines in `<store>/harness.jsonl`, stable for the ledger:
 `handoff.py start --run` starts the new session only with the argv the person set in
 `MURMURATION_HANDOFF_COMMAND` (a JSON list, `{message}` replaced by the first message). Nothing else runs.
 
-If the context is compacted before you hand off, the SessionStart `compact` brief reloads the roadmap, open
-reviews and registry, and names the latest note under `<store>/handoffs/` when there is one. Decisions are
-recorded in the roadmap's READMEs (deviations and amendments) and in that note; a compaction before any note
-keeps them only in the compaction summary.
+If the context is compacted before you hand off, the SessionStart `compact` brief reloads the open leaves, open
+reviews and registry, and names the latest note under `<store>/handoffs/` with its pointers, the roadmap among them, when there is one. Decisions are
+recorded in that note; a compaction before any note keeps them only in the compaction summary.

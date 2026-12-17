@@ -2,7 +2,7 @@
   "$schema": "../../core/profile.schema.json",
   "name": "murmuration-software",
   "prefix": "murmuration-software:",
-  "marker": "__roadmap__",
+  "marker": "__opificium__",
   "store": "__opificium__",
   "scratch": "__opificium__",
   "roles": {

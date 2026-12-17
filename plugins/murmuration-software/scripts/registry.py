@@ -120,13 +120,13 @@ def selftest():
         def lines():
             with open(os.path.join(tmp, store, FILE), encoding="utf-8") as fh:
                 return [json.loads(x) for x in fh.read().splitlines()]
-        start("a1", "Your name is author-w01-1.\nleaf: __roadmap__/c/leaf.md\nGo.\n")
+        start("a1", "Your name is author-w01-1.\nleaf: work/c/leaf.md\nGo.\n")
         start("a2", "Your name is reviewer-2.\nGo.\n", prefix + "reviewer")
-        start("a1", "Your name is author-w01-1.\nleaf: __roadmap__/c/leaf.md\nGo.\n")   # resumed: no second line
+        start("a1", "Your name is author-w01-1.\nleaf: work/c/leaf.md\nGo.\n")   # resumed: no second line
         start("a3", "leaf: x.md\n", "general-purpose")
         got = lines()
         assert [list(x) for x in got] == [["id", "name", "role", "leaf", "ts"]] * 3, got
-        assert [(x["id"], x["name"], x["role"], x["leaf"]) for x in got] == [("a1", "author-w01-1", "author", "__roadmap__/c/leaf.md"), ("a2", "reviewer-2", "reviewer", None),
+        assert [(x["id"], x["name"], x["role"], x["leaf"]) for x in got] == [("a1", "author-w01-1", "author", "work/c/leaf.md"), ("a2", "reviewer-2", "reviewer", None),
                                                                               ("a3", "general-purpose-a3", "general-purpose", "x.md")], got
         assert all(len(x["ts"]) == 25 and x["ts"][10] == "T" for x in got), got
         before = open(os.path.join(tmp, store, FILE), "rb").read()

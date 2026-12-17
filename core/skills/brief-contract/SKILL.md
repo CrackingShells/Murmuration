@@ -55,7 +55,7 @@ The bad brief has no goal, no decisions, no stop rule, and makes the reader open
 
 ## Hand-off notes
 
-A lead's hand-off follows the same four parts. Its content: roadmap status, open reviews, the agent
+A lead's hand-off follows the same four parts. Its content: the state of the work as the plugin tracks it (open leaves, open reviews), the agent
 registry, decisions made, and colgrep pointers to what the successor will need. Name no file the
 successor does not have to change or obey.
 
