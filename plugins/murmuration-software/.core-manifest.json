@@ -84,7 +84,7 @@
   "scripts/profile.py": "832fd5e922c3cf844891e0acb2273d25d70a6a1f839e5a8c53aaaaf36c2ece35",
   "scripts/profile.schema.json": "f42c9a722918e8aed64548041443bc44a78321ce406e12c56e42c829e8f9d512",
   "scripts/registry.py": "25cb985cd770af6dfdbac522b4864b2f38a0eb9e4f660d1ecacda90798f668a2",
-  "scripts/resume_brief.py": "6a9da4b1519e98e48084cb85c172e189dfd4a113274b5ea2bbb170c7ff669e90",
+  "scripts/resume_brief.py": "7e6146c092144c1a8c0ca52ff6fd23d180b17bec2d70a601af32b8bfc16f589b",
   "scripts/run_hook.py": "d55f7e3788e20ffe7e835d97b3fa991fad104886ed3e90b73df8f01aa3de987b",
   "scripts/user_words.py": "82c7610f6fe57049bb5fb68e0758f3743eccab2dcecb1d7635c712d17a40e6d8",
   "scripts/verdict.py": "dc598767263b9a26db085c18fb57d8760a6e832c66f3ce5c589f623eea51ba20",
