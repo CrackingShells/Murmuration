@@ -27,7 +27,7 @@
         "budget_usd": {"type": "number", "minimum": 0},
         "time_min": {"type": "number", "minimum": 0},
         "model": {"type": "string", "minLength": 1},
-        "handback_check": {"type": "string", "enum": ["report", "none"]}
+        "handback_check": {"type": "string", "enum": ["report", "leaf_report", "none"]}
       }
     },
     "OtherRole": {

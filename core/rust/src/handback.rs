@@ -336,6 +336,9 @@ fn gate(ev: &Ev, root: &str) -> R<Option<String>> {
     let Some(aid) = ev.agent_id.as_ref() else {
         return Ok(None);
     };
+    if ev.agent_type.as_ref().is_some_and(|t| profile::get().needs_leaf_report(t)) {
+        return Err(Stop::Delegate); // the report is the file the brief names: the Python script reads the brief and decides
+    }
     if !ev.agent_type.as_ref().is_some_and(|t| profile::get().needs_report(t)) {
         return Ok(None);
     }

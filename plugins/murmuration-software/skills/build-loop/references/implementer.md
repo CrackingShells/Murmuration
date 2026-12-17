@@ -30,3 +30,7 @@ asks for more than the spec, say so.
 
 Under the length the brief gives: commit SHAs, each gate PASS or FAIL with its evidence, net lines
 added and removed, spec defects found.
+
+A brief may carry a `leaf: <path>` line (the registry records it) and a `report: <path>` line. With a
+`report:` line, write the report to that file first and hand back with a short message that points to
+it: a hand-back without the file is blocked once, to ask for it.

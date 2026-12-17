@@ -50,7 +50,139 @@ def research_brief(root):
     return "\n".join(out)
 
 
-PROVIDERS = {"research": research_brief}   # the profile's `resume_brief` names one
+ROADMAP_TOOL = ("skills", "managing-roadmaps", "scripts", "dirtree-rdm.sh")   # the roadmap tool the plugin vendors, from the plugin root
+BRIEF_LINES, TOOL_SECONDS, TOOL_DIRS, REGISTRY_TAIL, REGISTRY_SHOWN = 40, 6.0, 80, 1 << 16, 8
+
+
+def roadmap_rows(tool, folder):
+    """[(name, is_directory, status)] from `dirtree-rdm ls <folder>`: the status is the table's last column without its symbol, lower case. Raises OSError, ValueError or subprocess errors."""
+    import re
+    import subprocess
+    done = subprocess.run(["bash", tool, "ls", folder], capture_output=True, timeout=TOOL_SECONDS, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise ValueError("dirtree-rdm exited %d" % done.returncode)
+    rows = []
+    for line in done.stdout.decode("utf-8", "replace").splitlines()[2:]:
+        cells = re.split(r"\s{2,}", line.strip())
+        if len(cells) >= 3:
+            rows.append((cells[0], "Directory" in cells[1], " ".join(cells[-1].split()[1:]).lower() or cells[-1].lower()))
+    return rows
+
+
+def roadmap_tool():
+    """The path of the vendored roadmap tool, from the plugin root (the folder above this script's)."""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), *ROADMAP_TOOL)
+
+
+def roadmap_status(root, marker):
+    """{campaign: {"counts": {status: n}, "open": [relative paths of the leaves in progress], "note": None or why it is partial}} for every folder under `marker`, walking each by `dirtree-rdm ls`; (that, None), or (None, why) when the tool cannot run."""
+    import time
+    tool = roadmap_tool()
+    if not os.path.isfile(tool):
+        return None, "the roadmap tool is not in this plugin"
+    base, out, seen, stop = os.path.join(root, marker), {}, 0, time.time() + 2 * TOOL_SECONDS
+    try:
+        campaigns = sorted(n for n in os.listdir(base) if os.path.isfile(os.path.join(base, n, "README.md")) and n[0] not in "._")
+    except OSError as e:
+        return None, "%s cannot be read (%s)" % (marker, e.strerror or e)
+    for camp in campaigns:
+        info = out[camp] = {"counts": {}, "open": [], "note": None}
+        queue = [""]
+        while queue:
+            rel = queue.pop(0)
+            seen += 1
+            if seen > TOOL_DIRS or time.time() > stop:
+                info["note"] = "partial: the walk stopped at its limit"
+                break
+            try:
+                rows = roadmap_rows(tool, os.path.join(base, camp, rel))
+            except Exception as e:
+                if seen == 1 and camp == campaigns[0]:   # the very first call fails: the tool does not run here
+                    return None, "the roadmap tool failed: %s" % (str(e) or type(e).__name__)[:80]
+                info["note"] = "partial: the tool failed under %s" % (rel or ".")
+                continue
+            for name, is_dir, status in rows:
+                if is_dir:
+                    queue.append(os.path.join(rel, name.rstrip("/")))
+                else:
+                    info["counts"][status] = info["counts"].get(status, 0) + 1
+                    if status == "in progress":
+                        info["open"].append("/".join(x for x in (marker, camp, rel.replace(os.sep, "/"), name) if x))
+    return out, None
+
+
+def read_registry(root, store):
+    """The registry's lines (dicts), oldest first, from the last REGISTRY_TAIL bytes of `<store>/agents.jsonl`; [] when there is none or it cannot be read."""
+    path = os.path.join(root, store, "agents.jsonl")
+    try:
+        with open(path, "rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - REGISTRY_TAIL))
+            data = fh.read(REGISTRY_TAIL)
+    except OSError:
+        return []
+    out = []
+    for raw in data.split(b"\n")[1 if size > REGISTRY_TAIL else 0:]:
+        try:
+            rec = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and isinstance(rec.get("id"), str):
+            out.append(rec)
+    return out
+
+
+def has_verdict(root, rec):
+    """True when the agent's hand-back file holds a section of its id whose text parses as a verdict (verdict.parse_verdict)."""
+    import verdict
+    try:
+        with open(handback.file_for(root, str(rec.get("name"))), "rb") as fh:
+            secs = handback.sections(fh.read())
+    except (OSError, ValueError):
+        return False
+    for sec in secs:
+        if sec["agent_id"] == rec["id"] and sec["status"].startswith("delivered"):
+            try:
+                verdict.parse_verdict(sec["text"].decode("utf-8", "replace"))
+                return True
+            except verdict.VerdictError:
+                pass
+    return False
+
+
+def software_brief(root):
+    """The software lab's brief, at most BRIEF_LINES lines: the status of each roadmap campaign (leaves by status, the ones in progress), the open reviews (registered agents of a role whose name has `review` in it, with no verdict in their hand-back), and the last registered agents. A roadmap tool that cannot run is one line."""
+    profile = handback.hook_profile()
+    status, why = roadmap_status(root, profile["marker"])
+    out = ["# Software brief (resumed session)", "", "## Roadmap"]
+    if status is None:
+        out.append("status unavailable: %s" % why)
+    for camp, info in (status or {}).items():
+        counts = ", ".join("%d %s" % (n, k) for k, n in sorted(info["counts"].items())) or "no leaves"
+        out.append("- %s: %s%s" % (camp, counts, " (%s)" % info["note"] if info["note"] else ""))
+        for path in info["open"][:6]:
+            out.append("  in progress: %s" % path)
+        if len(info["open"]) > 6:
+            out.append("  ... and %d more in progress" % (len(info["open"]) - 6))
+    if status is not None and not status:
+        out.append("no campaign under `%s`" % profile["marker"])
+    agents = read_registry(root, profile["store"])
+    reviews = [a for a in agents if "review" in str(a.get("role", "")) and not has_verdict(root, a)]
+    out += ["", "## Open reviews (%d)" % len(reviews)]
+    out += ["- %s (%s)%s" % (a.get("name"), a.get("id"), " on %s" % a["leaf"] if a.get("leaf") else "") for a in reviews[-6:]]
+    if len(reviews) > 6:
+        out.append("... and %d older" % (len(reviews) - 6))
+    out += ["", "## Agents (last %d of %d; the `registry_list` tool has the rest)" % (min(len(agents), REGISTRY_SHOWN), len(agents))]
+    out += ["- %s [%s]%s %s" % (a.get("name"), a.get("role"), " " + a["leaf"] if a.get("leaf") else "", a.get("ts") or "") for a in agents[-REGISTRY_SHOWN:]]
+    if not agents:
+        out.append("none registered")
+    out = [x if len(x) <= 200 else x[:197] + "..." for x in out]
+    if len(out) > BRIEF_LINES:
+        out = out[:BRIEF_LINES - 1] + ["... (%d more lines cut)" % (len(out) - BRIEF_LINES + 1)]
+    return "\n".join(out)
+
+
+PROVIDERS = {"research": research_brief, "software": software_brief}   # the profile's `resume_brief` names one
 
 
 def brief(root):
@@ -85,6 +217,7 @@ def selftest():
             import lab_status  # noqa: F401  (the research plugin's own script, which the research provider needs)
         except ImportError:
             assert run() == "", "a provider whose script this plugin lacks prints nothing and does not fail"
+            selftest_software()
             print("PASS resume_brief (the research provider is not tested here: no lab_status.py in this plugin)")
             return
         out = run()
@@ -118,7 +251,83 @@ def selftest():
                               capture_output=True, text=True, cwd=tmp, env={**os.environ, "CLAUDE_PROJECT_DIR": ""}, encoding="utf-8")
         assert proc.returncode == 0
     selftest_e0()
+    selftest_software()
     print("PASS resume_brief")
+
+
+FAKE_TOOL = r"""#!/usr/bin/env bash
+# a stand-in for dirtree-rdm.sh ls <dir>: a leaf's status is the word after `status:` in its file
+[ "$1" = ls ] || exit 2
+printf 'Node   Type   Status\n----------\n'
+for f in "$2"/*; do
+  n=$(basename "$f")
+  if [ -d "$f" ]; then printf '%-20s  %-16s  %s\n' "$n/" "d Directory" "o Planned"
+  else s=$(sed -n 's/^status: *//p' "$f" | head -1); printf '%-20s  %-16s  %s\n' "$n" "f Leaf Task" "o ${s:-planned}"; fi
+done
+"""
+
+
+def selftest_software():
+    """The software provider on a temporary project: the roadmap table of each campaign, the open reviews, the registry tail, the caps and the degraded notes."""
+    import shutil
+    import tempfile
+    store = handback.pin_selftest_profile()   # the research fixture: only its marker and store folder names are used here
+    marker = handback.hook_profile()["marker"]
+    keep = roadmap_tool
+    bash = shutil.which("bash")
+
+    def put(path, text, binary=False):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb" if binary else "w", **({} if binary else dict(encoding="utf-8", newline="\n"))) as fh:
+            fh.write(text)
+
+    def section(aid, name, kind, text):
+        body = text.encode("utf-8")
+        return ("## hand-back 1 | 2026-12-17T10:00:00+00:00 | agent_id=%s type=%s event=SubagentStop status=delivered bytes=%d sha256=%s\n%s\n\n" % (aid, kind, len(body), "0" * 12, handback.FRAME)).encode("utf-8") + body + b"\n"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = os.path.join(tmp, "fake-rdm.sh")
+            put(tool, FAKE_TOOL)
+            lab = os.path.join(tmp, "lab")
+            camp = os.path.join(lab, marker, "camp")
+            for rel, status in (("a.md", "done"), ("next/b.md", "in progress"), ("next/c.md", "planned"), ("next/next/d.md", "in progress"), ("next/next/e.md", "done")):
+                put(os.path.join(camp, rel), "# leaf\nstatus: %s\n" % status)
+            put(os.path.join(lab, marker, "done_camp", "x.md"), "status: done\n")
+            for name in ("camp", "done_camp", ".hidden"):
+                put(os.path.join(lab, marker, name, "README.md"), "# campaign\n")
+            reg = [dict(id="a1", name="implementer-1", role="implementer", leaf=marker + "/camp/next/b.md", ts="2026-12-17T10:00:00+09:00"),
+                   dict(id="a2", name="reviewer-1", role="reviewer", leaf=marker + "/camp/a.md", ts="2026-12-17T10:01:00+09:00"),
+                   dict(id="a3", name="reviewer-2", role="reviewer", leaf=None, ts="2026-12-17T10:02:00+09:00"),
+                   dict(id="a4", name="reviewer-3", role="reviewer", leaf=None, ts="2026-12-17T10:03:00+09:00")]
+            put(os.path.join(lab, store, "agents.jsonl"), "\n".join(json.dumps(r) for r in reg) + "\nnot json\n")
+            put(os.path.join(lab, store, "handbacks", "reviewer-1.md"), section("a2", "reviewer-1", "x:reviewer", "looked at it.\n\nverdict: ACCEPT\n"), True)
+            put(os.path.join(lab, store, "handbacks", "reviewer-2.md"), section("a3", "reviewer-2", "x:reviewer", "I looked at it and it seems fine.\n"), True)
+            os.chdir(tmp)
+            if bash:
+                globals()["roadmap_tool"] = lambda: tool
+                out = software_brief(lab)
+                lines = out.split("\n")
+                assert "- camp: 2 done, 2 in progress, 2 planned" in out and "- done_camp: 1 done, 1 planned" in out and ".hidden" not in out and "handbacks" not in out, out
+                assert "  in progress: %s/camp/next/b.md" % marker in out and "  in progress: %s/camp/next/next/d.md" % marker in out, out
+                assert "## Open reviews (2)" in out and "- reviewer-2 (a3)" in out and "- reviewer-3 (a4)" in out and "reviewer-1 (a2)" not in out, out
+                assert "## Agents (last 4 of 4" in out and "- implementer-1 [implementer] %s/camp/next/b.md 2026-12-17T10:00:00+09:00" % marker in out, out
+                assert len(lines) <= BRIEF_LINES and out.index("## Roadmap") < out.index("## Open reviews") < out.index("## Agents"), out
+                for k in range(60):   # a long registry and many in-progress leaves: capped
+                    reg.append(dict(id="n%d" % k, name="scout-%d" % k, role="scout", leaf="x" * 400, ts="t"))
+                    put(os.path.join(camp, "many", "m%d.md" % k), "status: in progress\n")
+                put(os.path.join(lab, store, "agents.jsonl"), "\n".join(json.dumps(r) for r in reg) + "\n")
+                big = software_brief(lab)
+                assert len(big.split("\n")) <= BRIEF_LINES and max(len(x) for x in big.split("\n")) <= 200 and "... and 56 more in progress" in big and "(last 8 of 64" in big, big
+                with open(tool, "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write("#!/usr/bin/env bash\nexit 3\n")
+                assert "status unavailable: the roadmap tool failed" in software_brief(lab), "a failing tool is one line"
+            globals()["roadmap_tool"] = lambda: os.path.join(tmp, "missing.sh")
+            out = software_brief(lab)
+            assert "status unavailable: the roadmap tool is not in this plugin" in out and "## Agents" in out, out
+            out = software_brief(os.path.join(tmp, "empty"))
+            assert "status unavailable" in out and "none registered" in out and "## Open reviews (0)" in out, out
+    finally:
+        globals()["roadmap_tool"] = keep
 
 
 def selftest_e0():

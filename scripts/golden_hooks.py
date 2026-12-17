@@ -13,7 +13,8 @@ binary, the same value patched into `time.time` and `datetime.datetime.now` for 
 `profile_states.json` holds the scenarios of EXTRA: the hooks on every state of the plugin's profile (read, missing, corrupt, with a duplicate key, with a BOM, another plugin's, CLAUDE_PLUGIN_ROOT unset),
 a time-budget crossing, and malformed stdin. A scenario names its `plugin` root: None is plugins/murmuration, "unset" has no CLAUDE_PLUGIN_ROOT, a dict of files is a temporary plugin root (`<PLUG>`).
 
-The binary is built from core/rust (else plugins/murmuration/rust) with `--features testclock` into $CARGO_TARGET_DIR (default: $TMPDIR/mf-core).
+The binary is built from core/rust (else plugins/murmuration/rust) with `--features testclock` into a target folder of its own (`<crate>/target/golden-harness`, emptied before the build and
+deleted after the run; $CARGO_TARGET_DIR is ignored, so a binary of other sources cannot be the one tested). The scenarios with plugin "unset" run the binary with no CLAUDE_PLUGIN_ROOT: it finds the scripts above itself.
 """
 import datetime
 import io
@@ -27,9 +28,10 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration")
 GOLDEN = os.path.join(REPO, "core", "tests", "golden")
-HOOKS = ("budget", "handback", "resume_brief", "user_words")
+HOOKS = ("budget", "handback", "resume_brief", "user_words", "git_guard", "registry", "leaf_report")
 STATES = "profile_states"
-BINARY_HOOKS = ("budget", "handback")
+BINARY_HOOKS = ("budget", "handback", "git_guard", "registry")
+EQUAL = (STATES, "git_guard", "registry", "leaf_report")   # the groups on which the binary must equal the Python hooks
 T0 = 1781000000.0   # the clock of the first step; a step names its own offset
 
 
@@ -69,8 +71,9 @@ def step(hook, event, dt=0.0, write=None):
     return dict(hook=hook, event=event, dt=dt, write=write or {})
 
 
-def lab(files=None, steps=(), hook=None, name=None, labless=False, plugin=None, marker="__statera__"):
-    return dict(hook=hook, files=dict(files or {}), steps=list(steps), labless=labless, plugin=plugin, marker=marker)
+def lab(files=None, steps=(), hook=None, name=None, labless=False, plugin=None, marker="__statera__", scripts=False):
+    """`scripts`: a temporary plugin root also gets the plugin's scripts, for a hook the binary hands to Python (it runs them from `$CLAUDE_PLUGIN_ROOT/scripts`)."""
+    return dict(hook=hook, files=dict(files or {}), steps=list(steps), labless=labless, plugin=plugin, marker=marker, scripts=scripts)
 
 
 def raw(text):
@@ -81,6 +84,85 @@ def raw(text):
 SOFT = {"name": "soft", "prefix": "soft:", "marker": "__soft__", "store": "__soft_store__", "scratch": "__soft_scratch__", "resume_brief": "none",
         "other_role": {"budget_usd": 0.5, "time_min": 4, "source": "golden"},
         "roles": {"scribe": {"budget_usd": 4, "time_min": 12, "model": "sonnet", "handback_check": "report"}, "critic": {"budget_usd": 1, "time_min": 6, "model": "sonnet", "handback_check": "none"}}}
+
+
+GIT_DIRTY = {".git/HEAD": "ref: refs/heads/main\n", ".git/objects/.keep": "", ".git/refs/heads/.keep": "", "a.txt": "changed\n"}   # a repository with an untracked file: dirty
+GIT_CLEAN = {".git/HEAD": "ref: refs/heads/main\n", ".git/objects/.keep": "", ".git/refs/heads/.keep": ""}
+
+
+def git_guard_scenarios():
+    """The git guard on real PreToolUse payloads: each denied form, its safe form, other tools and events, and a tree git cannot read."""
+    def bash(command, **more):
+        return step("git_guard", dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command=command), **more))
+    denied = ["git checkout -- a.txt", "git restore .", "git stash", "git -C . stash push -m x", "cd . && git restore a.txt", "/usr/bin/git checkout .", "g'i't stash",
+              "GIT_DIR=.git git rebase -x true main", "git -c a=b config k v", "git -c alias.x=restore x .", "bash -c 'git stash'", "git rebase --exec true main", "git config --add a.b c",
+              "GIT=git; $GIT stash", "g${E}it stash", "$'\\x67it' stash", "git $S", "echo $(git stash)", "git --git-dir=.git --work-tree=. restore ."]
+    safe = ["git status", "git stash list", "git restore --staged a.txt", "git checkout -b topic", "env -u GIT_DIR -u GIT_WORK_TREE git rebase -x true main", "git config --get user.name",
+            "git log --oneline", "ls -la", "echo hello", "git commit -m 'git stash'", "make test", ""]
+    out = {}
+    out["denied_in_a_dirty_tree"] = lab(GIT_DIRTY, [bash(c) for c in denied])
+    out["safe_forms_in_a_dirty_tree"] = lab(GIT_DIRTY, [bash(c) for c in safe])
+    out["clean_tree"] = lab(GIT_CLEAN, [bash(c) for c in ("git stash", "git restore a.txt", "git checkout -- a.txt", "git rebase -x true main", "git config k v", "git push")])
+    out["not_a_repository"] = lab({}, [bash(c) for c in ("git stash", "git restore .", "git checkout -- x", "git status")])
+    sub = dict(agent_id="a1", agent_type="murmuration:author")
+    out["subagent_push"] = lab(GIT_CLEAN, [bash("git push origin main", **sub), bash("git push origin main"), bash("git -c alias.p=push p", **sub), bash("git status", **sub),
+                                           step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}"), **sub)),
+                                           step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}")))])
+    other = lambda kind: dict(agent_id="a2", agent_type=kind)
+    out["other_families_and_built_ins"] = lab(GIT_CLEAN, [bash("git push origin main", **other(k)) for k in ("murmuration-research:explorer", "other:builder", "general-purpose", "Explore")])
+    forms = ["git${IFS}stash", "\"git\"${IFS}stash", "git${IFS}restore${IFS}.", "function f { git stash; }; f", "time -p git stash", "stdbuf -oL git stash", "command -- git stash", "nice -n 5 git stash",
+             "timeout 5 git stash", "env -i git stash", "env -S 'git stash'", "sudo -u x git stash", "xargs git stash", "find . -maxdepth 0 -exec git stash \\;", "setsid git stash", "nohup git stash",
+             "exec git stash", "builtin command git stash", "! git stash", "{ git stash; }", "(git stash)", "true || git stash", "git switch -f main", "git switch --discard-changes main",
+             "git checkout --pathspec-from-file=list.txt", "echo x > a.txt && git stash", "git stash push -m -h", "bash -c 'git${IFS}stash'", "eval \"g\"\"it\" stash", "git -C . stash",
+             "git stash --help", "git checkout feature", "git status", "git log -1", "echo hello"]
+    out["root_unset"] = lab(GIT_DIRTY, [bash(c) for c in forms] + [bash("git push", **dict(sub)), bash("git push", **other("x:y"))], plugin="unset")
+    out["root_unset_clean"] = lab(GIT_CLEAN, [bash(c) for c in ("echo x > a.txt && git stash", "git status && git stash", "git stash", "git switch -f main")], plugin="unset")
+    out["mcp_git_tools"] = lab(GIT_DIRTY, [step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_" + n, tool_input=ti))
+                                           for n, ti in (("stash", {}), ("stash", dict(mode="list")), ("restore", dict(path="{LAB}")), ("status", {}), ("commit", dict(message="x")))])
+    out["other_events"] = lab(GIT_DIRTY, [step("git_guard", e) for e in (
+        dict(hook_event_name="PostToolUse", tool_name="Bash", tool_input=dict(command="git stash")), dict(hook_event_name="PreToolUse", tool_name="Read", tool_input=dict(file_path="git stash")),
+        dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input="git stash"), dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command=5)),
+        dict(hook_event_name="PreToolUse", tool_name=7, tool_input=dict(command="git stash")), dict(hook_event_name="SessionStart"))]
+        + [step("git_guard", t) for t in ("not json", "", "[]", "null", "{")])
+    return out
+
+
+def family_scenarios():
+    """The agent registry and the leaf-report check, on a plugin whose profile has the `leaf_report` role (marker, store and prefix are the profile's, not the research lab's)."""
+    soft = json.dumps(dict(SOFT, roles=dict(SOFT["roles"], builder={"budget_usd": 4, "time_min": 12, "model": "sonnet", "handback_check": "leaf_report"})))
+    plug = {"profile.json": soft}
+
+    def start(aid, kind, text, dt=0.0):
+        return step("registry", dict(worker(aid, kind), hook_event_name="SubagentStart"), dt, {TX % aid: rec_user(text)})
+    brief = "Your name is author-w01-1.\nleaf: __roadmap__/c/x.md\nGo.\n"
+    registry = {
+        "agents_jsonl": lab({}, [
+            start("a1", "murmuration:author", brief), start("a2", "murmuration:reviewer", "Your name is reviewer-2.\nGo.\n", 5.0), start("a1", "murmuration:author", brief, 9.0),
+            start("a3", "general-purpose", "- Leaf: `x.md`\n", 10.0), step("registry", dict(worker("a4", "murmuration:author"), hook_event_name="SubagentStop"), 11.0),
+            step("registry", dict(hook_event_name="SubagentStart", agent_type="x"), 12.0), step("registry", dict(worker("", "x"), hook_event_name="SubagentStart"), 13.0),
+            step("registry", dict(worker("../x", "x"), hook_event_name="SubagentStart"), 14.0), step("registry", dict(worker("a5", "murmuration:author"), hook_event_name="SubagentStart"), 15.0)]),
+        "profile_store": lab({}, [start("s1", "soft:scribe", "Your name is scribe-w01-a.\nleaf: l.md\nGo.\n"), start("s2", "other:scribe", "Your name is scribe-w01-b.\n", 1.0)],
+                             plugin=plug, marker="__soft__", scripts=True),
+        "no_lab": lab({}, [start("n1", "murmuration:author", "Your name is author-1.\n")], labless=True),
+        "malformed_stdin": lab({}, [step("registry", t, float(i)) for i, t in enumerate(["not json", "", "[]", "null", "{", '{"hook_event_name": "SubagentStart", "agent_id": 7}'])])}
+
+    def ask(aid, kind="soft:builder", text="Your name is builder-w01-a.\nleaf: __roadmap__/c/x.md\nreport: out/r.md\nGo.\n", dt=0.0, **more):
+        ev = dict(dict(worker(aid, kind), hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input=dict(message="done"), agent_transcript_path="{LAB}/" + TX % aid), **more)
+        return step("handback", ev, dt, {TX % aid: rec_user(text)} if text is not None else None)
+    leaf = {
+        "blocked_once_then_allowed": lab({}, [ask("b1"), ask("b1", dt=1.0, text=None), ask("b1", dt=2.0, text=None)], plugin=plug, marker="__soft__", scripts=True),
+        "report_present": lab({"out/r.md": "done\n"}, [ask("b2")], plugin=plug, marker="__soft__", scripts=True),
+        "empty_report": lab({"out/r.md": ""}, [ask("b3"), ask("b3", text=None)], plugin=plug, marker="__soft__", scripts=True),
+        "no_report_named": lab({}, [ask("b4", text="Your name is builder-w01-b.\nGo.\n")], plugin=plug, marker="__soft__", scripts=True),
+        "paths_out_of_the_lab": lab({}, [ask("b5", text="report: ../x.md\n"), ask("b6", text="report: /etc/x.md\n")], plugin=plug, marker="__soft__", scripts=True),
+        "other_roles": lab({}, [ask("b7", "soft:scribe"), ask("b8", "soft:critic"), ask("b9", "other:builder"), ask("b10", "soft:builder", text=None, tool_name="Bash")], plugin=plug, marker="__soft__", scripts=True),
+        "no_lab": lab({}, [ask("b11")], plugin=plug, marker="__soft__", labless=True, scripts=True)}
+    registry["root_unset"] = lab({}, [start("u1", "x:builder", "Your name is builder-1.\nleaf: l.md\nGo.\n"), start("u2", "murmuration:author", "Your name is author-1.\n", 1.0)], plugin="unset")
+    registry["other_family"] = lab({}, [start("o1", "murmuration-research:explorer", "Your name is explorer-1.\n"), start("o2", "other:scribe", "Your name is scribe-1.\n", 1.0), start("o3", "Explore", "Your name is explorer-2.\n", 2.0)])
+    leaf["root_unset"] = lab({}, [ask("u1"), ask("u1", dt=1.0, text=None)], plugin="unset")
+    leaf["no_report_line_is_logged"] = lab({}, [ask("n1", text="Your name is builder-w01-c.\nGo.\n")], plugin=plug, marker="__soft__", scripts=True)
+    leaf["a_directory_is_not_a_report"] = lab({"out/adir/x.md": "x\n"}, [ask("k1", text="report: out/adir\n"), ask("k1", text=None, dt=1.0)], plugin=plug, marker="__soft__", scripts=True)
+    return {"registry": registry, "leaf_report": leaf}
 
 
 def build():
@@ -298,6 +380,9 @@ def extra():
 
 
 PAYLOADS = build()
+PAYLOADS["git_guard"].update(git_guard_scenarios())
+for _hook, _scenarios in family_scenarios().items():
+    PAYLOADS[_hook].update(_scenarios)
 EXTRA = extra()
 GROUPS = dict(PAYLOADS, **{STATES: EXTRA})
 
@@ -333,8 +418,8 @@ def snapshot(lab_path, plug=None):
 
 
 def child_env(extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION")) and k not in ("PYTHONPATH", "PYTHONHOME")}
-    env.update(TZ="UTC", **extra)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_")) and k not in ("PYTHONPATH", "PYTHONHOME")}
+    env.update(TZ="UTC", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, **extra)
     return env
 
 
@@ -363,6 +448,8 @@ def run_scenario(runner, scenario, exe):
         if isinstance(plug, dict):
             put(os.path.join(root, "plug"), plug)   # a plugin root: only what the scenario gives it
             os.makedirs(os.path.join(root, "plug"), exist_ok=True)
+            if scenario.get("scripts"):
+                shutil.copytree(os.path.join(PLUGIN, "scripts"), os.path.join(root, "plug", "scripts"), ignore=shutil.ignore_patterns("__pycache__"))
             plug = os.path.join(root, "plug")
         t, steps = T0, []
         for st in scenario["steps"]:
@@ -379,11 +466,18 @@ def run_scenario(runner, scenario, exe):
         shutil.rmtree(root, ignore_errors=True)
 
 
+TARGET = []   # the cargo target folder this run made, to delete
+
+
 def cargo_binary():
     crate = os.path.join(REPO, "core", "rust")
     if not os.path.isdir(crate):
         crate = os.path.join(PLUGIN, "rust")
-    target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(os.environ.get("TMPDIR") or tempfile.gettempdir(), "mf-core")
+    # a target of its own, empty at the start and removed by `collect` at the end: a binary left in a shared target dir by an earlier build (of other sources) is never the one that is tested.
+    # It sits in the crate's own `target/` folder, below the scripts the binary finds when CLAUDE_PLUGIN_ROOT is unset (the scenarios with plugin "unset").
+    target = os.path.join(crate, "target", "golden-harness")
+    TARGET[:] = [target]
+    shutil.rmtree(target, ignore_errors=True)
     env = dict(os.environ, CARGO_TARGET_DIR=target)
     done = subprocess.run(["cargo", "build", "--quiet", "--features", "testclock", "--manifest-path", os.path.join(crate, "Cargo.toml")], env=env, capture_output=True, text=True)
     if done.returncode:
@@ -391,16 +485,30 @@ def cargo_binary():
     return os.path.join(target, "debug", "murmuration" + (".exe" if os.name == "nt" else ""))
 
 
+def drop_target():
+    """Delete what `cargo_binary` built (its own folder only), and the crate's `target/` folder when that leaves it empty."""
+    if TARGET:
+        shutil.rmtree(TARGET[0], ignore_errors=True)
+        try:
+            os.rmdir(os.path.dirname(TARGET[0]))
+        except OSError:
+            pass
+        TARGET.clear()
+
+
 def collect(with_binary):
-    exe = cargo_binary() if with_binary else None
     result = {}
-    for hook, scenarios in GROUPS.items():
-        runs = {}
-        for name, scenario in scenarios.items():
-            used = {st["hook"] for st in scenario["steps"]}
-            runners = ["python"] + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
-            runs[name] = {r: run_scenario(r, scenario, exe) for r in runners}
-        result[hook] = runs
+    try:
+        exe = cargo_binary() if with_binary else None
+        for hook, scenarios in GROUPS.items():
+            runs = {}
+            for name, scenario in scenarios.items():
+                used = {st["hook"] for st in scenario["steps"]}
+                runners = ["python"] + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
+                runs[name] = {r: run_scenario(r, scenario, exe) for r in runners}
+            result[hook] = runs
+    finally:
+        drop_target()
     return result
 
 
@@ -436,9 +544,10 @@ def check(with_binary):
                     bad.append("%s/%s/%s: %s" % (hook, name, runner, first_difference(then, now)))
         missing = set(want) - set(runs)
         bad += ["%s/%s: golden without a scenario" % (hook, m) for m in sorted(missing)]
-    for name, by_runner in got[STATES].items():   # the binary and the Python hooks are one behaviour: on every profile state they print and write the same
-        if "binary" in by_runner and dump(by_runner["binary"]) != dump(by_runner["python"]):
-            bad.append("%s/%s: binary and python differ: %s" % (STATES, name, first_difference(by_runner["python"], by_runner["binary"])))
+    for group in EQUAL:   # the binary and the Python hooks are one behaviour: on every profile state and every hook of EQUAL they print and write the same
+        for name, by_runner in got[group].items():
+            if "binary" in by_runner and dump(by_runner["binary"]) != dump(by_runner["python"]):
+                bad.append("%s/%s: binary and python differ: %s" % (group, name, first_difference(by_runner["python"], by_runner["binary"])))
     for line in bad:
         print("FAIL", line)
     print("FAIL" if bad else "PASS", "golden_hooks", len(bad), "differences")

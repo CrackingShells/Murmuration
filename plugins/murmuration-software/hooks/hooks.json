@@ -56,6 +56,18 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "args": [
+              "registry"
+            ],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -80,6 +92,19 @@
             "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
             "args": [
               "handback"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|mcp__.*__git_(push|stash|restore)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "args": [
+              "git_guard"
             ],
             "timeout": 10
           }

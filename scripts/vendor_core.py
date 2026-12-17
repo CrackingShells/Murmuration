@@ -272,6 +272,41 @@ def check_extras(name, root, bad):
     bad += ["%s: extra %s is in the manifest but not in core/vendor.json" % (name, e) for e in sorted(set(held) - set(declared))]
 
 
+def check_hook_rows(name, root, bad):
+    """Every row of the plugin's hooks/hooks.json points at something that exists: a `${CLAUDE_PLUGIN_ROOT}/...` path is a file of the plugin, a subcommand of the hook binary is one that its
+    main.rs handles, has a Python script of that name (the binary hands what it cannot decide to it) and is on the list of `scripts/run_hook.py`."""
+    import re
+    path = os.path.join(root, "hooks", "hooks.json")
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, encoding="utf-8") as fh:
+            events = json.load(fh)["hooks"]
+        main_rs = open(os.path.join(root, "rust", "src", "main.rs"), encoding="utf-8").read()
+        run_hook = open(os.path.join(root, "scripts", "run_hook.py"), encoding="utf-8").read()
+    except (OSError, ValueError, KeyError) as e:
+        bad.append("%s: hooks.json, rust/src/main.rs or scripts/run_hook.py cannot be read (%s)" % (name, e))
+        return
+    handled = set(re.findall(r'Some\("([a-z_]+)"\) =>', main_rs))
+    listed = set(re.findall(r'\["([a-z_]+)"\]', run_hook))
+    for event, rows in events.items():
+        for row in rows:
+            for hook in row.get("hooks", []):
+                words = [hook.get("command", "")] + [str(a) for a in hook.get("args", [])]
+                where = "%s: hooks.json %s %s" % (name, event, " ".join(words[-2:]))
+                for w in words:
+                    if w.startswith("${CLAUDE_PLUGIN_ROOT}/") and not os.path.isfile(os.path.join(root, *w[len("${CLAUDE_PLUGIN_ROOT}/"):].split("/"))):
+                        bad.append("%s: %s is not a file of the plugin" % (where, w))
+                if words[0].startswith("${CLAUDE_PLUGIN_DATA}/bin/murmuration"):
+                    sub = words[1] if len(words) > 1 else ""
+                    if sub not in handled:
+                        bad.append("%s: the binary has no subcommand %r" % (where, sub))
+                    if not os.path.isfile(os.path.join(root, "scripts", sub + ".py")):
+                        bad.append("%s: no scripts/%s.py behind the binary's %r" % (where, sub, sub))
+                    if sub not in listed:
+                        bad.append("%s: scripts/run_hook.py does not run %r" % (where, sub))
+
+
 def check():
     given, bad = provided(), []
     found = plugins()
@@ -295,6 +330,7 @@ def check():
                 bad.append("%s: %s differs from core" % (name, rel))
         bad += ["%s: %s is in the manifest but core no longer provides it" % (name, rel) for rel in sorted(set(listed) - set(given))]
         check_extras(name, root, bad)
+        check_hook_rows(name, root, bad)
     for line in bad:
         print("FAIL", line)
     if bad:
