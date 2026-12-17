@@ -14,7 +14,7 @@ record below), and for any agent whose type is not `<prefix><role>` (the profile
   (Agent)        file, because the transcript of a new worker does not exist yet at SubagentStart; the start note reads the file. A
                  figure below the floor (USD 0.30, 3 minutes) is logged as a `warn` line and left as it is.
   PostToolBatch  The check. It fires once per batch of tool calls, after all have returned and before the next model request
-                 (measured, w03-c1: 109 of 109 batches in 15 headless runs, foreground and background, single and parallel calls,
+                 (measured: 109 of 109 batches in 15 headless runs, foreground and background, single and parallel calls,
                  failed and denied calls included; PostToolUse does not fire for a failed or a denied call and fires once per call). It sends
                  at most one `additionalContext` note with the current figures: when the larger fraction has passed the next of
                  0.5, 0.75, 0.875, 0.9375 (one note however many thresholds were skipped), and at every check from 1.0.
@@ -24,7 +24,7 @@ record below), and for any agent whose type is not `<prefix><role>` (the profile
                  agent can still call the hand-back tool, which is never blocked), once per batch (the lock and the request count
                  make parallel calls send one). `decision: block` on PostToolBatch is not used for this: measured, it ends the
                  worker like `continue: false` (the run stops, no hand-back, no SubagentStop). After HALT_AFTER earlier blocks,
-                 `continue: false`: the backstop; measured earlier (w02-c3) to lose the hand-back, so a backstop and not the stop.
+                 `continue: false`: the backstop; measured earlier to lose the hand-back, so a backstop and not the stop.
   SubagentStop   one `end` line in the log, and the run's active time is closed.
 
 The fractions. USD / B and active minutes / T. Active minutes are the minutes between SubagentStart and SubagentStop of each run, summed:
@@ -32,10 +32,10 @@ the idle gap between a hand-back and the resume does not count. B is in USD and 
 `roles.<role>.budget_usd` and `time_min` (research: explorer 3.0 and 20, author 3.0 and 20, reproducer 2.0 and 15, proof-adversary 2.0 and 15; any other role of the plugin
 2.0 and 15). A line of exactly the form `Budget: USD <number>`, and one of the form `Time: min <number>`, in the agent's first user message
 (its brief) replace the defaults. The floor is no budget under USD 0.30 and no time under 3 minutes: with about USD 0.03 to 0.04 for the first
-request of a worker, a smaller budget is used up before any note can come (w02-c8). A figure below it is logged, not changed.
+request of a worker, a smaller budget is used up before any note can come. A figure below it is logged, not changed.
 
 The raise. A later message from the coordinator (the PI) with a line `Budget: USD x` or `Time: min t` grants that much more from that moment.
-In the worker's transcript (measured, w03-c1) a message that resumes a stopped worker is a user record with `origin.kind == "coordinator"`, and a
+In the worker's transcript (measured) a message that resumes a stopped worker is a user record with `origin.kind == "coordinator"`, and a
 message to a worker that is still running is an `attachment` of type `queued_command` with the same origin; a peer's message has `origin.kind == "peer"`.
 The limit becomes the limit becomes
 max(limit, spend at the message) + x and likewise for the minutes, so the worker is never over budget straight after a raise. The
@@ -52,7 +52,7 @@ State per agent: `<store>/.harness/<agent_id>.json` (git-ignored by a `.gitignor
 replaced atomically. Log, one JSON line per `start`, `warn`, `raise`, `note`, `stop`, `halt`, `end`, `named` and `deny` (the deny is written by
 `handback.py`): `<store>/harness.jsonl`. `frac` is USD / B, `t_frac` is minutes / T, `which` names the budget that decided.
 
-Names (w08-c5). A SubagentStart event carries `agent_id`, `agent_type` and the session's fields (`session_id`, `transcript_path`, `cwd`, `prompt_id`, `scratchpad_dir`) and nothing that
+Names. A SubagentStart event carries `agent_id`, `agent_type` and the session's fields (`session_id`, `transcript_path`, `cwd`, `prompt_id`, `scratchpad_dir`) and nothing that
 is particular to one dispatch, so a start is paired with a dispatch record only by arrival order. The answer of the Agent tool (PostToolUse, `tool_response.agentId`) does tie them:
 when it comes before the start (a background dispatch), `bind` moves the record to `.harness/names/<agent_id>.json` and the start takes it by id. When a start has to take the oldest record
 and records of other names are in play, its `start` line carries `name_unconfirmed: true` and `name_candidates` (the names, comma-joined) and the id-based name stands in; when the answer
@@ -84,7 +84,7 @@ import handback  # noqa: E402  (a sibling script: one place that finds the lab, 
 
 BINARY = handback.BINARY   # a Windows fd is text mode unless told otherwise
 
-loads, dumps = handback.loads, handback.dumps   # `json`, `re`, `datetime`, `glob` load only on the paths that need them (w06-c9)
+loads, dumps = handback.loads, handback.dumps   # `json`, `re`, `datetime`, `glob` load only on the paths that need them
 
 PROFILE = handback.hook_profile()   # the plugin's profile.json: the agent prefix and the role tables below (research defaults when it cannot be read, logged once per lab)
 DEFAULT = {role: v[0] for role, v in PROFILE["roles"].items()}
@@ -910,7 +910,7 @@ def handle_locked(event, root, role, aid, kind, now):
         st.update(run_start=now, run_open=True, last_seen=now)
         save_state(root, aid, st)
         handback.log_line(root, dict(base_log, event="start", B=st["B"], T=st["T"], resumed=True, active_s=round(st["acc"], 1)))
-        return None   # measured (w03-c1): a resumed worker is not given a SubagentStart additionalContext; its notes come at the checks
+        return None   # measured: a resumed worker is not given a SubagentStart additionalContext; its notes come at the checks
     if not seen:
         return None
     if st is None:   # no SubagentStart seen (hook added mid-run): start counting from the transcript's beginning
@@ -1012,7 +1012,7 @@ def selftest():
         return json.dumps({"type": "user", "isMeta": True, "origin": {"kind": kind}, "timestamp": ts,
                            "message": {"role": "user", "content": "The coordinator sent a message while you were working:\n" + text + "\n\nAddress this before completing your current task."}}) + "\n"
 
-    def rec_queued(text, kind="coordinator", ts="2026-10-19T09:33:46.583Z"):   # a message to a worker that is running: an attachment, as measured (w03-c1)
+    def rec_queued(text, kind="coordinator", ts="2026-10-19T09:33:46.583Z"):   # a message to a worker that is running: an attachment, as measured
         return json.dumps({"type": "attachment", "timestamp": ts, "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}}) + "\n"
 
     def rec_result(text):
@@ -1457,7 +1457,7 @@ def selftest():
         got = ctx(handle(dict(ev, agent_id="c2", hook_event_name="SubagentStart"), now=100.0 + PENDING_TTL + 5))
         assert "USD 3.00 and 20 minutes (the defaults for your role" in got, got
 
-    # 6b. names (w08-c5): two dispatches of one type with the same figures and different names. A start carries nothing that ties it to a dispatch (agent_id, agent_type and the
+    # 6b. names: two dispatches of one type with the same figures and different names. A start carries nothing that ties it to a dispatch (agent_id, agent_type and the
     # session's fields only), so by arrival order it is a guess: the line says the name is unconfirmed and lists the candidates. The answer of the Agent tool carries `agentId`: it ties them.
     with tempfile.TemporaryDirectory() as tmp:
         os.makedirs(os.path.join(tmp, "__statera__"))
@@ -1529,14 +1529,14 @@ def selftest():
     import shlex
     hooks = json.load(open(os.path.join(HERE, "..", "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
 
-    def argv(h):   # a row's argument vector: exec form (`command` plus `args`, w07-c3) or the shell's own word splitting
+    def argv(h):   # a row's argument vector: exec form (`command` plus `args`) or the shell's own word splitting
         return [h["command"]] + h["args"] if "args" in h else shlex.split(h["command"])
     for event, matcher in (("SubagentStart", None), ("PostToolBatch", None), ("PostToolUse", None), ("SubagentStop", None), ("PreToolUse", "Agent|Task")):
         # either form is registered: the binary row (`${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe budget`) or the Python row the launcher falls back to (`run_hook.py budget`)
         assert any((argv(h)[-2].endswith("run_hook.py") or argv(h)[-2].endswith("/bin/murmuration.exe")) and argv(h)[-1] == "budget" and g.get("matcher") == matcher for g in hooks[event] for h in g["hooks"]), (event, matcher)
     assert subprocess.run([sys.executable, os.path.abspath(__file__)], input="not json", capture_output=True, text=True, encoding="utf-8").returncode == 0
 
-    # 8. the lean start (w06-c9): the registered command gives what `python3 budget.py` gives; the quiet path imports neither `re` nor `json`; the JSON reader and writer equal `json`
+    # 8. the lean start: the registered command gives what `python3 budget.py` gives; the quiet path imports neither `re` nor `json`; the JSON reader and writer equal `json`
     import random
     # a binary row stands for the Python command the launcher runs in its place (the binary itself is tested by the installer and the replay)
     cmds = [["python3", "-S", "-I", os.path.join(HERE, "run_hook.py"), "budget"] if argv(h)[-2].endswith("/bin/murmuration.exe") else [a.replace("${CLAUDE_PLUGIN_ROOT}", os.path.dirname(HERE)) for a in argv(h)]
@@ -1590,7 +1590,7 @@ def selftest():
             continue
         raise AssertionError("accepted: %r" % bad)
     assert handback.loads(" \n[NaN, -Infinity, 1e2, 3]\t")[1:] == [float("-inf"), 100.0, 3]
-    # a `_json` that is missing, empty, half there or broken (w06-c9 hardening): reads and writes fall back to `json`, and a BOM or UTF-16/32 is rejected as the text path rejects it
+    # a `_json` that is missing, empty, half there or broken: reads and writes fall back to `json`, and a BOM or UTF-16/32 is rejected as the text path rejects it
     masks = ["sys.modules['_json'] = None", "sys.modules['_json'] = types.ModuleType('_json')",
              "import _json as r; m = types.ModuleType('_json'); m.encode_basestring_ascii = r.encode_basestring_ascii; m.make_scanner = lambda c: 1 / 0; sys.modules['_json'] = m"]
     for mask in masks:
@@ -1601,7 +1601,7 @@ def selftest():
         done = subprocess.run([sys.executable, "-S", "-I", "-c", code], capture_output=True, text=True, encoding="utf-8")
         assert done.stdout.strip() == "ok", (mask, done.stdout, done.stderr[-300:])
     # 9. the profile (core/python/handback.py hook_profile): the lean reader agrees with profile.load_profile on the plugin's own profile; every state that is not a readable profile runs on the
-    # research defaults and logs one `profile` line per lab (the binary has the same cases: scripts/golden_hooks.py runs both on each and compares)
+    # research defaults and logs one `profile` line per lab (the binary has the same cases and gives the same lines)
     plug = os.path.dirname(HERE)
     if os.path.isfile(os.path.join(plug, "profile.json")) and os.path.isfile(os.path.join(HERE, "profile.py")):
         import profile as profile_module
