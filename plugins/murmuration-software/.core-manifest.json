@@ -83,7 +83,7 @@
   "scripts/mcp_tools/status.py": "b051dc8cefc6562bfc118a3715cf5c530b50b7d10d04fc1ac1f55982ef0c489c",
   "scripts/profile.py": "27643664ed64f450abd8517d1e303d1fef9441ff1caaf589a0b93cba25faf7e6",
   "scripts/profile.schema.json": "f7ad54c8e530c24154c51d1f0b2b795466bfc0bf35cd4aa7c576217dd72d2b14",
-  "scripts/registry.py": "e192a9fc85f17ed7b4ceebb3831513e5b6c328151c5600b95e2b75cdb28145b6",
+  "scripts/registry.py": "7e4320c672ecb29229f09c2b747f161653900ef5a3097d5ab4255f2ebfe30e51",
   "scripts/resume_brief.py": "c726753f5f81ef695a77188904d8a8d7272dd8d02b9e7cd761886317c0802f22",
   "scripts/run_hook.py": "d55f7e3788e20ffe7e835d97b3fa991fad104886ed3e90b73df8f01aa3de987b",
   "scripts/user_words.py": "29a0c5dddff21754f7b67de64a2a2b08ecbb26cf1e469a41736ae805b0b42638",
