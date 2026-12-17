@@ -7,7 +7,7 @@ that schema uses (`selftest` walks the schema and fails on a keyword the validat
     profile.py --selftest                              check the validator, the merge and the research profile
     profile.py PLUGIN_ROOT [PROJECT_ROOT]              print the merged policy and the overridden keys
 
-Merge order (architecture D1): the profile's `policy`, then the top-level `policy` of `<project>/.murmuration/policy.json`,
+Merge order: the profile's `policy`, then the top-level `policy` of `<project>/.murmuration/policy.json`,
 then its `plugins.<name>.policy`. An override replaces a whole entry; its `source` is reported. A missing override file is normal;
 a malformed one raises ProfileError.
 """
@@ -382,7 +382,7 @@ def budget_explorer(budget):
 
 
 def research_profile_matches_budget_tables():
-    """The research plugin's profile equals the plugin's own tables, so drift fails before the extraction. A mutated copy must fail."""
+    """The research plugin's profile equals the plugin's own tables, so drift between the two fails early. A mutated copy must fail."""
     import copy
     plugin = os.path.normpath(os.path.join(HERE, "..", "..", "plugins", "murmuration-research"))
     if not os.path.isdir(os.path.join(plugin, "scripts")):

@@ -1,8 +1,8 @@
-"""Policy decisions from the Phase A synthesis: decide(question, policy) -> {choice, break_even, margin, sources}.
+"""Policy decisions of the cost model: decide(question, policy) -> {choice, break_even, margin, sources}.
 
-Each question is a row of the synthesis (agent-cost-theory __statera__/synthesis.md). The numbers behind the rows are fixtures
-(fixtures/simulator.json): the break-evens come from the lab's Wolfram simulator (claim w02-c9), the paired compaction and child-type
-numbers from its ledger replay (claim w02-c10). Nothing here calls Wolfram. The policy is the merged policy of core/python/profile.py
+Each question is one row of the decision table (QUESTIONS). The numbers behind the rows are fixtures
+(fixtures/simulator.json): the break-evens come from a simulated cost model, the paired compaction and child-type
+numbers from a replay of recorded sessions. Nothing here runs the simulator. The policy is the merged policy of core/python/profile.py
 (key -> entry with `value`, or `low`/`high`); every parameter that has a profile key is read from it.
 
 Question: a name from QUESTIONS, or {"name": ..., plus the question's own parameters, listed in QUESTIONS}.
@@ -120,14 +120,13 @@ def src(claim, report, method="fixture"):
     return {"claim": claim, "report": report, "method": method}
 
 
-W2 = "agent-cost-theory/__reports__/wave-02/"
-BE_SRC = src("w02-c9", W2 + "author-w02-1/breakeven_c9.csv")
-LEDGER_SRC = [src("w02-c10", W2 + "reproducer-w02-4/null_checks.csv"), src("w02-c10", W2 + "reproducer-w02-4/rq2_results.csv")]
+BE_SRC = src("breakeven_simulation", "fixtures/simulator.json")
+LEDGER_SRC = [src("ledger_replay", "fixtures/replay.json")]
 
 
 def result(choice, break_even, margin, sources, **detail):
-    if any(x.get("claim") == "w02-c10" for x in sources):
-        detail.setdefault("rho_dependence", "none: the ledger replay was priced at the lab's own ratios and the fixture has one price row")
+    if any(x.get("claim") == "ledger_replay" for x in sources):
+        detail.setdefault("rho_dependence", "none: the ledger replay was priced at the recorded sessions' own ratios and the fixture has one price row")
     flags = detail.pop("flags", [])
     if flags:
         detail["outside_fixture_range"] = flags
@@ -158,7 +157,7 @@ def subagent(q, policy):
 
 def scout(q, policy):
     """Row 3. Param: cut, the expected fraction of implementer calls an H0 scout removes (default: unmeasured, so no scout). break_even x*: the cut
-    needed to pay. choice: scout iff cut > x*; with no cut given, no_scout. margin = cut - x* (None without a cut). The lab's believed range
+    needed to pay. choice: scout iff cut > x*; with no cut given, no_scout. margin = cut - x* (None without a cut). The believed range
     is 0 to 0.3 (an assumption), returned in detail."""
     F = floor_of(policy, "main", q.get("corpus"), q.get("F"))
     be, rng, flags = breakeven("d8", F, rho_of(policy))
@@ -194,7 +193,7 @@ def child_type(q, policy):
     corpus residue is positive; margin = that residue (a fraction of cost); break_even None (no parameter). `contested` is always true."""
     c = fixture()["ledger"]["child_type_session_vs_subagent"]
     res = c["replay_residue_zero_added_first_context"]
-    return result("subagent" if min(res.values()) > 0 else "session", None, min(res.values()), LEDGER_SRC + [src("w02-c10", "agent-cost-theory/__statera__/synthesis.md row 5")],
+    return result("subagent" if min(res.values()) > 0 else "session", None, min(res.values()), LEDGER_SRC + [src("ledger_replay", "fixtures/replay.json")],
                   contested=True, replay_residue=res, simulator_text_only=c["simulator_text_only_difference"]["value"],
                   sweep_by_borrowed_first_context=c["sweep_by_borrowed_first_context"])
 
@@ -203,7 +202,7 @@ def compaction_threshold_row(q, policy):
     """Row 6. Params: T (the threshold to test, tokens; default 200000). The logged runs realised about 218k; the fixture holds the
     paired extra cost of a lower fixed threshold against 218k, per corpus, interpolated in T. choice: do_not_lower while a threshold
     below the realised one costs more in both corpora; keep when T is at or above it. margin = the smaller extra cost (a fraction).
-    The closed form T* (explorer-w01-e inputs) is returned as a cross-check: it lies at or above the 250k window, so a lower
+    The closed form T* is returned as a cross-check: it lies at or above the 250k window, so a lower
     threshold is not favoured there either."""
     fx = fixture()
     T = float(q.get("T", 200000))
@@ -220,7 +219,7 @@ def compaction_threshold_row(q, policy):
     tstar = compaction_threshold(cf["F"], cf["delta"], cf["rho"], cf["alpha"], cf["o"], cf["S"], cf["q"])
     low = T < fx["realised_compaction_threshold"]["value"]
     choice = "do_not_lower" if low and min(extra.values()) > 0 else "keep"
-    return result(choice, None, min(extra.values()) if low else None, LEDGER_SRC + [src(None, "agent-cost-theory/__reports__/wave-01/explorer-w01-e/00-findings_v0.md", "closed_form")],
+    return result(choice, None, min(extra.values()) if low else None, LEDGER_SRC + [src(None, "closed_forms.py", "closed_form")],
                   T=T, extra_cost_vs_T218k=extra, realised=fx["realised_compaction_threshold"]["value"], closed_form_T_star=tstar,
                   closed_form_T_star_lab_range=fx["closed_form_check"]["T_star_range_k"], flags=flags)
 
@@ -241,7 +240,7 @@ def foreground_background(q, policy):
 
 def merge_k(q, policy):
     """Row 9. Params: k (2 or 4; default 2), review (bool; default false). break_even: the fraction of calls per leaf that merging k leaves
-    must save to pay. choice: unchanged (the saving is unmeasured; the lab's believed range is an assumption 0 to 0.3).
+    must save to pay. choice: unchanged (the saving is unmeasured; the believed range is an assumption 0 to 0.3).
     margin = break_even - top of the believed range, negative while the range still straddles it."""
     k, review = int(q.get("k", 2)), bool(q.get("review", False))
     block = {(2, False): "d3_k2_T3", (4, False): "d3_k4_T3", (2, True): "d3_k2_T4_review"}.get((k, review))
@@ -254,7 +253,7 @@ def merge_k(q, policy):
 
 def handback_cap(q, policy):
     """Row 10. Params: H (1000 or 1500 tokens; default 1000). break_even: the added defect probability at which the cap cancels its saving
-    (F=main floor, interpolated; SE 0.02 to 0.06, so not distinguishable from 0 by the lab's own words). choice: unchanged; margin None (unmeasured)."""
+    (F=main floor, interpolated; SE 0.02 to 0.06, so not distinguishable from 0). choice: unchanged; margin None (unmeasured)."""
     H = int(q.get("H", 1000))
     if H not in (1000, 1500):
         raise ValueError("handback_cap: the fixture has H in (1000, 1500)")
@@ -265,8 +264,8 @@ def handback_cap(q, policy):
 
 def second_reviewer(q, policy):
     """Row 11. lambda is the price of one escaped defect, in leaf-costs (policy `lambda`). The simulator's break-even lambda* is 9.10 (F=28k) and
-    8.86 (F=120.6k), which the lab states as 'about 9' with a 95% bootstrap interval of about 6 to 15; there is no rho=0.10 row, the lab calls it
-    F-independent. A second reviewer is added only when lambda > lambda* strictly, lambda* taken at the lab's stated precision (whole leaf-costs, 9): the synthesis reports 9, Eliott set lambda against that value, and the 95% interval 6 to 15 makes the 0.02 gap to the unrounded 8.978 meaningless, so 9 is the decision threshold and 8.978 is only reported (detail.lambda_star_unrounded). At rho other than 0.05 the result carries outside_fixture_range.
+    8.86 (F=120.6k), reported as 'about 9' with a 95% bootstrap interval of about 6 to 15; there is no rho=0.10 row, and it is
+    F-independent. A second reviewer is added only when lambda > lambda* strictly, lambda* taken at the stated precision (whole leaf-costs, 9): the simulation reports 9, the default lambda is set against that value, and the 95% interval 6 to 15 makes the 0.02 gap to the unrounded 8.978 meaningless, so 9 is the decision threshold and 8.978 is only reported (detail.lambda_star_unrounded). At rho other than 0.05 the result carries outside_fixture_range.
     A tie returns policy `reviewers.on_tie` (default 1). margin = lambda - lambda*; `inside_interval` tells whether lambda is inside the bootstrap interval,
     where the sign is not resolved."""
     rows = fixture()["breakeven"]["decisions"]["d6b"]
@@ -275,7 +274,7 @@ def second_reviewer(q, policy):
     lam = pvalue(policy, "lambda")
     finite(lam, "policy lambda")
     rho = rho_of(policy)
-    flags = [] if rho == 0.05 else ["rho=%g: the lambda* rows exist only at rho=0.05 (the lab calls it F-independent, with no rho=0.10 row); outside_fixture_range" % rho]
+    flags = [] if rho == 0.05 else ["rho=%g: the lambda* rows exist only at rho=0.05 (it is F-independent, with no rho=0.10 row); outside_fixture_range" % rho]
     lo = min(v[0] for v in rows["bootstrap95"].values())
     hi = max(v[1] for v in rows["bootstrap95"].values())
     if lam > lstar:

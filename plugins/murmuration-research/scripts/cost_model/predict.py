@@ -1,6 +1,6 @@
 """predict(topology, policy, prices) -> Prediction: the token flows and USD of a planned topology, with an interval.
 
-The model is chosen by policy `cost_model` through REGISTRY; an unknown name is an error. phase_a_v0 is the port of the Phase A lab.
+The model is chosen by policy `cost_model` through REGISTRY; an unknown name is an error. cache_rule_v0 is the per-call cache rule model.
 
 topology = {"sessions": [session, ...], "p_sh": {role: tokens} (optional override of the fitted shared prefix)}
 session  = {"role": a calibration role ("main" | "general-purpose" | "spec-verifier" | "Plan") or a plugin role that policy `calibrated_as` maps to one,
@@ -11,7 +11,7 @@ session  = {"role": a calibration role ("main" | "general-purpose" | "spec-verif
 prices   = {"provider": host key in providers.PROVIDERS (default "anthropic"; sets the cache lifetimes and the warm gap), "u": USD per Mtok of uncached input, "r": cache read, "w": cache write (or "w5m" / "w1h"; main sessions use w1h, others w5m), "y": output}
 
 Planned sessions: first call C0 = P0(role) + brief; then C grows by delta(role) per call (that growth already holds the previous output) until
-it reaches the realised compaction threshold (218k, w02-c10), where the call is a compaction to the policy floor F (`compaction_floor`, main or
+it reaches the measured compaction threshold (218k), where the call is a compaction to the policy floor F (`compaction_floor`, main or
 subagent). The flows come from replay_session, so the same per-call rule applies. The interval runs the same plan with the role's P0, L,
 delta and y at their p10 (low) and p90 (high) together: a wide envelope, not a confidence level; the point uses the median P0 and L and the
 mean delta and y (the sums need means). A session with an explicit call list has no interval.
@@ -113,13 +113,13 @@ def resolve_role(s, policy, cal):
     return target, basis, source
 
 
-def phase_a_v0(topology, policy, prices):
+def cache_rule_v0(topology, policy, prices):
     cal = calibration()["roles"]
     floors = _decide.pvalue(policy, "compaction_floor")
     threshold = _decide.fixture()["realised_compaction_threshold"]["value"]
     prov = provider_of(prices)
     p_sh_over = topology.get("p_sh", {})
-    pred = Prediction(model="phase_a_v0")
+    pred = Prediction(model="cache_rule_v0")
     tot = dict(u=0.0, r=0.0, w=0.0, y=0.0, usd=0.0)
     lo_sum = hi_sum = 0.0
     planned_any = False
@@ -170,7 +170,7 @@ def phase_a_v0(topology, policy, prices):
     return pred
 
 
-REGISTRY = {"phase_a_v0": phase_a_v0}
+REGISTRY = {"cache_rule_v0": cache_rule_v0}
 
 
 def predict(topology, policy, prices):

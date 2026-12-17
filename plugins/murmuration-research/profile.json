@@ -12,21 +12,21 @@
     "reproducer": {"budget_usd": 2.0, "time_min": 15.0, "model": "sonnet", "handback_check": "none"},
     "proof-adversary": {"budget_usd": 2.0, "time_min": 15.0, "model": "sonnet", "handback_check": "none"}
   },
-  "other_role": {"budget_usd": 2.0, "time_min": 15.0, "source": "budget.py OTHER_ROLE and OTHER_TIME before the extraction (the reproducer row), 2026-12-17"},
+  "other_role": {"budget_usd": 2.0, "time_min": 15.0, "source": "same budget as the reproducer row"},
   "resume_brief": "research",
   "policy": {
-    "lambda": {"value": 9, "source": "Eliott 2026-12-17; λ* ≈ 9 from w02-c9"},
-    "restart_overhead_K": {"low": 3, "high": 20, "source": "probe bracket 3–20, unmeasured; synthesis row 1"},
-    "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "w02-c8 [MEASURED] agent-cost-theory synthesis"},
+    "lambda": {"value": 9, "source": "break-even from a simulated cost model, 2026; see README, Calibration"},
+    "restart_overhead_K": {"low": 3, "high": 20, "source": "bracket 3–20 from a probe, unmeasured; to be re-measured"},
+    "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "measured on 2 multi-agent campaigns, 2026; see README, Calibration"},
     "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "budget.py PRICES sonnet row (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
-    "lead.continuity": {"value": "compact", "source": "today's behaviour: PreCompact keep-list and SessionStart compact brief; Eliott 2026-12-17"},
-    "worker.turn_limit": {"value": 150, "source": "maxTurns in plugins/murmuration-research/agents/*.md, 2026-12-17"},
-    "cost_model": {"value": "phase_a_v0", "source": "architecture v0 §4.2, 2026-12-17"},
+    "lead.continuity": {"value": "compact", "source": "plugin default: the host compacts the session"},
+    "worker.turn_limit": {"value": 150, "source": "the agents' maxTurns"},
+    "cost_model": {"value": "cache_rule_v0", "source": "plugin default; see README"},
     "calibrated_as": {"value": {
-      "explorer": {"value": "general-purpose", "basis": "unmeasured", "source": "unmeasured: general-purpose is the nearest Candler type (a read-and-write worker; median 34 calls against 38); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"},
-      "author": {"value": "general-purpose", "basis": "unmeasured", "source": "unmeasured: general-purpose is the nearest Candler type (a read-and-write worker; median 55 calls against 38); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"},
-      "reproducer": {"value": "general-purpose", "basis": "unmeasured", "source": "unmeasured: general-purpose is the nearest Candler type (runs and writes; median 32 calls against 38); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"},
-      "proof-adversary": {"value": "spec-verifier", "basis": "unmeasured", "source": "unmeasured: spec-verifier is the nearest Candler type (an adversarial reviewer, but median 5 calls against 39); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"}},
-      "source": "Eliott 2026-12-17; the plugin's roles mapped to the cost model's calibration"}
+      "explorer": {"value": "general-purpose", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"},
+      "author": {"value": "general-purpose", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"},
+      "reproducer": {"value": "general-purpose", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"},
+      "proof-adversary": {"value": "spec-verifier", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"}},
+      "source": "nearest measured agent type, 2026; see README, Calibration"}
   }
 }

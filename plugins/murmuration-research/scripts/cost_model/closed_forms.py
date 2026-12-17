@@ -1,6 +1,6 @@
-"""Closed forms of the Phase A model (model.md section 2 and explorer-w01-e findings), in tokens and in units of the input price.
+"""Closed forms of the cost model, in tokens and in units of the input price.
 
-These are the lab's THEOREM-level formulas. The lab's break-evens (rows 1-4, 9-11 of the synthesis) are simulator outputs and are
+These are exact formulas. The break-evens (rows 1-4, 9-11 of the decision table) are simulator outputs and are
 not derived from them; they live in fixtures/simulator.json. Here the forms serve as cross-checks and as first-order inputs.
 """
 import math
@@ -27,7 +27,7 @@ def flow_cost(u, r, w, y, rho, alpha, o):
 
 
 def compaction_threshold(F, delta, rho, alpha, o, S, q=0.0):
-    """Renewal-reward optimum of the compaction threshold (explorer-w01-e, THEOREM): T* = F' + sqrt(2*delta*A/rho),
+    """Renewal-reward optimum of the compaction threshold (exact): T* = F' + sqrt(2*delta*A/rho),
     with F' = F + q (q: extra re-touch after a compaction) and A = o*S + (alpha+rho)*F' (S: summary tokens). Tokens throughout."""
     Fp = F + q
     A = o * S + (alpha + rho) * Fp

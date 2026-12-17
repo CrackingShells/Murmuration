@@ -481,7 +481,7 @@ def selftest():
         prof = {"name": "demo", "prefix": "demo:", "marker": "__demo__", "store": "__demo__", "scratch": "__tmp__", "resume_brief": "research",
                 "other_role": src(budget_usd=1.0, time_min=5),
                 "roles": {"worker": {"budget_usd": 2.0, "time_min": 15, "model": "sonnet", "handback_check": "none"}},
-                "policy": {"lambda": src(value=9), "cost_model": src(value="phase_a_v0"), "compaction_floor": src(value={"main": 120000, "subagent": 77000}),
+                "policy": {"lambda": src(value=9), "cost_model": src(value="cache_rule_v0"), "compaction_floor": src(value={"main": 120000, "subagent": 77000}),
                            "restart_overhead_K": src(low=3, high=20),
                            "calibrated_as": src(value={"implementer": src(value="general-purpose", basis="measured"), "scout": src(value="Plan", basis="unmeasured")})}}
 
@@ -594,7 +594,7 @@ def selftest():
         ok(st["agents"][0]["agent_id"] == "a1" and st["agents"][0]["spent_usd"] == 0.5 and st["agents"][0]["budget_usd"] == 2.0 and st["agents"][0]["role"] == "worker"
            and st["total_spent_usd"] == 0.5 and st["overridden"] == {"lambda": "selftest 2026-12-17"} and len(st["agents"]) == 1, "status: spend per agent from the hook's state and log, and the overridden keys")
         po = by[4]["result"]["structuredContent"]
-        ok(po["policy"]["lambda"]["value"] == 5 and po["policy"]["cost_model"]["value"] == "phase_a_v0" and po["overridden"] == {"lambda": "selftest 2026-12-17"}, "policy_show: the merged policy with sources")
+        ok(po["policy"]["lambda"]["value"] == 5 and po["policy"]["cost_model"]["value"] == "cache_rule_v0" and po["overridden"] == {"lambda": "selftest 2026-12-17"}, "policy_show: the merged policy with sources")
         rl = by[30]["result"]["structuredContent"]
         ok([a["id"] for a in rl["agents"]] == ["a1", "a2", "a3"] and rl["agents"][0]["leaf"] == "__roadmap__/c/x.md" and rl["agents"][1]["leaf"] is None and rl["count"] == 3 and not rl["truncated"],
            "registry_list: the agents in the file's order, a half line left out")
@@ -604,7 +604,7 @@ def selftest():
         cp = by[5]["result"]["structuredContent"]
         from cost_model import predict as predict_mod
         want = predict_mod.predict(topo, profile_mod.load_profile(plug, proj)[0]["policy"], prices)
-        ok(cp["model"] == "phase_a_v0" and abs(cp["total"]["usd"] - want.total["usd"]) < 1e-9 and cp["per_session"][0]["n_calls"] == 20 and cp["interval"] is not None
+        ok(cp["model"] == "cache_rule_v0" and abs(cp["total"]["usd"] - want.total["usd"]) < 1e-9 and cp["per_session"][0]["n_calls"] == 20 and cp["interval"] is not None
            and abs(cp["per_session"][0]["usd"] - want.per_session[0].usd) < 1e-9, "cost_predict equals cost_model.predict for the topology")
         ok(by[6]["result"]["isError"] and by[7]["result"]["isError"] and by[8]["result"]["isError"], "bad tool arguments are tool errors (isError), not protocol errors")
         ok(sorted(r["error"]["code"] for r in nulls) == [PARSE] * 4 + [INVALID] * 4 and by[9]["error"]["code"] == INVALID,
@@ -633,7 +633,7 @@ def selftest():
         lp = lambda level: [hello, up, call(2, "ledger_predict", level=level, topology=topo3, prices=prices)]   # noqa: E731
         r6, _, _ = session(lp("A") + [call(3, "ledger_predict", level="A", topology=topo3, prices=prices), call(4, "ledger_close", level="nope")], env=env3)
         rp = r6[1]["result"]["structuredContent"]
-        ok(rp["recorded"] and rp["model"].startswith("phase_a_v0+sha256:") and rp["interval"][0] < rp["interval"][1] and r6[2]["result"]["isError"] and "already predicted" in r6[2]["result"]["content"][0]["text"]
+        ok(rp["recorded"] and rp["model"].startswith("cache_rule_v0+sha256:") and rp["interval"][0] < rp["interval"][1] and r6[2]["result"]["isError"] and "already predicted" in r6[2]["result"]["content"][0]["text"]
            and r6[3]["result"]["isError"], "ledger_predict records the model's prediction once per level; a second predict and a close with no prediction are tool errors")
         lo3, hi3 = rp["compared"]["interval"]
         r7, _, _ = session([hello, up, call(2, "status")], env=env3)

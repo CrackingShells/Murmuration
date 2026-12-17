@@ -505,7 +505,7 @@ def selftest_lab_root():
         assert land(cwd=main, tpath=T("e", [main]), project_dir=main) == ["main"]
         assert land(cwd=main, tpath=T("e", [main])) == ["main"]
         assert land(cwd=main) == ["main"]
-        # the session started in a worktree that has no lab: the lookup stops at its `.git`, CLAUDE_PROJECT_DIR's lab takes it (w01-c10 case A)
+        # the session started in a worktree that has no lab: the lookup stops at its `.git`, CLAUDE_PROJECT_DIR's lab takes it
         assert land(cwd=bare_wt, tpath=T("f", [bare_wt]), project_dir=main) == ["main"]
         assert land(cwd=bare_wt, project_dir=main) == ["main"]
         assert land(cwd=bare_wt, tpath=T("f", [bare_wt])) == []  # nothing set, nothing found

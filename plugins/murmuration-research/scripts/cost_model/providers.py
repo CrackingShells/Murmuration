@@ -6,8 +6,8 @@ adds an entry here and nothing else changes. The values are facts about the host
 
 PROVIDERS = {
     "anthropic": {
-        "tau_main": {"value": 3600.0, "source": "replay_refined.py rule 2 (agent-cost-theory@691002c): main sessions use the 1 h cache tier; the lab's tier file holds 639 main records, all 1 h"},
-        "tau_sub": {"value": 300.0, "source": "replay_refined.py rule 2 (agent-cost-theory@691002c): subagents use the 5 min cache tier"},
+        "tau_main": {"value": 3600.0, "source": "cache tier observed in recorded sessions: main sessions use the 1 h tier (639 main records, all 1 h)"},
+        "tau_sub": {"value": 300.0, "source": "cache tier observed in recorded sessions: subagents use the 5 min tier"},
         "warm_gap_s": {"value": 30.0, "source": "idle seconds between planned calls that keeps them warm (inside both tiers); an assumed planning gap, not a measurement"},
     },
 }
