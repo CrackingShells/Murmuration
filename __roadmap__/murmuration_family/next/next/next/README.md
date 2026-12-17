@@ -30,7 +30,7 @@ Both plugins carry their final names and behaviour: research renamed with a migr
 ```mermaid
 graph TD
     next[End-to-end verification and pilot]:::planned
-    research_rename[Research rename]:::inprogress
+    research_rename[Research rename]:::done
     software_hooks[Software hooks]:::done
     leaf_command[Leaf command]:::done
     lead_handoff[Lead hand-off]:::done
@@ -46,7 +46,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `next/` | 📁 Directory | ⬜ Planned |
-| `research_rename.md` | 📄 Leaf Task | 🔄 In Progress |
+| `research_rename.md` | 📄 Leaf Task | ✅ Done |
 | `software_hooks.md` | 📄 Leaf Task | ✅ Done |
 | `leaf_command.md` | 📄 Leaf Task | ✅ Done |
 | `lead_handoff.md` | 📄 Leaf Task | ✅ Done |
