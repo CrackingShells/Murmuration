@@ -48,8 +48,8 @@ so a host without subagents reads the same file.
 ## Hand-off
 
 `lead.continuity` selects hand-off or compaction; the project may override it, and `lead.handoff_at`,
-in `.murmuration/policy.json`. In `compact` mode nothing below happens and the PreCompact keep-list
-and the SessionStart `compact` brief carry the state.
+in `.murmuration/policy.json`. In `compact` mode nothing below happens: the host compacts the session,
+and the SessionStart `compact` brief reloads roadmap status, open reviews and the registry.
 
 On `handoff` the budget hook sends one notice per session when your context reaches `lead.handoff_at`.
 When it comes:
