@@ -169,6 +169,106 @@ def build_simulator():
     print("simulator.json:", len(be), "break-even blocks")
 
 
+def pct(vals, p):
+    v = sorted(vals)
+    k = (len(v) - 1) * p
+    i = int(k)
+    return v[i] if i + 1 >= len(v) else v[i] + (k - i) * (v[i + 1] - v[i])
+
+
+def wave01_candler():
+    """The pre-M6a Candler sequences of the wave-01 ledger (read-only) and the p_sh fit of score_m6a.py, with an empty tier file."""
+    tier = os.path.join(SCR, "tier_empty.csv")
+    os.makedirs(SCR, exist_ok=True)
+    if not os.path.exists(tier):
+        open(tier, "w").write("session,agent,ts,tier\n")
+    seqs, _ = RR.load([os.path.join(LAB, "__reports__/wave-01/explorer-w01-a")], tier)
+    seqs = [s for s in seqs if s["block"] == "Candler"]
+    fp, fb, cnt = RR.fit(seqs)
+    assert len({s["cluster"] for s in seqs}) == 13
+    return seqs, fp, fb, cnt, tier
+
+
+def build_calibration():
+    """Per-role inputs of predict(): first-call context P0, calls per worker L, output y, shared prefix p_sh from calibration.csv (explorer-w02-a,
+    Candler rows where they exist), the per-call context growth delta from the pre-M6a Candler ledger (explorer-w01-a), and the fitted p_sh per role."""
+    cal = list(csv.DictReader(open(os.path.join(LAB, W2, "explorer-w02-a/calibration.csv"))))
+
+    def row(param, role, corpus):
+        for r in cal:
+            if r["parameter"] == param and r["role"] == role and r["corpus"] == corpus and r["model"] == "ALL" and r["trigger"] in ("", "ALL", "none"):
+                return dict(mean=float(r["mean"]), median=float(r["median"]), p10=float(r["p10"]), p90=float(r["p90"]), n=int(r["n"]), corpus=corpus)
+        return None
+    names = {"main": "main:none", "general-purpose": "general-purpose", "spec-verifier": "spec-verifier", "Plan": "Plan"}
+    seqs, fp, fb, cnt, tier = wave01_candler()
+    roles = {}
+    for role, cname in names.items():
+        d = {}
+        for key, param in (("P0", "P0_first_call_context"), ("L", "L_calls_per_worker_seg1"), ("y", "y_output_per_call"), ("p_sh_read", "p_sh_first_call_read")):
+            d[key] = row(param, cname, "Candler") or row(param, cname, "ALL")
+        grow = []
+        for s in seqs:
+            if s["role"] != role:
+                continue
+            for i, x in enumerate(s["inp"]):
+                if i > 0 and not x["is_comp"]:
+                    grow.append(x["e"] + s["inp"][i - 1]["y"])
+        d["delta"] = dict(mean=sum(grow) / len(grow), median=pct(grow, .5), p10=pct(grow, .1), p90=pct(grow, .9), n=len(grow), corpus="Candler", source="wave-01 ledger, C_t - C_(t-1) of non-first, non-compaction calls")
+        d["p_sh_fit"] = fp.get(("Candler", role), 0.0)
+        d["p_sh_fit_n"] = cnt.get(("Candler", role), 0)
+        roles[role] = d
+    dump("calibration.json", dict(source="__reports__/wave-02/explorer-w02-a/calibration.csv (P0, L, y, p_sh_read) and __reports__/wave-01/explorer-w01-a/calls.csv (delta, p_sh_fit via replay_refined.fit)",
+                                  roles=roles, p_sh_fallback=fb["Candler"] if "Candler" in fb else fb,
+                                  note="main has no L row: the caller gives its call count; Plan has no first-call cache read, so p_sh_fit is 0 (the fit has no Plan sequence)"))
+    print("calibration.json:", list(roles))
+
+
+def build_m6a():
+    """The M6a topology (21 sequences, 983 calls) as score_m6a.py loads it, with the truth per call and the lab's own P1-P5 scores, plus the pre-M6a p_sh fit."""
+    import random
+    src = os.path.join(LAB, W2, "author-w02-4/m6a_calls.csv")
+    rd = csv.DictReader(open(src))
+    rows = [c for c in rd if "Candler-m6a-" in c["project"] and c["model"] != "<synthetic>"]
+    tmp = os.path.join(SCR, "m6a_in")
+    os.makedirs(tmp, exist_ok=True)
+    with open(os.path.join(tmp, "calls.csv"), "w", newline="") as f:
+        w = csv.DictWriter(f, rd.fieldnames)
+        w.writeheader()
+        for c in rows:
+            c = dict(c)
+            c["project"] = c["project"].replace("Candler-m6a-", "Candler-M6A-")
+            w.writerow(c)
+    tier = os.path.join(SCR, "tier_empty.csv")
+    if not os.path.exists(tier):
+        open(tier, "w").write("session,agent,ts,tier\n")
+    seqs, _ = RR.load([tmp], tier)
+    _, fp, fb, cnt, _ = wave01_candler()
+    sc = RR.score_set(seqs, fp, fb)
+    by = {}
+    for r in sc:
+        by.setdefault(r["branch"], []).append(r["sc"]["m"])
+    P = [sum(r["pred"][j] for r in sc) for j in range(3)]
+    T = [sum(r["true"][j] for r in sc) for j in range(3)]
+    exp = dict(mean_m={b: sum(v) / len(v) for b, v in by.items()}, n={b: len(v) for b, v in by.items()},
+               total_r_error=P[1] / T[1] - 1, total_w_error=P[2] / T[2] - 1, read_share=T[1] / sum(T), true_u_r_w=T)
+    lab = {r["pred"] + "|" + r["quantity"]: r for r in csv.DictReader(open(os.path.join(LAB, W2, "author-w02-4/p_scores.csv")))}
+    for k, v in (("P1|mean m, warm", exp["mean_m"]["warm"]), ("P2|mean m, first", exp["mean_m"]["first"]), ("P4|block total r error", exp["total_r_error"]),
+                 ("P4|block total w error", exp["total_w_error"]), ("P5a|read share of u+r+w", exp["read_share"])):
+        assert abs(float(lab[k]["measured"]) - v) <= 5e-6 * max(1.0, abs(v)) + 1e-9, (k, lab[k]["measured"], v)   # the committed p_scores.csv, to its own rounding
+    sessions = []
+    for s in sorted(seqs, key=lambda s: s["key"]):
+        t0 = s["inp"][0]["t"]
+        sessions.append(dict(role=s["role"], is_main=s["key"][2] == "main",
+                             calls=[[round(x["t"] - t0, 3), int(x["y"]), int(x["e"]), None if x["cin"] is None else int(x["cin"]), int(x["is_comp"]),
+                                     int(t[0]), int(t[1]), int(t[2])] for x, t in zip(s["inp"], s["tr"])]))
+    dump("m6a.json", dict(source="__reports__/wave-02/author-w02-4/m6a_calls.csv through replay_refined.load (empty tier file); p_sh fit and scores as score_m6a.py",
+                          columns=["t_rel_s", "y", "e", "cin", "is_comp", "u", "r", "w"], p_sh_fit={r: v for (b, r), v in fp.items() if b == "Candler"},
+                          p_sh_fallback=fb["Candler"] if "Candler" in fb else fb, sessions=sessions, lab=exp,
+                          tier_records=dict(main_5m=0, sub_5m=1293, main_1h=639, source="p_scores.csv P5b note"),
+                          preregistered=dict(P1=[0, 0.001], P2=[0.10, 0.35], P4_r=[-0.01, 0.01], P4_w=[-0.10, 0.10], P5a=[0.90, 1.0], P5b=[0, 0], P3_min_n=10)))
+    print("m6a.json:", len(sessions), "sequences", sum(len(s["calls"]) for s in sessions), "calls")
+
+
 def main(argv):
     global LAB, SCR
     LAB, SCR = argv[1], argv[2]

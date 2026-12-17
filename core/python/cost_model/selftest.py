@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.dont_write_bytecode = True
 import cost_model as cm  # noqa: E402
-from cost_model import closed_forms as cf, decide as dc  # noqa: E402
+from cost_model import closed_forms as cf, decide as dc, predict as pr  # noqa: E402
 
 FLOAT_TOL = 1e-9   # float rounding only: relative, against the lab's own double-precision output
 CHECKS = []
@@ -171,6 +171,8 @@ def rows_3_4_scout_and_turn_limit():
         within(t40["break_even"], 6.3 - 0.05, 7.3 + 0.05, "row 4 K* at N=40 " + lab) if rho == 0.05 else near(t40["break_even"], 8.25, 0.05, "row 4 K* (CSV) " + lab)
         assert t40["choice"] == "none" and t20["choice"] == "none"
         assert t20["break_even"] < 3, "N=20 pays only below K=3 at F=120.6k (the bracket's bottom)"
+        if rho == 0.05:
+            assert t20["break_even"] == 0.0, "N=20 is dearer at every K at rho 0.05 (the lab has no root); the port must not borrow the rho=0.10 root"
     at_rho(chk)
 
 
@@ -242,6 +244,109 @@ def decide_rejects_unknown_and_reads_policy():
     c = dc.decide("lead_continuity", with_rho(0.08))["break_even"]
     assert b < a and c < a
     assert "outside_fixture_range" in dc.decide("lead_continuity", merged_policy(compaction_floor={"main": 500000, "subagent": 77000}))["detail"]
+
+
+# ---- Step 3: predict --------------------------------------------------------------------------------------------------
+
+PRICES = {"u": 4.0, "r": 0.20, "w5m": 5.0, "w1h": 8.0, "y": 20.0}   # USD per Mtok: the Candler Opus row of explorer-w01-e (input, read, write 5m, output), 1 h write at twice the input
+
+
+def m6a_topology(fx):
+    cols = fx["columns"]
+    sessions = []
+    for s in fx["sessions"]:
+        calls = [dict(zip(cols, c)) for c in s["calls"]]
+        sessions.append(dict(role=s["role"], calls=[dict(t=c["t_rel_s"], y=c["y"], e=c["e"], cin=c["cin"], is_comp=bool(c["is_comp"])) for c in calls]))
+    return dict(sessions=sessions, p_sh=fx["p_sh_fit"])
+
+
+@check
+def predict_reproduces_the_m6a_scores():
+    """predict() on the M6a topology (21 sequences) gives the flows behind the four testable pre-registered predictions: P1 warm mean m < 0.001,
+    P2 first mean m in 0.10-0.35, P4 total r within 1% and w within 10%, P5 read share >= 0.90 and no 5 min tier in main sessions. P3 has n = 5 < 10: no test.
+    Each is also compared with the value score_m6a.py measured (fixture)."""
+    fx = fixture("m6a.json")
+    pre = fx["preregistered"]
+    topo = m6a_topology(fx)
+    p = pr.predict(topo, merged_policy(), PRICES)
+    assert p.model == "phase_a_v0" and len(p.per_session) == 21 and p.interval is None
+    truth = [[(c[5], c[6], c[7]) for c in s["calls"]] for s in fx["sessions"]]
+    by, P, T = {}, [0.0] * 3, [0.0] * 3
+    for sp, tr in zip(p.per_session, truth):
+        for f, t in zip(sp.flows.calls, tr):
+            s = cm.score_call(f, t)
+            if s is None:
+                continue
+            by.setdefault(f.branch, []).append(s["m"])
+            for j, v in enumerate((f.u, f.r, f.w)):
+                P[j] += v
+                T[j] += t[j]
+    mean = {b: sum(v) / len(v) for b, v in by.items()}
+    lab = fx["lab"]
+    assert {b: len(v) for b, v in by.items()} == lab["n"], "branch counts differ from the lab's"
+    assert min(len(by["expiry"]), len(by["compaction"])) < pre["P3_min_n"], "P3 would be testable; the lab scored it 'no test'"
+    for b in by:
+        close(mean[b], lab["mean_m"][b], "M6a mean m " + b, 1e-9)
+    assert mean["warm"] < pre["P1"][1], "P1 miss: %r" % mean["warm"]
+    assert pre["P2"][0] <= mean["first"] <= pre["P2"][1], "P2 miss: %r" % mean["first"]
+    rerr, werr = P[1] / T[1] - 1, P[2] / T[2] - 1
+    close(rerr, lab["total_r_error"], "M6a total r error", 1e-9)
+    close(werr, lab["total_w_error"], "M6a total w error", 1e-9)
+    assert pre["P4_r"][0] <= rerr <= pre["P4_r"][1] and pre["P4_w"][0] <= werr <= pre["P4_w"][1], "P4 miss: %r %r" % (rerr, werr)
+    share = T[1] / sum(T)
+    close(share, lab["read_share"], "M6a read share", 1e-9)
+    assert share >= pre["P5a"][0], "P5a miss: %r" % share
+    taus_main = {t for s in topo["sessions"] if s["role"] == "main" for t in cm.tau_of_tiers([None] * len(s["calls"]), True)}
+    assert taus_main == {3600.0}, "a 5 min tier is assumed in a main session"   # P5b: the lab's tier file holds 639 main records, all 1 h
+    assert fx["tier_records"]["main_5m"] == 0
+    usd_true = sum(sum(c[5] * PRICES["u"] + c[6] * PRICES["r"] + c[7] * PRICES["w1h" if s["role"] == "main" else "w5m"] + c[1] * PRICES["y"] for c in s["calls"]) for s in fx["sessions"]) / 1e6
+    close(p.total["usd"], usd_true, "M6a USD (port flows against the logged flows, priced the same)", 0.01)
+
+
+@check
+def predict_plans_a_topology_with_an_interval():
+    """A planned topology: flows are non-negative, the interval brackets the point, more calls cost more, a long session compacts to the policy floor,
+    a warm session with no growth cap follows the closed form, and an actual outside the interval is reported as outside."""
+    pol = merged_policy()
+    topo = {"sessions": [dict(role="main", n=60), dict(role="general-purpose"), dict(role="spec-verifier", n=20, brief_tokens=3000), dict(role="Plan")]}
+    p = pr.predict(topo, pol, PRICES)
+    lo, hi = p.interval
+    assert lo <= p.total["usd"] <= hi and lo > 0
+    for sp in p.per_session:
+        assert sp.planned and sp.usd_low <= sp.usd <= sp.usd_high
+        assert all(c.u >= 0 and c.r >= 0 and c.w >= 0 for c in sp.flows.calls)
+    assert p.inside(p.total["usd"]) is True and p.inside(hi * 1.5) is False and p.inside(lo * 0.5) is False
+    bigger = pr.predict({"sessions": [dict(role="general-purpose", n=80)]}, pol, PRICES).total["usd"]
+    smaller = pr.predict({"sessions": [dict(role="general-purpose", n=40)]}, pol, PRICES).total["usd"]
+    assert bigger > smaller
+    # compaction: a long main session returns to the policy floor and never exceeds the realised threshold
+    long_ = pr.predict({"sessions": [dict(role="main", n=400)]}, pol, PRICES).per_session[0].flows.calls
+    floor = pol["compaction_floor"]["value"]["main"]
+    comps = [c for c in long_ if c.branch == "compaction"]
+    assert comps and all(c.C == floor for c in comps) and max(c.C for c in long_) < 218000 + 1
+    # warm growth: with the cap out of reach the planned reads are the closed form's
+    cal = pr.calibration()["roles"]["general-purpose"]
+    n = 30
+    f = pr.predict({"sessions": [dict(role="general-purpose", n=n)]}, pol, PRICES).per_session[0].flows
+    C0, d = cal["P0"]["median"], cal["delta"]["mean"]
+    first_r = min(cal["p_sh_fit"], C0)
+    close(f.r, first_r + cf.warm_reads_exact(n - 1, C0, d), "planned reads vs the closed form", 1e-9)
+
+
+@check
+def predict_selects_the_model_from_the_policy():
+    """policy.cost_model picks the implementation through REGISTRY; an unknown name, an unknown role and missing prices are errors."""
+    assert set(pr.REGISTRY) == {"phase_a_v0"}
+    topo = {"sessions": [dict(role="spec-verifier")]}
+    bad = merged_policy(cost_model="phase_z")
+    for call, what in ((lambda: pr.predict(topo, bad, PRICES), "unknown cost_model"), (lambda: pr.predict({"sessions": [dict(role="cook")]}, merged_policy(), PRICES), "unknown role"),
+                       (lambda: pr.predict(topo, merged_policy(), {"u": 1}), "missing prices"), (lambda: pr.predict({"sessions": [dict(role="main")]}, merged_policy(), PRICES), "main without n")):
+        try:
+            call()
+        except ValueError:
+            continue
+        raise AssertionError(what + " was accepted")
+    assert pr.predict(topo, merged_policy(), PRICES).model == "phase_a_v0"
 
 
 def main():

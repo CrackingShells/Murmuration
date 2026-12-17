@@ -60,12 +60,19 @@ def floor_of(policy, role, corpus=None, F=None):
     return pvalue(policy, "compaction_floor")[role]
 
 
+def zero_if_dearer(row):
+    """The row's break-even. A row with no root because the alternative is dearer at every K (the D4 limit at some F and rho) counts as 0: no K pays."""
+    if row["value"] is None and row["note"].startswith("far: alternative dearer"):
+        return 0.0
+    return row["value"]
+
+
 def breakeven(block, F, rho):
     """(value, range, flags) of a simulator break-even block at floor F and price ratio rho; value None when the simulator found no root."""
     rows = fixture()["breakeven"]["decisions"][block]["rows"]
     by_rho, flags = {}, []
     for r in sorted({r["rho"] for r in rows}):
-        pts = [(x["F"], x["value"]) for x in rows if x["rho"] == r and x["value"] is not None]
+        pts = [(x["F"], zero_if_dearer(x)) for x in rows if x["rho"] == r and zero_if_dearer(x) is not None]
         if not pts:
             continue
         v, clamped = interp(F, [p[0] for p in pts], [p[1] for p in pts])
