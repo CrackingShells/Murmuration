@@ -33,7 +33,7 @@ graph TD
     research_rename[Research rename]:::inprogress
     software_hooks[Software hooks]:::done
     leaf_command[Leaf command]:::done
-    lead_handoff[Lead hand-off]:::inprogress
+    lead_handoff[Lead hand-off]:::done
     prediction_ledger[Prediction ledger]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -49,7 +49,7 @@ graph TD
 | `research_rename.md` | 📄 Leaf Task | 🔄 In Progress |
 | `software_hooks.md` | 📄 Leaf Task | ✅ Done |
 | `leaf_command.md` | 📄 Leaf Task | ✅ Done |
-| `lead_handoff.md` | 📄 Leaf Task | 🔄 In Progress |
+| `lead_handoff.md` | 📄 Leaf Task | ✅ Done |
 | `prediction_ledger.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
