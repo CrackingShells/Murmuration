@@ -3,6 +3,8 @@ import itertools
 import json
 import os
 
+import profile as profile_mod   # the family's profile.py (mcp_server puts it first on the path)
+
 MAX_AGENTS = 200          # state files read
 MAX_ENTRIES = 5000        # directory entries looked at
 MAX_TEXT = 200            # characters of a name or a type
@@ -19,52 +21,53 @@ TOOL = {
 }
 
 
-def read_capped(path, cap):
-    with open(path, "rb") as fh:
-        data = fh.read(cap + 1)
-    if len(data) > cap:
-        raise ValueError("over the cap")
-    return data
-
-
-def read_states(folder):
-    """({agent_id: state}, truncated): the `<agent_id>.json` files of the folder, regular files only, at most MAX_AGENTS, a file that is not a JSON object left out."""
-    found, truncated = {}, False
+def read_states(folder, ctx, lab):
+    """({agent_id: state}, truncated, skipped): the `<agent_id>.json` files of the folder, at most MAX_AGENTS. A file whose realpath leaves the lab is not read (skipped counts them); one that is not a
+    regular file, or is over MAX_STATE, raises ProfileError; one that is not a JSON object is left out."""
+    found, truncated, skipped = {}, False, 0
     try:
         with os.scandir(folder) as it:
             entries = [e.name for e in itertools.islice(it, MAX_ENTRIES + 1)]
     except OSError:
-        return found, truncated
+        return found, truncated, skipped
     truncated = len(entries) > MAX_ENTRIES
-    names = sorted(n for n in entries[:MAX_ENTRIES] if n.endswith(".json"))
-    for n in names:
+    for n in sorted(n for n in entries[:MAX_ENTRIES] if n.endswith(".json")):
         if len(found) >= MAX_AGENTS:
-            return found, True
+            return found, True, skipped
         path = os.path.join(folder, n)
+        if not ctx.inside(lab, path):
+            skipped += 1
+            continue
         try:
-            if os.path.islink(path) or not os.path.isfile(path):
-                continue
-            st = json.loads(read_capped(path, MAX_STATE).decode("utf-8-sig"))
-        except (OSError, ValueError):
+            st = json.loads(profile_mod.read_capped(path, MAX_STATE).decode("utf-8-sig"))
+        except ValueError:
             continue
         if isinstance(st, dict):
             found[n[:-5][:MAX_TEXT]] = st
-    return found, truncated
+    return found, truncated, skipped
 
 
 def read_log(path):
-    """({agent_id: record}, cut): from the last LOG_TAIL bytes of the log, per agent the newest `name` and `type` and the newest record with a `used`, plus the last event."""
+    """({agent_id: record}, cut): from the last LOG_TAIL bytes of the log (a regular file, else ProfileError), per agent the newest `name` and `type` and the newest record with a `used`, plus the last event."""
     seen, cut = {}, False
+    fd = profile_mod.open_regular(path)
     try:
-        with open(path, "rb") as fh:
-            size = os.fstat(fh.fileno()).st_size
-            if size > LOG_TAIL:
-                fh.seek(size - LOG_TAIL)
-                cut = True
-            data = fh.read(LOG_TAIL)
-    except OSError:
-        return seen, cut
-    lines = data.split(b"\n")
+        size = os.fstat(fd).st_size
+        if size > LOG_TAIL:
+            os.lseek(fd, size - LOG_TAIL, os.SEEK_SET)
+            cut = True
+        chunks, got = [], 0
+        while got < LOG_TAIL:
+            chunk = os.read(fd, min(1 << 16, LOG_TAIL - got))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            got += len(chunk)
+    except OSError as e:
+        raise profile_mod.ProfileError("cannot read %s: %s" % (path, e.strerror or e))
+    finally:
+        os.close(fd)
+    lines = b"".join(chunks).split(b"\n")
     for raw in lines[1:] if cut else lines:   # the first line of a tail may be half a line
         try:
             rec = json.loads(raw.decode("utf-8"))
@@ -73,7 +76,7 @@ def read_log(path):
         aid = rec.get("agent_id") if isinstance(rec, dict) else None
         if not isinstance(aid, str):
             continue
-        cur = seen.setdefault(aid, {})
+        cur = seen.setdefault(aid[:MAX_TEXT], {})
         for k in ("name", "type"):
             if isinstance(rec.get(k), str):
                 cur[k] = rec[k][:MAX_TEXT]
@@ -92,10 +95,16 @@ def call(args, ctx):
     lab = ctx.lab_root()
     out = {"plugin": profile["name"], "lab_root": lab, "agents": [], "total_spent_usd": 0.0, "overridden": overridden, "truncated": False,
            "note": "spent_usd is the `used` of the hook's last record for the agent: list price since its last start, output estimated"}
+    out["skipped_outside_lab"] = 0
     if lab:
         store = os.path.join(lab, profile["store"])
-        states, out["truncated"] = read_states(os.path.join(store, ".harness"))
-        log, cut = read_log(os.path.join(store, "harness.jsonl"))
+        logp = os.path.join(store, "harness.jsonl")
+        states, out["truncated"], out["skipped_outside_lab"] = read_states(os.path.join(store, ".harness"), ctx, lab)
+        log, cut = {}, False
+        if not ctx.inside(lab, logp):
+            out["skipped_outside_lab"] += 1
+        elif os.path.lexists(logp):
+            log, cut = read_log(logp)
         out["truncated"] = out["truncated"] or cut
         for aid in sorted(set(states) | set(log)):
             st, lg = states.get(aid, {}), log.get(aid, {})

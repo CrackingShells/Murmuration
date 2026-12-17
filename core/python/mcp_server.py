@@ -17,6 +17,8 @@ stdout carries protocol messages only: at start fd 1 is moved to stderr for ever
 Tools are the modules of `mcp_tools/` beside this file (one file, one tool): each exports TOOL = {name, description, inputSchema[, title, annotations]} and `call(args, ctx)`
 returning a dict. See mcp_tools/__init__.py. `ctx` is a Context: plugin_root, data_dir, project_root, profile (the plugin's), merged() and lab_root().
 The plugin root is $CLAUDE_PLUGIN_ROOT, else $PLUGIN_ROOT, else the folder above this script; the server's name is the profile's `name`.
+The project root is the first file:// root of the client's `roots/list` (asked after `initialized` when the client declares the `roots` capability; the answer is handled when it comes),
+else $CLAUDE_PROJECT_DIR (a value that still contains "${" is unset), else the working directory. Every file is read through profile.read_capped: regular files only, capped.
 """
 import sys
 
@@ -28,6 +30,7 @@ import re  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # `python3 -I` does not put the script's folder on the path
 import profile as profile_mod  # noqa: E402
+import handback  # noqa: E402  (the hooks' lab_root: one place that finds the lab)
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")   # newest first
 MAX_MESSAGE = 1 << 20      # bytes of one input line
@@ -52,17 +55,6 @@ def log(text):
 
 # ---- context ----
 
-def read_small_json(path):
-    """A JSON file of at most MAX_FILE bytes (profile.read_json reads without a cap)."""
-    try:
-        size = os.path.getsize(path)
-    except OSError as e:
-        raise profile_mod.ProfileError("cannot read %s: %s" % (path, e.strerror or e))
-    if size > MAX_FILE:
-        raise profile_mod.ProfileError("%s is %d bytes, over the %d byte cap" % (path, size, MAX_FILE))
-    return profile_mod.read_json(path)
-
-
 class Context:
     """What a tool is given: plugin_root, data_dir (None when the host gives none; the server writes nowhere), project_root, profile (the plugin's own, read once)."""
 
@@ -71,28 +63,36 @@ class Context:
         self.data_dir = os.path.abspath(data_dir) if data_dir else None
         self.project_root = os.path.abspath(project_root)
         path = os.path.join(self.plugin_root, "profile.json")
-        self.profile = profile_mod.validate_profile(read_small_json(path), path)
+        self.profile = profile_mod.validate_profile(profile_mod.read_json(path, MAX_FILE), path)
+
+    def set_project_root(self, path):
+        self.project_root = os.path.abspath(path)
+
+    def inside(self, root, path):
+        """Whether `path`, symlinks resolved, is `root` or below it (resolved too): a file that is not is not read."""
+        rr, rp = os.path.realpath(root), os.path.realpath(path)
+        return rp == rr or rp.startswith(rr.rstrip(os.sep) + os.sep)
 
     def merged(self):
-        """(profile, overridden): the profile with the project's override merged over its policy, read afresh (the project changes while the server runs)."""
+        """(profile, overridden): the profile with the project's override merged over its policy, read afresh (the project changes while the server runs).
+        An override that resolves outside the project root is not read."""
         opath = os.path.join(self.project_root, profile_mod.OVERRIDE_PATH)
-        if os.path.exists(opath):
-            read_small_json(opath)   # the size cap; load_profile reads the file again
+        if os.path.lexists(opath) and not self.inside(self.project_root, opath):
+            raise profile_mod.ProfileError("%s resolves outside the project; not read" % opath)
         return profile_mod.load_profile(self.plugin_root, self.project_root)
 
     def lab_root(self):
-        """The project folder holding the profile's `marker` folder, looked for from the project root up to five levels, as the hooks do; None when there is none."""
-        p = self.project_root
-        for _ in range(6):
-            if os.path.isdir(os.path.join(p, self.profile["marker"])):
-                return p
-            p = os.path.dirname(p)
-        return None
+        """The folder the hooks would call the lab for this project (handback.lab_root, so the two cannot differ), or None. handback writes a note into a lab when its own profile
+        reader cannot read the profile, so that is refused here first: this server writes nothing."""
+        hp = handback.hook_profile()
+        if hp["problem"] or os.path.abspath(os.environ.get("CLAUDE_PLUGIN_ROOT", "")) != self.plugin_root:
+            raise profile_mod.ProfileError("the hooks' profile reader does not read %s (%s): the lab is not looked up" % (self.plugin_root, hp["cause"] or "CLAUDE_PLUGIN_ROOT differs"))
+        return handback.lab_root({"cwd": self.project_root})
 
     def version(self):
         for rel in (os.path.join(".claude-plugin", "plugin.json"), "plugin.json"):
             try:
-                v = read_small_json(os.path.join(self.plugin_root, rel)).get("version")
+                v = profile_mod.read_json(os.path.join(self.plugin_root, rel), MAX_FILE).get("version")
             except (profile_mod.ProfileError, AttributeError):
                 continue
             if isinstance(v, str) and v:
@@ -102,8 +102,24 @@ class Context:
 
 def context_from_env():
     root = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.environ.get("PLUGIN_ROOT") or os.path.dirname(HERE)
+    os.environ["CLAUDE_PLUGIN_ROOT"] = os.path.abspath(root)   # the hooks' profile reader (handback) looks only here
     data = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("PLUGIN_DATA") or None
-    return Context(root, data, os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or ""
+    return Context(root, data, project if project and "${" not in project else os.getcwd())   # an unexpanded placeholder is not a folder
+
+
+def file_uri_path(uri):
+    """The absolute local folder a file:// URI names, or None (another scheme, a remote host, a relative or empty path)."""
+    from urllib.parse import unquote, urlsplit
+    if not isinstance(uri, str) or not uri.startswith("file://"):
+        return None
+    parts = urlsplit(uri)
+    path = unquote(parts.path)
+    if os.name == "nt" and re.match(r"^/[A-Za-z]:", path):
+        path = path[1:]
+    if parts.netloc not in ("", "localhost") or "\0" in path or not os.path.isabs(path):
+        return None
+    return path
 
 
 # ---- tool discovery and input validation ----
@@ -154,7 +170,9 @@ def discover_tools(folder=None):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             problem = tool_problem(mod)
-        except Exception as e:   # a module may fail in any way; none may stop the server
+        except BaseException as e:   # a module may fail in any way, SystemExit included; none may stop the server
+            if isinstance(e, KeyboardInterrupt):
+                raise
             log("tool module %s skipped: %s: %s" % (n, type(e).__name__, e))
             continue
         if problem:
@@ -252,7 +270,9 @@ def run_tool(mod, args, ctx):
         return tool_result(str(e) or type(e).__name__, is_error=True)
     except OSError as e:
         return tool_result("%s: %s" % (type(e).__name__, e.strerror or e), is_error=True)
-    except Exception as e:   # a defect in the tool: the detail goes to the log, not to the model
+    except BaseException as e:   # a defect in the tool (SystemExit too): the detail goes to the log, not to the model
+        if isinstance(e, KeyboardInterrupt):
+            raise
         log("tool %s raised %s: %s" % (mod.TOOL["name"], type(e).__name__, e))
         return tool_result("internal error in tool %s (%s); see the server log" % (mod.TOOL["name"], type(e).__name__), is_error=True)
     try:
@@ -269,6 +289,8 @@ class Session:
 
     def __init__(self, ctx, tools):
         self.ctx, self.tools, self.phase = ctx, tools, "new"
+        self.roots_capable, self.roots_pending, self.roots_asked = False, None, 0
+        self.outgoing = []   # messages for the client that the handling of an input line produced (a roots/list request); the loop sends them
 
     def initialize(self, params):
         for key, kind in (("protocolVersion", str), ("capabilities", dict), ("clientInfo", dict)):
@@ -277,6 +299,7 @@ class Session:
         if self.phase != "new":
             raise Rpc(INVALID, "already initialized")
         self.phase = "initializing"
+        self.roots_capable = isinstance(params["capabilities"].get("roots"), dict)
         want = params["protocolVersion"]
         return {"protocolVersion": want if want in PROTOCOLS else PROTOCOLS[0], "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": self.ctx.profile["name"], "version": self.ctx.version()}, "instructions": INSTRUCTIONS}
@@ -303,6 +326,24 @@ class Session:
             return run_tool(self.tools[name], args, self.ctx)
         raise Rpc(NOT_FOUND, "method not found: %s" % method[:100])
 
+    def ask_roots(self):
+        if self.roots_capable:
+            self.roots_asked += 1
+            self.roots_pending = "roots-%d" % self.roots_asked   # a newer question replaces an unanswered one
+            self.outgoing.append({"jsonrpc": "2.0", "id": self.roots_pending, "method": "roots/list"})
+
+    def on_response(self, rid, msg):
+        """The client's answer to our roots/list: the first file:// root that is a folder becomes the project root. An error, or anything else, leaves the root as it was."""
+        if rid is None or rid != self.roots_pending:
+            return
+        self.roots_pending = None
+        result = msg.get("result")
+        for root in (result.get("roots") if isinstance(result, dict) and isinstance(result.get("roots"), list) else [])[:50]:
+            path = file_uri_path(root.get("uri")) if isinstance(root, dict) else None
+            if path and os.path.isdir(path):
+                self.ctx.set_project_root(path)
+                return
+
     def handle(self, msg):
         """The reply to one decoded message, or None (a notification, or a response from the client)."""
         if not isinstance(msg, dict):
@@ -313,7 +354,8 @@ class Session:
             return error_reply(rid if id_ok else None, INVALID, 'jsonrpc must be "2.0"')
         if "method" not in msg:
             if "result" in msg or "error" in msg:
-                return None   # a reply to a request we never send
+                self.on_response(rid, msg)
+                return None
             return error_reply(rid if id_ok else None, INVALID, "a request needs a method")
         method, notification = msg["method"], "id" not in msg
         if not isinstance(method, str):
@@ -321,6 +363,9 @@ class Session:
         if notification:
             if method == "notifications/initialized" and self.phase == "initializing":
                 self.phase = "ready"
+                self.ask_roots()
+            elif method == "notifications/roots/list_changed" and self.phase == "ready":
+                self.ask_roots()
             return None
         if not id_ok:
             return error_reply(None, INVALID, "id must be a string or an integer")
@@ -389,6 +434,8 @@ def serve(rfile, wfile, ctx, tools=None):
                     reply = session.handle(msg)
             if reply is not None:
                 send(wfile, reply)
+            while session.outgoing:
+                send(wfile, session.outgoing.pop(0))
         except (BrokenPipeError, ValueError) as e:   # the host closed our stdout (or the stream is closed)
             if isinstance(e, BrokenPipeError) or "closed" in str(e):
                 return
@@ -405,6 +452,7 @@ def selftest():
     import shutil
     import subprocess
     import tempfile
+    import time
     steps = []
 
     def ok(cond, what):
@@ -456,12 +504,46 @@ def selftest():
         os.makedirs(os.path.join(proj2, ".murmuration"))
         os.makedirs(bare)
         put(os.path.join(proj2, ".murmuration", "policy.json"), "{not json")
+        # unusual files, made before the snapshot so that "nothing was written" covers every session below
+        outside = os.path.join(tmp, "outside.json")   # valid content, but outside every project
+        put(outside, json.dumps({"role": "worker", "B": 1, "T": 1}))
+        put(os.path.join(tmp, "outside.jsonl"), json.dumps({"agent_id": "evil", "used": 9.0}) + "\n")
+        big = os.path.join(tmp, "big.json")
+        put(big, "{" + ",".join('"k%d":1' % i for i in range(70000)) + "}")
+        special = {}
+        if os.name == "posix":
+            def lab_in(name):
+                d = os.path.join(tmp, name)
+                os.makedirs(os.path.join(d, "__demo__", ".harness"))
+                return d
+
+            def override_in(name):
+                d = os.path.join(tmp, name)
+                os.makedirs(os.path.join(d, ".murmuration"))
+                return d, os.path.join(d, ".murmuration", "policy.json")
+            d, f = override_in("ov_fifo")
+            os.mkfifo(f)
+            special["a FIFO"] = d
+            d, f = override_in("ov_dir")
+            os.makedirs(f)
+            special["a directory"] = d
+            d, f = override_in("ov_zero")
+            os.symlink("/dev/zero", f)
+            special["a symlink to /dev/zero"] = d
+            d, f = override_in("ov_out")
+            os.symlink(outside, f)
+            special["a symlink out of the project"] = d
+            lab_fifo, lab_dir, lab_esc = lab_in("lab_fifo"), lab_in("lab_dir"), lab_in("lab_esc")
+            os.mkfifo(os.path.join(lab_fifo, "__demo__", "harness.jsonl"))
+            os.makedirs(os.path.join(lab_dir, "__demo__", ".harness", "x.json"))
+            os.symlink(outside, os.path.join(lab_esc, "__demo__", ".harness", "evil.json"))
+            os.symlink(os.path.join(tmp, "outside.jsonl"), os.path.join(lab_esc, "__demo__", "harness.jsonl"))
         before = tree()
         env = {"PATH": os.environ.get("PATH", ""), "CLAUDE_PLUGIN_ROOT": plug, "CLAUDE_PROJECT_DIR": proj, "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
 
-        def session(lines, env=env):
+        def session(lines, env=env, script=None):
             """Run the server as a child over pipes: every line in, EOF, then every line out. Returns (replies, returncode, stderr)."""
-            p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__)], input=b"".join(lines), capture_output=True, env=env, cwd=tmp, timeout=120)
+            p = subprocess.run([sys.executable, "-I", script or os.path.abspath(__file__)], input=b"".join(lines), capture_output=True, env=env, cwd=tmp, timeout=60)
             out = []
             for raw in p.stdout.split(b"\n")[:-1] if p.stdout else []:
                 rep = json.loads(raw.decode("utf-8"))   # stdout holds protocol messages only: any other line fails here
@@ -552,6 +634,77 @@ def selftest():
         got = [json.loads(x) for x in rout.getvalue().split(b"\n") if x]
         ok(got[1]["result"]["structuredContent"] == {"text": "hi", "server": "demo"} and got[2]["result"]["isError"] and got[3]["result"]["isError"] and "secret" not in json.dumps(got[3])
            and len(got[4]["result"]["tools"]) == 5, "the dropped-in tool answers, validates its input, and a tool that raises is an isError result that leaks no detail")
+        # reads are bounded: one helper, regular files only, linear duplicate-key check
+        t0 = time.time()
+        ok(len(profile_mod.read_json(big)) == 70000 and time.time() - t0 < 1.0, "a 70,000-key file under the cap is read and checked for duplicates within a second (%.2f s)" % (time.time() - t0))
+        for text, want in (('{"a":1,"b":2,"a":3}', "duplicate key 'a'"), ('{"a":NaN}', "not allowed")):
+            put(os.path.join(tmp, "dup.json"), text)
+            try:
+                profile_mod.read_json(os.path.join(tmp, "dup.json"))
+            except profile_mod.ProfileError as e:
+                ok(want in str(e), "read_json still refuses " + want)
+            else:
+                raise AssertionError("accepted " + text)
+            os.remove(os.path.join(tmp, "dup.json"))
+        put(os.path.join(tmp, "cap.bin"), "x" * 11)
+        try:
+            profile_mod.read_capped(os.path.join(tmp, "cap.bin"), 10)
+        except profile_mod.ProfileError as e:
+            ok("cap" in str(e), "a file over the cap is refused")
+        os.remove(os.path.join(tmp, "cap.bin"))
+        for what, pj in special.items():
+            r, code, _ = session([hello, up, call(2, "policy_show"), req(3, "ping")], env=dict(env, CLAUDE_PROJECT_DIR=pj))
+            ok(code == 0 and r[1]["result"]["isError"] and r[2]["result"] == {}, "an override that is %s is a tool error, not a hang or a crash" % what)
+        if special:
+            for what, pj in (("a FIFO as the log", lab_fifo), ("a directory as a state file", lab_dir)):
+                r, code, _ = session([hello, up, call(2, "status"), req(3, "ping")], env=dict(env, CLAUDE_PROJECT_DIR=pj))
+                ok(code == 0 and r[1]["result"]["isError"] and "regular file" in r[1]["result"]["content"][0]["text"] and r[2]["result"] == {}, "status with %s is a tool error" % what)
+            r, code, _ = session([hello, up, call(2, "status")], env=dict(env, CLAUDE_PROJECT_DIR=lab_esc))
+            st = r[1]["result"]["structuredContent"]
+            ok(st["agents"] == [] and st["skipped_outside_lab"] == 2, "a state file and a log whose realpath leaves the lab are not read")
+
+        # the project root from the client's roots
+        from urllib.parse import quote
+
+        def answer(rid, **body):
+            return line(dict({"jsonrpc": "2.0", "id": rid}, **body))
+        hello_r = req(1, "initialize", protocolVersion="2025-06-18", capabilities={"roots": {"listChanged": True}}, clientInfo={"name": "fake", "version": "0"})
+        lit = dict(env, CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR}")   # an unexpanded placeholder counts as unset: the working directory (tmp) has no lab
+        good_root = answer("roots-1", result={"roots": [{"uri": "https://example.com/x"}, {"uri": "file://" + quote(proj), "name": "p"}]})
+        r6, code6, _ = session([hello_r, up, call(2, "status"), good_root, call(3, "status"), req(4, "ping")], env=lit)
+        asked = [m for m in r6 if m.get("method") == "roots/list"]
+        rb = {m["id"]: m for m in r6 if "method" not in m}
+        ok(code6 == 0 and len(asked) == 1 and asked[0]["id"] == "roots-1" and asked[0].get("params", {}) == {}, "after initialized the server asks the client for its roots, once")
+        ok(rb[2]["result"]["structuredContent"]["lab_root"] is None and rb[3]["result"]["structuredContent"]["lab_root"] == proj and rb[4]["result"] == {},
+           "a request sent before the answer is served without waiting; after it the first file:// root is the project (lab found)")
+        for what, reply in (("an error answer", answer("roots-1", error={"code": -32601, "message": "no"})), ("a remote file URI", answer("roots-1", result={"roots": [{"uri": "file://other-host" + quote(proj)}]})),
+                            ("a relative path", answer("roots-1", result={"roots": [{"uri": "file://x/y"}]})), ("a folder that does not exist", answer("roots-1", result={"roots": [{"uri": "file:///no/such/folder"}]})),
+                            ("an answer to another id", answer("roots-9", result={"roots": [{"uri": "file://" + quote(proj)}]})), ("a malformed result", answer("roots-1", result={"roots": 5}))):
+            r, code, _ = session([hello_r, up, reply, call(2, "status")], env=lit)
+            ok(code == 0 and r[-1]["result"]["structuredContent"]["lab_root"] is None, "roots: %s leaves the root as it was" % what)
+        r, _, _ = session([hello, up, call(2, "status")], env=lit)
+        ok(not [m for m in r if m.get("method")] and r[-1]["result"]["structuredContent"]["lab_root"] is None, "a client without the roots capability is not asked")
+
+        # a tool may print, exit or be imported with an exit: the stream and the server survive; a module named _x is not a tool
+        srv = os.path.join(tmp, "srv")
+        os.makedirs(srv)
+        for n in ("mcp_server.py", "profile.py", "handback.py"):
+            shutil.copy(os.path.join(HERE, n), srv)
+        shutil.copy(profile_mod.schema_path(), os.path.join(srv, "profile.schema.json"))
+        shutil.copytree(copy_dir, os.path.join(srv, "mcp_tools"))
+        tdir = os.path.join(srv, "mcp_tools")
+        stub = 'TOOL = {"name": "%s", "description": "A test tool.", "inputSchema": {"type": "object"}}\n'
+        put(os.path.join(tdir, "chatty.py"), "import os\nimport sys\n" + stub % "chatty" + 'def call(args, ctx):\n    print("stray print")\n    sys.stdout.write("stray write\\n")\n    sys.stdout.flush()\n    os.write(1, b"stray fd write\\n")\n    return {"ok": True}\n')
+        put(os.path.join(tdir, "exiter.py"), "import sys\n" + stub % "exiter" + "def call(args, ctx):\n    sys.exit(3)\n")
+        put(os.path.join(tdir, "exitimport.py"), "import sys\n" + stub % "exitimport" + "sys.exit(4)\ndef call(args, ctx):\n    return {}\n")
+        put(os.path.join(tdir, "_hidden.py"), stub % "hidden" + "def call(args, ctx):\n    return {}\n")
+        got_names = sorted(discover_tools(tdir))
+        ok("hidden" not in got_names and "exitimport" not in got_names and "chatty" in got_names, "a module whose name starts with _ is not loaded, and one that exits at import is skipped, in process (%s)" % got_names)
+        r7, code7, err7 = session([hello, up, call(2, "chatty"), call(3, "exiter"), req(4, "tools/list"), call(5, "hidden"), req(6, "ping")], script=os.path.join(srv, "mcp_server.py"))
+        rb = {m["id"]: m for m in r7}
+        ok(code7 == 0 and rb[2]["result"]["structuredContent"] == {"ok": True} and "stray print" in err7 and "stray fd write" in err7, "a tool that prints (print, sys.stdout, fd 1) leaves stdout clean: every stdout line is a protocol message and the text went to stderr")
+        ok(rb[3]["result"]["isError"] and rb[6]["result"] == {} and "hidden" not in [t["name"] for t in rb[4]["result"]["tools"]] and rb[5]["error"]["code"] == PARAMS,
+           "a tool that calls sys.exit is an isError result and the server answers on; an _-prefixed module is not listed or callable")
     print("PASS mcp_server (%d checks)" % len(steps))
     for s in steps:
         print("  ok  " + s)
