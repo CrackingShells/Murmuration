@@ -13,7 +13,8 @@ binary, the same value patched into `time.time` and `datetime.datetime.now` for 
 `profile_states.json` holds the scenarios of EXTRA: the hooks on every state of the plugin's profile (read, missing, corrupt, with a duplicate key, with a BOM, another plugin's, CLAUDE_PLUGIN_ROOT unset),
 a time-budget crossing, and malformed stdin. A scenario names its `plugin` root: None is plugins/murmuration, "unset" has no CLAUDE_PLUGIN_ROOT, a dict of files is a temporary plugin root (`<PLUG>`).
 
-The binary is built from core/rust (else plugins/murmuration/rust) with `--features testclock` into $CARGO_TARGET_DIR (default: $TMPDIR/mf-core).
+The binary is built from core/rust (else plugins/murmuration/rust) with `--features testclock` into a target folder of its own (`<crate>/target/golden-harness`, emptied before the build and
+deleted after the run; $CARGO_TARGET_DIR is ignored, so a binary of other sources cannot be the one tested). The scenarios with plugin "unset" run the binary with no CLAUDE_PLUGIN_ROOT: it finds the scripts above itself.
 """
 import datetime
 import io
@@ -103,10 +104,19 @@ def git_guard_scenarios():
     out["safe_forms_in_a_dirty_tree"] = lab(GIT_DIRTY, [bash(c) for c in safe])
     out["clean_tree"] = lab(GIT_CLEAN, [bash(c) for c in ("git stash", "git restore a.txt", "git checkout -- a.txt", "git rebase -x true main", "git config k v", "git push")])
     out["not_a_repository"] = lab({}, [bash(c) for c in ("git stash", "git restore .", "git checkout -- x", "git status")])
-    sub = dict(agent_id="a1", agent_type="soft:implementer")
+    sub = dict(agent_id="a1", agent_type="murmuration:author")
     out["subagent_push"] = lab(GIT_CLEAN, [bash("git push origin main", **sub), bash("git push origin main"), bash("git -c alias.p=push p", **sub), bash("git status", **sub),
                                            step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}"), **sub)),
                                            step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}")))])
+    other = lambda kind: dict(agent_id="a2", agent_type=kind)
+    out["other_families_and_built_ins"] = lab(GIT_CLEAN, [bash("git push origin main", **other(k)) for k in ("murmuration-research:explorer", "other:builder", "general-purpose", "Explore")])
+    forms = ["git${IFS}stash", "\"git\"${IFS}stash", "git${IFS}restore${IFS}.", "function f { git stash; }; f", "time -p git stash", "stdbuf -oL git stash", "command -- git stash", "nice -n 5 git stash",
+             "timeout 5 git stash", "env -i git stash", "env -S 'git stash'", "sudo -u x git stash", "xargs git stash", "find . -maxdepth 0 -exec git stash \\;", "setsid git stash", "nohup git stash",
+             "exec git stash", "builtin command git stash", "! git stash", "{ git stash; }", "(git stash)", "true || git stash", "git switch -f main", "git switch --discard-changes main",
+             "git checkout --pathspec-from-file=list.txt", "echo x > a.txt && git stash", "git stash push -m -h", "bash -c 'git${IFS}stash'", "eval \"g\"\"it\" stash", "git -C . stash",
+             "git stash --help", "git checkout feature", "git status", "git log -1", "echo hello"]
+    out["root_unset"] = lab(GIT_DIRTY, [bash(c) for c in forms] + [bash("git push", **dict(sub)), bash("git push", **other("x:y"))], plugin="unset")
+    out["root_unset_clean"] = lab(GIT_CLEAN, [bash(c) for c in ("echo x > a.txt && git stash", "git status && git stash", "git stash", "git switch -f main")], plugin="unset")
     out["mcp_git_tools"] = lab(GIT_DIRTY, [step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_" + n, tool_input=ti))
                                            for n, ti in (("stash", {}), ("stash", dict(mode="list")), ("restore", dict(path="{LAB}")), ("status", {}), ("commit", dict(message="x")))])
     out["other_events"] = lab(GIT_DIRTY, [step("git_guard", e) for e in (
@@ -147,6 +157,11 @@ def family_scenarios():
         "paths_out_of_the_lab": lab({}, [ask("b5", text="report: ../x.md\n"), ask("b6", text="report: /etc/x.md\n")], plugin=plug, marker="__soft__", scripts=True),
         "other_roles": lab({}, [ask("b7", "soft:scribe"), ask("b8", "soft:critic"), ask("b9", "other:builder"), ask("b10", "soft:builder", text=None, tool_name="Bash")], plugin=plug, marker="__soft__", scripts=True),
         "no_lab": lab({}, [ask("b11")], plugin=plug, marker="__soft__", labless=True, scripts=True)}
+    registry["root_unset"] = lab({}, [start("u1", "x:builder", "Your name is builder-1.\nleaf: l.md\nGo.\n"), start("u2", "murmuration:author", "Your name is author-1.\n", 1.0)], plugin="unset")
+    registry["other_family"] = lab({}, [start("o1", "murmuration-research:explorer", "Your name is explorer-1.\n"), start("o2", "other:scribe", "Your name is scribe-1.\n", 1.0), start("o3", "Explore", "Your name is explorer-2.\n", 2.0)])
+    leaf["root_unset"] = lab({}, [ask("u1"), ask("u1", dt=1.0, text=None)], plugin="unset")
+    leaf["no_report_line_is_logged"] = lab({}, [ask("n1", text="Your name is builder-w01-c.\nGo.\n")], plugin=plug, marker="__soft__", scripts=True)
+    leaf["a_directory_is_not_a_report"] = lab({"out/adir/x.md": "x\n"}, [ask("k1", text="report: out/adir\n"), ask("k1", text=None, dt=1.0)], plugin=plug, marker="__soft__", scripts=True)
     return {"registry": registry, "leaf_report": leaf}
 
 
@@ -451,11 +466,18 @@ def run_scenario(runner, scenario, exe):
         shutil.rmtree(root, ignore_errors=True)
 
 
+TARGET = []   # the cargo target folder this run made, to delete
+
+
 def cargo_binary():
     crate = os.path.join(REPO, "core", "rust")
     if not os.path.isdir(crate):
         crate = os.path.join(PLUGIN, "rust")
-    target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(os.environ.get("TMPDIR") or tempfile.gettempdir(), "mf-core")
+    # a target of its own, empty at the start and removed by `collect` at the end: a binary left in a shared target dir by an earlier build (of other sources) is never the one that is tested.
+    # It sits in the crate's own `target/` folder, below the scripts the binary finds when CLAUDE_PLUGIN_ROOT is unset (the scenarios with plugin "unset").
+    target = os.path.join(crate, "target", "golden-harness")
+    TARGET[:] = [target]
+    shutil.rmtree(target, ignore_errors=True)
     env = dict(os.environ, CARGO_TARGET_DIR=target)
     done = subprocess.run(["cargo", "build", "--quiet", "--features", "testclock", "--manifest-path", os.path.join(crate, "Cargo.toml")], env=env, capture_output=True, text=True)
     if done.returncode:
@@ -463,16 +485,30 @@ def cargo_binary():
     return os.path.join(target, "debug", "murmuration" + (".exe" if os.name == "nt" else ""))
 
 
+def drop_target():
+    """Delete what `cargo_binary` built (its own folder only), and the crate's `target/` folder when that leaves it empty."""
+    if TARGET:
+        shutil.rmtree(TARGET[0], ignore_errors=True)
+        try:
+            os.rmdir(os.path.dirname(TARGET[0]))
+        except OSError:
+            pass
+        TARGET.clear()
+
+
 def collect(with_binary):
-    exe = cargo_binary() if with_binary else None
     result = {}
-    for hook, scenarios in GROUPS.items():
-        runs = {}
-        for name, scenario in scenarios.items():
-            used = {st["hook"] for st in scenario["steps"]}
-            runners = ["python"] + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
-            runs[name] = {r: run_scenario(r, scenario, exe) for r in runners}
-        result[hook] = runs
+    try:
+        exe = cargo_binary() if with_binary else None
+        for hook, scenarios in GROUPS.items():
+            runs = {}
+            for name, scenario in scenarios.items():
+                used = {st["hook"] for st in scenario["steps"]}
+                runners = ["python"] + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
+                runs[name] = {r: run_scenario(r, scenario, exe) for r in runners}
+            result[hook] = runs
+    finally:
+        drop_target()
     return result
 
 

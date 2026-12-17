@@ -251,13 +251,74 @@
    ]
   }
  },
+ "other_family": {
+  "binary": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/o3.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"o3\", \"name\": \"explorer-2\", \"role\": \"Explore\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:22+00:00\"}\n",
+    "s/subagents/agent-o1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is explorer-1.\\n\"}}\n",
+    "s/subagents/agent-o2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-1.\\n\"}}\n",
+    "s/subagents/agent-o3.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is explorer-2.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/o3.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"o3\", \"name\": \"explorer-2\", \"role\": \"Explore\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:22+00:00\"}\n",
+    "s/subagents/agent-o1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is explorer-1.\\n\"}}\n",
+    "s/subagents/agent-o2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-1.\\n\"}}\n",
+    "s/subagents/agent-o3.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is explorer-2.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
  "profile_store": {
   "binary": {
    "files": {
     "__soft_store__/.harness/.gitignore": "*\n",
     "__soft_store__/.harness/s1.registered": "",
-    "__soft_store__/.harness/s2.registered": "",
-    "__soft_store__/agents.jsonl": "{\"id\": \"s1\", \"name\": \"scribe-w01-a\", \"role\": \"scribe\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"s2\", \"name\": \"scribe-w01-b\", \"role\": \"other:scribe\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n",
+    "__soft_store__/agents.jsonl": "{\"id\": \"s1\", \"name\": \"scribe-w01-a\", \"role\": \"scribe\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n",
     "s/subagents/agent-s1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-a.\\nleaf: l.md\\nGo.\\n\"}}\n",
     "s/subagents/agent-s2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-b.\\n\"}}\n"
    },
@@ -280,10 +341,63 @@
    "files": {
     "__soft_store__/.harness/.gitignore": "*\n",
     "__soft_store__/.harness/s1.registered": "",
-    "__soft_store__/.harness/s2.registered": "",
-    "__soft_store__/agents.jsonl": "{\"id\": \"s1\", \"name\": \"scribe-w01-a\", \"role\": \"scribe\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"s2\", \"name\": \"scribe-w01-b\", \"role\": \"other:scribe\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n",
+    "__soft_store__/agents.jsonl": "{\"id\": \"s1\", \"name\": \"scribe-w01-a\", \"role\": \"scribe\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n",
     "s/subagents/agent-s1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-a.\\nleaf: l.md\\nGo.\\n\"}}\n",
     "s/subagents/agent-s2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-b.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "root_unset": {
+  "binary": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/.harness/u1.registered": "",
+    "__statera__/.harness/u2.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"u1\", \"name\": \"builder-1\", \"role\": \"x:builder\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"u2\", \"name\": \"author-1\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n",
+    "s/subagents/agent-u1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-1.\\nleaf: l.md\\nGo.\\n\"}}\n",
+    "s/subagents/agent-u2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-1.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/.harness/u1.registered": "",
+    "__statera__/.harness/u2.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"u1\", \"name\": \"builder-1\", \"role\": \"x:builder\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"u2\", \"name\": \"author-1\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n",
+    "s/subagents/agent-u1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-1.\\nleaf: l.md\\nGo.\\n\"}}\n",
+    "s/subagents/agent-u2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-1.\\n\"}}\n"
    },
    "steps": [
     {

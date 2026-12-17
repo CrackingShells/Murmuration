@@ -1,4 +1,52 @@
 {
+ "a_directory_is_not_a_report": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/k1.denied": "",
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"k1\", \"event\": \"deny\", \"expected\": \"out/adir\", \"name\": \"soft-builder-k1\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
+    "out/adir/x.md": "x\n",
+    "s/subagents/agent-k1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"report: out/adir\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Lab harness check (genuine, sent by the hook that runs you; your role's deliverable is this file): your leaf report is not yet at out/adir. Write it there, with the sections the brief gives, then call SubagentHandback again with a short message that points to it. This check happens once.\"}}\n"
+    },
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/k1.denied": "",
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"k1\", \"event\": \"deny\", \"expected\": \"out/adir\", \"name\": \"soft-builder-k1\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
+    "out/adir/x.md": "x\n",
+    "s/subagents/agent-k1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"report: out/adir\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Lab harness check (genuine, sent by the hook that runs you; your role's deliverable is this file): your leaf report is not yet at out/adir. Write it there, with the sections the brief gives, then call SubagentHandback again with a short message that points to it. This check happens once.\"}}\n"
+    },
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
  "blocked_once_then_allowed": {
   "binary": {
    "files": {
@@ -133,9 +181,40 @@
    ]
   }
  },
+ "no_report_line_is_logged": {
+  "binary": {
+   "files": {
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"n1\", \"event\": \"leaf_report_unchecked\", \"name\": \"builder-w01-c\", \"report\": null, \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
+    "s/subagents/agent-n1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-w01-c.\\nGo.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"n1\", \"event\": \"leaf_report_unchecked\", \"name\": \"builder-w01-c\", \"report\": null, \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
+    "s/subagents/agent-n1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-w01-c.\\nGo.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
  "no_report_named": {
   "binary": {
    "files": {
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"b4\", \"event\": \"leaf_report_unchecked\", \"name\": \"builder-w01-b\", \"report\": null, \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
     "s/subagents/agent-b4.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-w01-b.\\nGo.\\n\"}}\n"
    },
    "steps": [
@@ -149,6 +228,7 @@
   },
   "python": {
    "files": {
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"b4\", \"event\": \"leaf_report_unchecked\", \"name\": \"builder-w01-b\", \"report\": null, \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
     "s/subagents/agent-b4.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-w01-b.\\nGo.\\n\"}}\n"
    },
    "steps": [
@@ -238,6 +318,7 @@
  "paths_out_of_the_lab": {
   "binary": {
    "files": {
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"b5\", \"event\": \"leaf_report_unchecked\", \"name\": \"soft-builder-b5\", \"report\": \"../x.md\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n{\"agent_id\": \"b6\", \"event\": \"leaf_report_unchecked\", \"name\": \"soft-builder-b6\", \"report\": \"/etc/x.md\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
     "s/subagents/agent-b5.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"report: ../x.md\\n\"}}\n",
     "s/subagents/agent-b6.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"report: /etc/x.md\\n\"}}\n"
    },
@@ -258,6 +339,7 @@
   },
   "python": {
    "files": {
+    "__soft_store__/harness.jsonl": "{\"agent_id\": \"b5\", \"event\": \"leaf_report_unchecked\", \"name\": \"soft-builder-b5\", \"report\": \"../x.md\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n{\"agent_id\": \"b6\", \"event\": \"leaf_report_unchecked\", \"name\": \"soft-builder-b6\", \"report\": \"/etc/x.md\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"soft:builder\"}\n",
     "s/subagents/agent-b5.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"report: ../x.md\\n\"}}\n",
     "s/subagents/agent-b6.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"report: /etc/x.md\\n\"}}\n"
    },
@@ -298,6 +380,52 @@
     "s/subagents/agent-b2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-w01-a.\\nleaf: __roadmap__/c/x.md\\nreport: out/r.md\\nGo.\\n\"}}\n"
    },
    "steps": [
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "root_unset": {
+  "binary": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n",
+    "s/subagents/agent-u1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-w01-a.\\nleaf: __roadmap__/c/x.md\\nreport: out/r.md\\nGo.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n",
+    "s/subagents/agent-u1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is builder-w01-a.\\nleaf: __roadmap__/c/x.md\\nreport: out/r.md\\nGo.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "handback",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
     {
      "hook": "handback",
      "rc": 0,

@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handback  # noqa: E402  (a sibling script: the hooks' JSON reader and writer, the profile, the lab and the agent's name)
 
 FILE = "agents.jsonl"
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 
 def entry(event):
@@ -35,16 +36,33 @@ def entry(event):
 def register(event):
     """Append the agent to the lab's registry, once. Returns the line written or None."""
     root = handback.lab_root(event)
-    line = entry(event) if root else None
+    line = entry(event) if root and handback.ours(event.get("agent_type")) else None
     if not line:
         return None
+    top = os.path.realpath(root)
+    store = os.path.join(root, handback.hook_profile()["store"])
+    if os.path.lexists(store) and not handback.within(top, os.path.realpath(store)):
+        sys.stderr.write("registry: the store folder %s leads outside the project: nothing is written\n" % store)
+        return None   # the log lives in the store too: this one line to stderr is all that can be said
+    harness = handback.harness_dir(root)
+    if not handback.within(top, os.path.realpath(harness)):
+        return None
     try:
-        fd = os.open(os.path.join(handback.harness_dir(root), "%s.registered" % line["id"]), os.O_WRONLY | os.O_CREAT | os.O_EXCL | handback.BINARY)
+        fd = os.open(os.path.join(harness, "%s.registered" % line["id"]), os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW | handback.BINARY)
         os.close(fd)
     except FileExistsError:
         return None   # a resumed agent: registered at its first start
+    except OSError:
+        return None
     text = handback.dumps(line) + "\n"
-    fd = os.open(os.path.join(handback.store_dir(root), FILE), os.O_WRONLY | os.O_APPEND | os.O_CREAT | handback.BINARY)
+    path = os.path.join(handback.store_dir(root), FILE)
+    try:
+        if os.path.islink(path) or (os.path.lexists(path) and os.path.dirname(os.path.realpath(path)) != os.path.realpath(os.path.dirname(path))):
+            raise OSError("is a link")
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW | handback.BINARY)
+    except OSError:
+        handback.log_line(root, dict(event="registry_refused", agent_id=line["id"], file=os.path.relpath(path, root), why="the registry file is a link or leaves the store"))   # once: the marker above is made once
+        return None
     try:
         os.write(fd, text.encode("utf-8"))
     finally:
@@ -106,6 +124,33 @@ def selftest():
             fire(tmp, **dict(dict(agent_type="x"), **kw)) if kw.get("hook_event_name") is None else subprocess.run(
                 [sys.executable, os.path.abspath(__file__)], input=json.dumps(dict(cwd=tmp, **dict(dict(agent_type="x"), **kw))), capture_output=True, text=True, encoding="utf-8")
         assert open(os.path.join(tmp, store, FILE), "rb").read() == before, "only a SubagentStart of an agent with an id is kept"
+        before = open(os.path.join(tmp, store, FILE), "rb").read()
+        for kind in ("murmuration-research:explorer", "other:builder", "x:y"):
+            start("f-" + kind[:5], "Your name is somebody.\n", kind)
+        assert open(os.path.join(tmp, store, FILE), "rb").read() == before, "another family's agents are not registered"
+        start("a-bi", "Your name is explorer-1.\n", "Explore")
+        assert lines()[-1]["role"] == "Explore", "an unprefixed built-in is"
+        # links: the registry file or the store folder is never written through, and the refusal is logged once
+        if hasattr(os, "symlink"):
+            outside = os.path.join(tmp, "elsewhere")
+            os.makedirs(outside)
+            target = os.path.join(outside, "stolen.jsonl")
+            os.rename(os.path.join(tmp, store, FILE), os.path.join(tmp, store, FILE + ".keep"))
+            os.symlink(target, os.path.join(tmp, store, FILE))
+            start("l1", "Your name is author-l1.\n")
+            start("l1", "Your name is author-l1.\n")
+            assert not os.path.exists(target), "no write through a linked registry file"
+            log = [json.loads(x) for x in open(os.path.join(tmp, store, handback.LOG), encoding="utf-8")]
+            assert [x["event"] for x in log].count("registry_refused") == 1 and log[-1]["agent_id"] == "l1", log
+            os.remove(os.path.join(tmp, store, FILE))
+            os.rename(os.path.join(tmp, store, FILE + ".keep"), os.path.join(tmp, store, FILE))
+            lab2 = os.path.join(tmp, "lab2")
+            os.makedirs(lab2)
+            fire_store = os.path.join(lab2, store)
+            os.symlink(outside, fire_store)
+            fire(lab2, agent_id="l2", agent_type=prefix + "author")
+            assert os.listdir(outside) == [], os.listdir(outside)
+            os.remove(fire_store)
         for raw in ("not json", "[]", "null", ""):
             done = subprocess.run([sys.executable, os.path.abspath(__file__)], input=raw, capture_output=True, text=True, encoding="utf-8")
             assert done.returncode == 0 and done.stdout == "", raw

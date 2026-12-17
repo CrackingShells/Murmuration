@@ -4,7 +4,12 @@
 Denied: `git checkout -- <path>` (and `git checkout .`, `-f`, `-p`, `<tree> <path>`), `git restore` that touches the work tree, and `git stash` (push, pop, apply, branch) over
 uncommitted changes (`git status --porcelain` in the target directory is not empty, or cannot be run); `git rebase -x` unless the command runs under
 `env -u GIT_DIR -u GIT_WORK_TREE`; `git config` writes (reads are allowed); `git push` from a subagent (an event with an `agent_id`; the main thread may push).
-Every other git command is allowed. A deny names the command and the safe form.
+`git switch --discard-changes`, `-f` and `-C`, and `git checkout --pathspec-from-file`, are denied over uncommitted changes too. Every other git command is allowed (`--help` and `-h`
+included). A deny names the command and the safe form. The guard acts on the agents of this plugin (the profile's `prefix`) and on unprefixed agent types (the built-ins); an
+agent type `x:y` of another family is none of its business, and when the profile cannot be read it acts on every agent.
+
+The tree is asked about by `git status --porcelain`, which is given PROBE_SECONDS; when it fails or takes longer the command is denied, and the reason says so. An earlier command of
+the same line that may change files (a redirection to a file, a program not known to only read, a git command that rewrites the tree) makes a clean tree mean nothing: the command is denied.
 
 The command is read as a shell would read it: simple commands split at `; & | ( ) newline` (quotes, backslashes, `$'..'`, comments, redirections and heredocs respected),
 `$( )`, backticks and `<( )` read as commands too, variables assigned earlier in the command expanded, and the git invocation found after assignments, wrappers (`env`, `sudo`,
@@ -23,11 +28,14 @@ import handback  # noqa: E402  (a sibling script: the hooks' JSON reader and wri
 
 UNRES, DEEP = "\ue000", "\ue001"   # a value that is not known; a nesting too deep to read
 MAX_DEPTH = 8
+PROBE_SECONDS = 4   # the bound on each question put to git (status, alias lookup, ref lookup); a probe that takes longer is a failed probe
+PROBE_TOTAL = 6     # and on all of them in one hook run (the hook has 10 s): once spent, every further probe fails at once
+SPENT = [0.0]
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh")
 WRAPPERS = ("command", "builtin", "exec", "nohup", "time", "nice", "ionice", "timeout", "stdbuf", "setsid", "sudo", "doas", "xargs", "find", "watch", "caffeinate",
             "unbuffer", "chronic", "parallel", "busybox", "strace", "flock", "taskset", "chrt", "su", "runuser", "chroot", "nsenter", "firejail", "script")
 INTERPRETERS = ("python", "python2", "python3", "perl", "ruby", "node", "nodejs", "deno", "bun", "php", "lua", "awk", "gawk", "osascript", "pwsh", "powershell")
-SKIP = ("{", "}", "!", "if", "then", "else", "elif", "fi", "while", "until", "do", "done", "time", "coproc", "function", "select")
+SKIP = ("{", "}", "!", "if", "then", "else", "elif", "fi", "while", "until", "do", "done", "coproc", "function", "select")
 DECLARE = ("export", "declare", "local", "readonly", "typeset")
 BUILTIN = ("add", "commit", "status", "log", "diff", "show", "branch", "fetch", "pull", "merge", "tag", "remote", "rev-parse", "ls-files", "worktree", "cherry-pick", "revert",
            "reset", "clean", "bisect", "init", "clone", "mv", "rm", "grep", "blame", "describe", "switch", "checkout", "restore", "stash", "rebase", "config", "push", "apply",
@@ -40,6 +48,10 @@ CONFIG_WRITE = ("--add", "--unset", "--unset-all", "--replace-all", "--rename-se
 CONFIG_VERBS = ("set", "unset", "edit", "rename-section", "remove-section")
 CONFIG_VALUE_OPTS = ("-f", "--file", "--blob", "--type", "--default", "--comment")
 SAFE_STASH = ("list", "show", "create", "store", "drop", "clear")
+READ_ONLY = ("cd", "pushd", "popd", "true", "false", ":", "echo", "printf", "cat", "ls", "pwd", "test", "[", "[[", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "sort", "uniq", "date",
+             "which", "type", "stat", "file", "basename", "dirname", "realpath", "readlink", "sleep", "export", "unset", "set", "read", "declare", "local", "readonly", "typeset", "id",
+             "whoami", "hostname", "uname", "diff", "cmp", "tr", "cut", "find", "tee")   # programs that do not change the files of a work tree (`find` and `tee` are caught below)
+TREE_GIT = ("apply", "rm", "mv", "reset", "merge", "cherry-pick", "revert", "am", "pull", "checkout", "switch", "restore", "clean", "stash", "rebase", "submodule", "sparse-checkout")   # git commands that rewrite the tree
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 HEX = "0123456789abcdefABCDEF"
 NAME = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
@@ -50,8 +62,8 @@ ENV_ADVICE = "run it as `env -u GIT_DIR -u GIT_WORK_TREE git rebase ...`"
 class Cmd:
     """One simple command: its words (UNRES inside a word marks an expansion whose value is not known) and the texts it reads on stdin (heredocs, here-strings)."""
 
-    def __init__(self, words, stdin):
-        self.words, self.stdin = words, stdin
+    def __init__(self, words, stdin, writes=False):
+        self.words, self.stdin, self.writes = words, stdin, writes   # writes: a redirection to a file other than /dev/null
 
 
 class Parser:
@@ -61,6 +73,7 @@ class Parser:
         self.t, self.v, self.depth = text, known, depth
         self.i, self.out, self.words, self.cur, self.have = 0, [], [], [], False
         self.pending_dash = False
+        self.wdiv, self.wrote = False, False
         self.divert, self.stdin, self.pending = None, [], []   # divert: the next word is a redirection target ("file", "heredoc" or "herestr"); pending: [delimiter, strip tabs, index of its command or None]
 
     def lit(self, s):
@@ -78,6 +91,8 @@ class Parser:
             self.stdin.append(word)
         elif kind is None:
             self.words.append(word)
+        elif self.wdiv and word != "/dev/null":
+            self.wrote = True
 
     def endcmd(self):
         self.endword()
@@ -85,12 +100,12 @@ class Parser:
         if words and all(is_assign(w) for w in (words[1:] if words[0] in DECLARE else words)):
             for w in words[1:] if words[0] in DECLARE else words:
                 self.v[w[:w.index("=")]] = w[w.index("=") + 1:]
-        if words or self.stdin or any(p[2] is None for p in self.pending):
+        if words or self.stdin or self.wrote or any(p[2] is None for p in self.pending):
             for p in self.pending:
                 if p[2] is None:
                     p[2] = len(self.out)
-            self.out.append(Cmd(words, self.stdin))
-        self.words, self.stdin = [], []
+            self.out.append(Cmd(words, self.stdin, self.wrote))
+        self.words, self.stdin, self.wrote = [], [], False
 
     def close(self, i):
         """The index of the `)` that closes the `(` before `i`, quotes and escapes skipped; the end of the text when it never closes."""
@@ -242,6 +257,7 @@ class Parser:
                 self.i += 1
         else:
             self.divert = "file"
+            self.wdiv = ">" in op and not op.endswith("&")
 
     def bodies(self):
         """At a newline: the bodies of the heredocs asked for on the line, up to their delimiters."""
@@ -338,7 +354,7 @@ def glob(pat, s):
 
 def could_be_git(word):
     name = word[word.rfind("/") + 1:]
-    return UNRES in name and (glob(name, "git") or glob(name, "git.exe"))
+    return UNRES in name and ("git" in name.lower() or glob(name, "git") or glob(name, "git.exe"))   # `g${E}it`, and `git${IFS}stash`, one word that holds the name and an unknown
 
 
 def show(words):
@@ -350,11 +366,11 @@ class Ctx:
     """What a verdict needs besides the command: whether the agent is a subagent, the directory the shell is in (None: not known), and `probe(argv, unset, assign, cwd)`,
     which runs a command and gives (exit code, stdout) or None."""
 
-    def __init__(self, cwd, subagent, probe):
-        self.cwd, self.subagent, self.probe = cwd, subagent, probe
+    def __init__(self, cwd, subagent, probe, touched=False):
+        self.cwd, self.subagent, self.probe, self.touched = cwd, subagent, probe, touched   # touched: an earlier command of the line may have changed files
 
-    def at(self, cwd):
-        return Ctx(cwd, self.subagent, self.probe)
+    def at(self, cwd, touched=None):
+        return Ctx(cwd, self.subagent, self.probe, self.touched if touched is None else touched)
 
 
 def deny(rule, shown, why, safe):
@@ -482,7 +498,7 @@ def dirty(opts, unset, assign, ctx):
         return None, "the directory is built from an expansion that is not known"
     got = ctx.probe(["git"] + opts + ["--no-optional-locks", "status", "--porcelain"], unset, assign, ctx.cwd)
     if got is None or got[0] != 0:
-        return None, "`git status --porcelain` could not be run in %s" % ctx.cwd
+        return None, "`git status --porcelain` failed in %s (not a repository, git missing, or no answer within %d s)" % (ctx.cwd, PROBE_SECONDS)
     return len([x for x in got[1].split("\n") if x]), None
 
 
@@ -531,6 +547,8 @@ def judge(args, unset, assign, ctx, shown):
         return deny("aliases nested too deep", show(["git"] + args), "the alias of `git` nests more than 5 deep", "run the underlying git command")
     cmd = show(["git"] + args)
     where = ctx.cwd if ctx.cwd is not None else "the current directory"
+    if rest and rest[0] in ("-h", "--help"):   # git prints its usage and does nothing else, only as the first argument (after `-m` it would be a value)
+        return None
     if sub == "push":
         if ctx.subagent:
             return deny("git push from a subagent", cmd, "a subagent does not push", "report the commit SHAs to the lead, who pushes")
@@ -550,7 +568,7 @@ def judge(args, unset, assign, ctx, shown):
         return None
     if sub == "stash":
         pos, _ = positionals(rest, ())
-        if "-h" in rest or "--help" in rest or (pos and pos[0] in SAFE_STASH):
+        if pos and pos[0] in SAFE_STASH:
             return None
         rule, safe = "git stash over uncommitted changes", "commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed"
     elif sub == "restore":
@@ -563,12 +581,18 @@ def judge(args, unset, assign, ctx, shown):
         if not checkout_discards(rest, unset, assign, ctx, opts):
             return None
         rule, safe = "git checkout -- over uncommitted changes", "commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version"
+    elif sub == "switch":
+        if not any(a in ("--discard-changes", "-f", "--force", "-C", "--force-create") or a.startswith("--force-create=") or cluster(a, "fC") for a in rest):
+            return None
+        rule, safe = "git switch that discards changes", "commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes"
     else:
         return None
     n, why = dirty(opts, unset, assign, ctx)
     if n is None:
         return deny(rule, cmd, "%s, so it cannot be told whether there is work to lose" % why, safe)
     if n == 0:
+        if ctx.touched:
+            return deny(rule, cmd, "the tree is clean now, but an earlier command of this line may change files, so it cannot be told whether there will be work to lose", safe)
         return None
     return deny(rule, cmd, "%d path(s) have uncommitted changes in %s (`git status --porcelain`)" % (n, where), safe)
 
@@ -576,7 +600,7 @@ def judge(args, unset, assign, ctx, shown):
 def checkout_discards(rest, unset, assign, ctx, opts):
     """True when `git checkout <rest>` writes paths from the index or a tree (so it can overwrite work) rather than switching or creating a branch."""
     pos, dash = positionals(rest, ("-b", "-B", "--orphan", "--pathspec-from-file", "-U", "--unified", "--inter-hunk-context", "--conflict"))
-    if dash or any(a in ("-f", "--force", "-p", "--patch", "--ours", "--theirs") or cluster(a, "fp") for a in rest):
+    if dash or any(a in ("-f", "--force", "-p", "--patch", "--ours", "--theirs") or a.startswith("--pathspec-from-file") or cluster(a, "fp") for a in rest):
         return True
     if any(a in ("-b", "-B", "--orphan") for a in rest):
         return False
@@ -584,33 +608,72 @@ def checkout_discards(rest, unset, assign, ctx, opts):
         return True
     if len(pos) == 1 and pos[0] != "-":   # one word: a revision to switch to, or a path
         got = None if ctx.cwd is None else ctx.probe(["git"] + opts + ["rev-parse", "--verify", "--quiet", pos[0] + "^{commit}"], unset, assign, ctx.cwd)
-        return got is None or got[0] != 0
+        if got is not None and got[0] == 0:
+            return False
+        if got is None:
+            return True
+        # not a commit: a path (on disk or in the index) is restored, anything else is a branch git creates from a remote or refuses: no work is lost
+        base_dir = ctx.cwd
+        for k in range(len(opts) - 1):
+            if opts[k] == "-C":
+                base_dir = os.path.join(base_dir, opts[k + 1])
+        if os.path.lexists(os.path.join(base_dir, pos[0])) or any(UNRES in o for o in opts):
+            return True
+        listed = ctx.probe(["git"] + opts + ["ls-files", "--", pos[0]], unset, assign, ctx.cwd)
+        return listed is None or listed[0] != 0 or bool(listed[1].strip())
     return False
 
 
 def check_text(text, ctx, depth=0):
     """The deny for the first denied simple command of `text`, tracking `cd`; None when all are allowed."""
-    cwd = ctx.cwd
+    cwd, touched = ctx.cwd, ctx.touched
     for cmd in parse_commands(text, None, depth):
         w = cmd.words
         while w and w[0] in SKIP:
-            w = w[1:]
+            if w[0] == "function":   # `function f { git stash; }`: the body follows the `{`
+                w = w[w.index("{"):] if "{" in w else w[2:]
+            else:
+                w = w[1:]
         if w and w[0] == DEEP:
             return deny("a nesting too deep to read", show(w[:1]), "the command nests substitutions more than %d deep" % MAX_DEPTH, "write the git command at the top level")
         if w and base(w[0]) in ("cd", "pushd"):
             args = [a for a in w[1:] if a == "-" or not a.startswith("-")]
             cwd = None if not args or args[0] == "-" or UNRES in args[0] or args[0].startswith("~") or cwd is None else os.path.join(cwd, args[0])
             continue
-        here = ctx.at(cwd)
+        here = ctx.at(cwd, touched)
         d = scan(w, (), {}, here, depth)
         if d:
             return d
+        touched = touched or cmd.writes or changes_files(w)
         if w and base(w[0]) in SHELLS and not any(a.startswith("-") and not a.startswith("--") and "c" in a[1:] for a in w[1:]):
             for s in cmd.stdin:   # a shell that reads its program from stdin
                 d = check_text(s, here, depth + 1)
                 if d:
                     return d
     return None
+
+
+def changes_files(words):
+    """True unless the simple command is known to leave the files of a work tree as they are: a program of READ_ONLY (`find` without an action that runs or deletes, `tee` without a file), or a git
+    command that does not rewrite the tree. An assignment alone changes nothing."""
+    i = 0
+    while i < len(words) and is_assign(words[i]):
+        i += 1
+    if i == len(words):
+        return False
+    prog, rest = base(words[i]), words[i + 1:]
+    if any(UNRES in w for w in words[i:i + 1]):
+        return True
+    if prog == "git":
+        k = 0
+        while k < len(rest) and rest[k].startswith("-"):
+            k += 2 if rest[k] in VALUE_OPTS else 1
+        return k >= len(rest) or UNRES in rest[k] or rest[k] in TREE_GIT or rest[k] not in BUILTIN
+    if prog == "find":
+        return any(a in ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf", "-fls") for a in rest)
+    if prog == "tee":
+        return any(not a.startswith("-") for a in rest)
+    return prog not in READ_ONLY
 
 
 def verdict(command, cwd=".", subagent=False, probe=None):
@@ -621,13 +684,20 @@ def verdict(command, cwd=".", subagent=False, probe=None):
 def run_probe(argv, unset, assign, cwd):
     """Run a git command (what the guard asks of git), in the environment the guarded command would have; (exit code, stdout) or None."""
     import subprocess
+    import time
     env = {k: v for k, v in os.environ.items() if k not in unset}
     env.update(assign)
+    left = min(PROBE_SECONDS, PROBE_TOTAL - SPENT[0])
+    if left <= 0:
+        return None
+    t0 = time.time()
     try:
-        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, timeout=5, stdin=subprocess.DEVNULL)
+        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, timeout=left, stdin=subprocess.DEVNULL)
         return done.returncode, done.stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
+    finally:
+        SPENT[0] += time.time() - t0
 
 
 def message(d):
@@ -635,7 +705,7 @@ def message(d):
     return "Git guard (genuine, sent by the hook that runs you): denied `%s`: %s. Safe form: %s." % (cmd, why, safe)
 
 
-def tool_verdict(event):
+def tool_verdict(event, probe=None):
     """The deny for a PreToolUse event of `Bash` or of a git MCP tool, or None."""
     name, tin = event.get("tool_name"), event.get("tool_input")
     if not isinstance(name, str) or not isinstance(tin, dict):
@@ -644,7 +714,7 @@ def tool_verdict(event):
     cwd = event.get("cwd") if isinstance(event.get("cwd"), str) and event.get("cwd") else "."
     if name == "Bash":
         command = tin.get("command")
-        return verdict(command, cwd, subagent) if isinstance(command, str) else None
+        return verdict(command, cwd, subagent, probe) if isinstance(command, str) else None
     if name.startswith("mcp__") and "__git_" in name:
         action = name[name.rindex("__git_") + 6:]
         path = tin.get("path") if isinstance(tin.get("path"), str) and tin.get("path") else cwd
@@ -652,16 +722,16 @@ def tool_verdict(event):
         words = {"push": ["push"], "restore": ["restore"], "stash": ["stash"] + ([mode] if mode else [])}.get(action)
         if words is None:
             return None
-        return check_text("git " + " ".join(words), Ctx(path, subagent, run_probe))
+        return check_text("git " + " ".join(words), Ctx(path, subagent, probe or run_probe))
     return None
 
 
-def guard(event):
+def guard(event, probe=None):
     """The hook's answer for a PreToolUse event: the deny JSON object, or None."""
-    if event.get("hook_event_name") != "PreToolUse":
+    if event.get("hook_event_name") != "PreToolUse" or not handback.ours(event.get("agent_type")):
         return None
     try:
-        d = tool_verdict(event)
+        d = tool_verdict(event, probe)
     except Exception:   # a command the reader cannot read is denied when it could be git
         text = (event.get("tool_input") or {}).get("command") if isinstance(event.get("tool_input"), dict) else None
         if not (isinstance(text, str) and ("git" in text.lower() or any(c in text for c in "'\"\\$`"))):
@@ -882,6 +952,131 @@ FORMS = [   # (command, verdict, rule or None, tree, subagent): the spellings of
     ("$HOME/bin/tool stash", "allow", None, D, False),
     ("$HOME/bin/git stash", "deny", "git stash over uncommitted changes", D, False),
     ("echo $UNKNOWN", "allow", None, D, False),
+    # round 2: a word that mixes the git name with an unknown, function bodies, `time` with options, the commands the verifier tried
+    ("git${IFS}stash", "deny", "an unreadable command name", D, False),
+    ("\"git\"${IFS}stash", "deny", "an unreadable command name", D, False),
+    ("git${IFS}restore${IFS}.", "deny", "an unreadable command name", D, False),
+    ("'git'${IFS}stash", "deny", "an unreadable command name", D, False),
+    ("/usr/bin/git${IFS}stash", "deny", "an unreadable command name", D, False),
+    ("echo ok; git${IFS}stash", "deny", "an unreadable command name", D, False),
+    ("sudo git${IFS}stash", "deny", "an unreadable command name", D, False),
+    ("function f { git stash; }; f", "deny", "git stash over uncommitted changes", D, False),
+    ("function f() { git restore .; }", "deny", "git restore over uncommitted changes", D, False),
+    ("f() { git stash; }; f", "deny", "git stash over uncommitted changes", D, False),
+    ("f () {\n git stash\n}\nf", "deny", "git stash over uncommitted changes", D, False),
+    ("function f { git status; }; f", "allow", None, D, False),
+    ("time -p git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("time git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("time { git stash; }", "deny", "git stash over uncommitted changes", D, False),
+    ("time -p git status", "allow", None, D, False),
+    ("stdbuf -oL git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("stdbuf -o0 -e0 git restore .", "deny", "git restore over uncommitted changes", D, False),
+    ("command -- git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("command git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("builtin command git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("exec git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("nohup git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("nice -n 10 git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("ionice -c3 git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("timeout 5 git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("timeout --signal=KILL 5 git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("setsid git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("sudo -u nobody git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("sudo -E git restore .", "deny", "git restore over uncommitted changes", D, False),
+    ("env FOO=1 git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("env -i git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("env -- git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("env -S 'git stash'", "deny", "git stash over uncommitted changes", D, False),
+    ("xargs git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("echo . | xargs -n1 git restore", "deny", "git restore over uncommitted changes", D, False),
+    ("find . -maxdepth 0 -exec git stash \\;", "deny", "git stash over uncommitted changes", D, False),
+    ("find . -name x -execdir git restore . +", "deny", "git restore over uncommitted changes", D, False),
+    ("watch -n1 git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("caffeinate git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("flock /tmp/l git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("busybox git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("strace -f git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("! git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("if git stash; then :; fi", "deny", "git stash over uncommitted changes", D, False),
+    ("while git stash; do :; done", "deny", "git stash over uncommitted changes", D, False),
+    ("for i in 1; do git restore .; done", "deny", "git restore over uncommitted changes", D, False),
+    ("{ git stash; }", "deny", "git stash over uncommitted changes", D, False),
+    ("(git stash)", "deny", "git stash over uncommitted changes", D, False),
+    ("true || git stash", "deny", "git stash over uncommitted changes", D, False),
+    ("git stash &", "deny", "git stash over uncommitted changes", D, False),
+    ("git stash | cat", "deny", "git stash over uncommitted changes", D, False),
+    ("git \\\nstash", "deny", "git stash over uncommitted changes", D, False),
+    ("git stash\n", "deny", "git stash over uncommitted changes", D, False),
+    ("  git   stash  ", "deny", "git stash over uncommitted changes", D, False),
+    ("sh -c 'g\"\"it stash'", "deny", "git stash over uncommitted changes", D, False),
+    # round 2: the other ways to discard
+    ("git switch --discard-changes main", "deny", "git switch that discards changes", D, False),
+    ("git switch -f main", "deny", "git switch that discards changes", D, False),
+    ("git switch --force main", "deny", "git switch that discards changes", D, False),
+    ("git switch -C topic", "deny", "git switch that discards changes", D, False),
+    ("git switch -C topic main", "deny", "git switch that discards changes", D, False),
+    ("git switch --force-create topic", "deny", "git switch that discards changes", D, False),
+    ("git switch -fq main", "deny", "git switch that discards changes", D, False),
+    ("git switch -f main", "allow", None, C, False),
+    ("git switch -C topic", "allow", None, C, False),
+    ("git switch -c topic", "allow", None, D, False),
+    ("git switch --detach main", "allow", None, D, False),
+    ("git switch -", "allow", None, D, False),
+    ("git checkout --pathspec-from-file=list.txt", "deny", "git checkout -- over uncommitted changes", D, False),
+    ("git checkout --pathspec-from-file list.txt", "deny", "git checkout -- over uncommitted changes", D, False),
+    ("git checkout HEAD --pathspec-from-file=list.txt", "deny", "git checkout -- over uncommitted changes", D, False),
+    ("git checkout --pathspec-from-file=list.txt", "allow", None, C, False),
+    ("git restore --pathspec-from-file=list.txt", "deny", "git restore over uncommitted changes", D, False),
+    # round 2: false denials fixed
+    ("git stash --help", "allow", None, D, False),
+    ("git stash -h", "allow", None, D, False),
+    ("git restore --help", "allow", None, D, False),
+    ("git restore -h", "allow", None, D, False),
+    ("git checkout --help", "allow", None, D, False),
+    ("git checkout -h", "allow", None, D, False),
+    ("git switch -h", "allow", None, D, False),
+    ("git config --help", "allow", None, D, False),
+    ("git rebase -h", "allow", None, D, False),
+    ("git push --help", "allow", None, D, True),
+    ("git stash push -m -h", "deny", "git stash over uncommitted changes", D, False),
+    ("git stash save -h x", "deny", "git stash over uncommitted changes", D, False),
+    ("git checkout feature", "allow", None, D, False),
+    ("git checkout origin/feature", "allow", None, D, False),
+    ("git checkout feature", "allow", None, C, False),
+    ("git checkout a.txt", "deny", "git checkout -- over uncommitted changes", D, False),
+    ("git checkout -- feature", "deny", "git checkout -- over uncommitted changes", D, False),
+    ("git checkout feature other", "deny", "git checkout -- over uncommitted changes", D, False),
+    ("git checkout feature/x.py", "allow", None, D, False),
+    # round 2: a clean tree that an earlier command of the line may dirty
+    ("echo x > a.txt && git stash", "deny", "git stash over uncommitted changes", C, False),
+    ("echo x >> a.txt; git restore a.txt", "deny", "git restore over uncommitted changes", C, False),
+    ("> a.txt; git checkout -- a.txt", "deny", "git checkout -- over uncommitted changes", C, False),
+    ("touch b.txt && git stash -u", "deny", "git stash over uncommitted changes", C, False),
+    ("sed -i s/a/b/ a.txt && git stash", "deny", "git stash over uncommitted changes", C, False),
+    ("make && git stash", "deny", "git stash over uncommitted changes", C, False),
+    ("./gen.sh; git restore .", "deny", "git restore over uncommitted changes", C, False),
+    ("git apply p.diff && git stash", "deny", "git stash over uncommitted changes", C, False),
+    ("git rm a.txt && git stash", "deny", "git stash over uncommitted changes", C, False),
+    ("$X; git stash", "deny", "an unreadable command name", C, False),
+    ("tee a.txt </dev/null; git stash", "deny", "git stash over uncommitted changes", C, False),
+    ("find . -delete; git stash", "deny", "git stash over uncommitted changes", C, False),
+    ("git status && git stash", "allow", None, C, False),
+    ("git add -A && git commit -m x && git stash", "allow", None, C, False),
+    ("ls && git stash", "allow", None, C, False),
+    ("echo hi >/dev/null && git stash", "allow", None, C, False),
+    ("echo hi 2>&1 && git stash", "allow", None, C, False),
+    ("cd x && git stash", "allow", None, C, False),
+    ("G=1; git stash", "allow", None, C, False),
+    ("find . -name x && git stash", "allow", None, C, False),
+    # round 2: the git MCP tools (`mcp__<server>__git_<tool> <input as JSON>`)
+    ("mcp__git-cmds__git_push {}", "deny", "git push from a subagent", C, True),
+    ("mcp__git-cmds__git_push {}", "allow", None, C, False),
+    ("mcp__git-cmds__git_stash {}", "deny", "git stash over uncommitted changes", D, False),
+    ("mcp__git-cmds__git_stash {\"mode\": \"list\"}", "allow", None, D, False),
+    ("mcp__git-cmds__git_restore {\"path\": \"/work\"}", "deny", "git restore over uncommitted changes", D, False),
+    ("mcp__git-cmds__git_restore {}", "allow", None, C, False),
+    ("mcp__git-cmds__git_status {}", "allow", None, D, False),
+    ("mcp__other__git_commit {}", "allow", None, D, True),
 ]
 ALIASES = {"cfgalias": "config k v"}   # the user's config in the selftest
 
@@ -891,6 +1086,8 @@ def fake_probe(tree):
     def probe(argv, unset, assign, cwd):
         if "status" in argv:
             return 0, " M a.txt\n" if tree == D else ""
+        if "ls-files" in argv:   # the index holds a.txt and src/x.py
+            return 0, "a.txt\n" if argv[-1] == "a.txt" else ""
         if "rev-parse" in argv:
             ref = argv[-1][:-len("^{commit}")]
             return (0 if ref in ("main", "HEAD", "topic", "HEAD~1") else 1), ""
@@ -911,23 +1108,58 @@ def selftest():
     import json
     import subprocess
     import tempfile
+    handback.pin_selftest_profile()   # the research profile's prefix, `murmuration:`
     bad = []
+
+    def row(command, tree, sub):
+        """The verdict of a table row: a Bash command, or a git MCP tool call written `mcp__<server>__git_<tool> <input JSON>`."""
+        if command.startswith("mcp__"):
+            name, _, js = command.partition(" ")
+            event = dict(hook_event_name="PreToolUse", tool_name=name, tool_input=json.loads(js or "{}"), cwd="/work")
+            if sub:
+                event["agent_id"] = "a1"
+            return tool_verdict(event, fake_probe(tree))
+        return verdict(command, "/work", sub, fake_probe(tree))
     for command, want, rule, tree, sub in FORMS:
-        got = verdict(command, "/work", sub, fake_probe(tree))
+        got = row(command, tree, sub)
         if (got is None) != (want == "allow") or (got and got[0] != rule):
             bad.append("%r (%s, %s): wanted %s %s, got %s" % (command, tree, "subagent" if sub else "main", want, rule, got and got[0]))
     assert not bad, "\n".join(bad)
     for command, want, rule, tree, sub in FORMS:   # a deny names the command and the safe form
-        got = verdict(command, "/work", sub, fake_probe(tree))
+        got = row(command, tree, sub)
         if got:
             text = message(got)
             assert "`" in text and "Safe form:" in text and got[3] in text, text
     # a probe that fails: a destructive command over a tree that cannot be checked is denied, and says why
     got = verdict("git stash", "/work", False, lambda *a: None)
-    assert got and "could not be run" in got[2], got
+    assert got and "failed in" in got[2], got
     assert verdict("git stash", None, False, lambda *a: (0, "")) and "not known" in verdict("git stash", None, False, lambda *a: (0, ""))[2]
     assert verdict("cd ~ && git stash", "/work", False, fake_probe(D)), "a `cd` to a place that is not known is not a clean tree"
     assert verdict("x=" + "$(" * 20 + "git stash" + ")" * 20, "/work", False, fake_probe(D)), "nesting beyond the limit is denied"
+    # a probe that takes too long is a failed probe, and the budget of a run is bounded
+    keep = (PROBE_SECONDS, PROBE_TOTAL, SPENT[0])
+    try:
+        import time
+        globals().update(PROBE_SECONDS=1, PROBE_TOTAL=1.5)
+        SPENT[0] = 0.0
+        t0 = time.time()
+        assert run_probe([sys.executable, "-c", "import time; time.sleep(30)"], (), {}, ".") is None and time.time() - t0 < 3, "a probe is cut at PROBE_SECONDS"
+        assert run_probe([sys.executable, "-c", "import time; time.sleep(30)"], (), {}, ".") is None and SPENT[0] >= 1.4, "the second probe gets what is left"
+        t0 = time.time()
+        assert run_probe([sys.executable, "-c", "pass"], (), {}, ".") is None and time.time() - t0 < 0.5, "a spent budget fails every probe at once"
+    finally:
+        globals().update(PROBE_SECONDS=keep[0], PROBE_TOTAL=keep[1])
+        SPENT[0] = keep[2]
+    got = verdict("git stash", "/work", False, lambda *a: None)
+    assert got and "no answer within" in got[2] and "so it cannot be told" in got[2], got
+    # scope: this plugin's agents and the unprefixed built-ins are guarded, another family's are not
+    scope = [   # (agent_type, guarded): the guard acts on this plugin's prefix and on unprefixed types, not on another family's
+        ("murmuration:author", True), ("general-purpose", True), ("Explore", True), (None, True), ("", True), ("murmuration-research:explorer", False), ("murmuration-software:implementer", False),
+        ("other:implementer", False), ("x:y", False), ("murmuration:", True), (7, True)]
+    for kind, guarded in scope:
+        ev = dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command="git push"), cwd="/work", agent_id="a1", agent_type=kind)
+        assert (guard(ev, fake_probe(C)) is not None) == guarded, (kind, guarded)
+    # every hook row of a plugin points at an entrypoint that exists: checked by scripts/vendor_core.py --check
     # real events, real repositories, through the hook script itself
     def git(cwd, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -962,8 +1194,15 @@ def selftest():
         for command in ("git co -- a.txt", "git unst"):
             assert fire(repo, command), "an alias in the user's config is resolved: " + command
         assert fire(repo, "git config --get alias.co") is None and fire(repo, "git config core.x y"), "config reads pass, writes do not"
-        assert fire(repo, "git push") is None and fire(repo, "git push", agent_id="a1", agent_type="x:y"), "the main thread may push, a subagent may not"
-        assert fire(tmp, "git stash") and "could not be run" in fire(tmp, "git stash")["permissionDecisionReason"], "not a repository: cannot be checked, denied with the reason"
+        assert fire(repo, "git push") is None and fire(repo, "git push", agent_id="a1", agent_type="murmuration:author"), "the main thread may push, a subagent may not"
+        assert fire(repo, "git push", agent_id="a1", agent_type="x:y") is None, "another family's subagent is none of this guard's business"
+        assert fire(repo, "git push", agent_id="a1", agent_type="general-purpose"), "a built-in subagent is guarded"
+        assert fire(repo, "git checkout feature") is None and fire(repo, "git switch -f main") and fire(repo, "git stash --help") is None, "false denials gone, switch -f denied"
+        git(repo, "stash")
+        assert fire(repo, "echo x > a.txt && git stash") and fire(repo, "git status && git stash") is None, "a clean tree that a chain may dirty is not clean"
+        os.environ.pop("CLAUDE_PLUGIN_ROOT", None)   # no profile: the hooks act on every agent
+        assert fire(repo, "git push", agent_id="a1", agent_type="x:y"), "with no readable profile the guard acts on every agent"
+        assert fire(tmp, "git stash") and "failed in" in fire(tmp, "git stash")["permissionDecisionReason"], "not a repository: cannot be checked, denied with the reason"
         assert fire(repo, "git rebase -x true main") and fire(repo, "env -u GIT_DIR -u GIT_WORK_TREE git rebase -x true main") is None
         with open(os.path.join(tmp, "events.txt"), "w", encoding="utf-8", newline="\n"):
             pass

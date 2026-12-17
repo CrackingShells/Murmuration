@@ -260,6 +260,20 @@ def needs_leaf_report(agent_type):
     return bool(role) and role[2] == "leaf_report"
 
 
+def within(top, real):
+    """`real` (a real path) is `top` (a real path) or below it."""
+    return real == top or real.startswith(top.rstrip(os.sep) + os.sep)
+
+
+def ours(agent_type):
+    """False for the agent type of another family: `x:y` whose prefix is not this plugin's. An unprefixed type (a built-in such as general-purpose or Explore) is ours, and so is any type when
+    the profile cannot be read (the hooks then act on every agent, as the safe side). The profile has no aliases of its prefix."""
+    if not isinstance(agent_type, str) or ":" not in agent_type:
+        return True
+    p = hook_profile()
+    return p["problem"] is not None or agent_type.startswith(p["prefix"])
+
+
 def brief_line(event, key):
     """The value of the first `<key>: value` line in the head of the agent's brief (its transcript), or None."""
     stem = event.get("agent_transcript_path")
@@ -401,7 +415,7 @@ def log_line(root, record):
     """Append one JSON line to the lab's harness log, in one write so parallel agents never interleave."""
     import datetime
     record = dict(record, t=datetime.datetime.now().astimezone().isoformat(timespec="milliseconds"))
-    fd = os.open(os.path.join(store_dir(root), LOG), os.O_WRONLY | os.O_APPEND | os.O_CREAT | BINARY)
+    fd = os.open(os.path.join(store_dir(root), LOG), os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | BINARY)
     try:
         os.write(fd, (dumps(record, sort_keys=True) + "\n").encode("utf-8"))
     finally:
@@ -439,15 +453,23 @@ def has_report(root, name):
     return any(mine.search(os.path.join(folder, f)[len(base):]) for folder, _, files in os.walk(base) for f in files)
 
 
-def leaf_report_missing(root, event):
-    """The path (relative to the lab) of the leaf report the agent's brief names (a `report:` line) when no such file is there yet; else None. A path that leaves the lab is not read."""
+def leaf_report_state(root, event):
+    """(state, path) of the leaf report the agent's brief names (a `report:` line): "ok" (a non-empty regular file whose real path is inside the project), "missing" (nothing there yet, an empty file,
+    a directory, or a link that leads out of the project), "unchecked" (the brief names no report: path None; or names a path that leaves the project: that path)."""
     rel = brief_line(event, "report")
-    if not rel or os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
-        return None
+    if not rel:
+        return "unchecked", None
+    if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
+        return "unchecked", rel
+    top = os.path.realpath(root)
+    real = os.path.realpath(os.path.join(root, rel))
     try:
-        return None if os.path.getsize(os.path.join(root, rel)) > 0 else rel
+        st = os.stat(real)
     except OSError:
-        return rel
+        return "missing", rel
+    import stat
+    inside = real != top and within(top, real)
+    return ("ok", rel) if inside and stat.S_ISREG(st.st_mode) and st.st_size > 0 else ("missing", rel)
 
 
 def once(root, aid):
@@ -466,8 +488,11 @@ def gate(event):
         return None
     root, aid = lab_root(event), event.get("agent_id")
     if root and aid and needs_leaf_report(event.get("agent_type")):
-        rel = leaf_report_missing(root, event)
-        if not rel or not once(root, aid):
+        state, rel = leaf_report_state(root, event)
+        if state == "unchecked":   # the brief names no usable report: nothing to check, but the lead can see that nothing was
+            log_line(root, dict(event="leaf_report_unchecked", agent_id=aid, name=agent_name(event), type=event.get("agent_type"), report=rel))
+            return None
+        if state == "ok" or not once(root, aid):
             return None
         log_line(root, dict(event="deny", agent_id=aid, name=agent_name(event), type=event.get("agent_type"), expected=rel))
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
@@ -611,7 +636,22 @@ def selftest():
             assert ask("b8", tool_name="Bash", tool_input={"command": "ls"}) is None and ask("b9", hook_event_name="PostToolUse") is None
             brief("b10", "report: out/none.md\n")
             assert ask("b10", agent_transcript_path=os.path.join(sub, "missing.jsonl")) is None, "an unreadable brief names nothing"
+            outside = os.path.join(os.path.dirname(lab), "outside-%d.md" % os.getpid())
+            open(outside, "w", encoding="utf-8").write("not in the project\n")
+            try:
+                os.symlink(outside, os.path.join(lab, "out", "link.md"))
+                brief("b11", "report: out/link.md\n")
+                assert ask("b11") and ask("b11") is None, "a link that leads out of the project is not a report: blocked once"
+            except OSError:
+                pass   # no symlinks on this system
+            finally:
+                os.remove(outside)
+            os.makedirs(os.path.join(lab, "out", "adir"))
+            brief("b12", "report: out/adir\n")
+            assert ask("b12") and ask("b12") is None, "a directory is not a report"
             log = [json.loads(line) for line in open(os.path.join(lab, "__m__", LOG), encoding="utf-8")]
+            unchecked = {x["agent_id"]: x["report"] for x in log if x["event"] == "leaf_report_unchecked"}
+            assert unchecked.get("b5", 1) is None and unchecked.get("b6") == "../outside.md" and unchecked.get("b7") == "/etc/nothing.md" and "b4" not in unchecked, ("a role with nothing to check is logged", unchecked)
             assert [x["expected"] for x in log if x["event"] == "deny"][:2] == ["__reports__/x/report.md", "out/r.md"] and log[0]["agent_id"] == "b1", log
         assert subprocess.run([sys.executable, os.path.abspath(__file__)], input="not json", capture_output=True, text=True, encoding="utf-8").returncode == 0
     print("PASS handback")
