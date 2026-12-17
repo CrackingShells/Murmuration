@@ -20,6 +20,13 @@ them change what the team does next. Murmuration is part of the Cracking Shells 
 repositories, alongside [Nest](https://github.com/CrackingShells/Nest), the org's plugin
 marketplace.
 
+The repository ships two plugins built from one shared core: `murmuration-research`, the research
+team this README describes, and `murmuration-software`, a software team (a lead who designs and
+integrates, one implementer per roadmap leaf, a reviewer per leaf, a scout for design-time retrieval).
+Both price their teams with the same cost model and check each prediction against the actual spend.
+The software plugin is not listed in Nest yet; its [README](plugins/murmuration-software/README.md) says
+how to load it.
+
 ## The team
 
 | Role | Model | Does |
@@ -165,7 +172,10 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent murmuration-research:re
 
 | Path | Holds |
 |:--|:--|
-| `plugins/murmuration-research/` | The plugin: agents, skills, hooks, the hook scripts, the Rust source of the hook binary, and the binaries CI built (`bin/`) |
+| `plugins/murmuration-research/` | The research plugin: agents, skills, hooks, the hook scripts, the Rust source of the hook binary, and the binaries CI built (`bin/`) |
+| `plugins/murmuration-software/` | The software plugin, laid out the same way |
+| `core/` | What both plugins share (hooks, cost model, prediction ledger, MCP server, the brief-contract skill), vendored into each by `scripts/vendor_core.py`; see [core/README.md](core/README.md) |
+| `scripts/` | The repository's gates: vendoring check, research hook goldens, hand-off and family end-to-end checks |
 | `.github/workflows/guard-binaries.yml` | Builds, checks and commits the hook binaries, checks every commit, and cuts the release after a merge to `main` (its helpers are in `.github/scripts/`) |
 | `.github/workflows/pr-title.yml` | Checks that a pull request's title is a valid commit subject, since it becomes the merge commit's |
 | `CONTRIBUTING.md` | The commit vocabulary, the integration lanes, how versions are cut, and branch rules |
