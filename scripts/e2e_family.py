@@ -148,7 +148,7 @@ SCHEMA_CHECK = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nimport mcp_s
 
 def check_skill_examples(tmp):
     """The example arguments the loop skills print for ledger_predict and ledger_close validate against the live input schemas, and the calls succeed (the docs cannot drift from the tools)."""
-    for key, marker in (("software", "__roadmap__"),):
+    for key, marker in (("software", "__roadmap__"), ("research", "__statera__")):
         plug = PLUGINS[key]
         text = open(os.path.join(plug["root"], SKILL_WITH_EXAMPLES[key]), encoding="utf-8").read()
         examples = dict(re.findall(r"```json (ledger_predict|ledger_close)\n(.*?)\n```", text, re.S))

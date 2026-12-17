@@ -207,6 +207,28 @@ When the author is the PI (`author: research-pi`), the verifier sends its questi
 If a message cannot be delivered or gets no answer, the verifier logs the question with "no answer"
 and gives the verdict the evidence supports.
 
+## Predict, then close
+
+Once per wave, so that the cost model is checked against what the wave really cost:
+
+1. Before dispatching, call `ledger_predict` with the planned topology: one session per agent and role,
+   labelled by its dispatch name, roles as this plugin names them (`explorer`, `author`, `reproducer`,
+   `proof-adversary`; `calibrated_as` resolves them to a calibration). `prices` are USD per million tokens.
+2. Keep the level id (the wave, for example `wave-03`) and the returned `id` in the wave note.
+3. After the wave is closed, call `ledger_close` with the wave's level id.
+4. A drift notice means the actual spend left the predicted interval. It is filed as a puzzle in
+   `__scrupuli__`: the PI disposes of it like any other puzzle and does not tune numbers.
+5. A session predicted through an unmeasured proxy (the record's `calibration` says `unmeasured`) is
+   a reason to measure that role, not to adjust the prediction.
+
+```json ledger_predict
+{"level": "wave-03", "topology": {"sessions": [{"role": "explorer", "label": "explorer-w03-a", "n": 35}, {"role": "author", "label": "author-w03-1", "n": 50}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
+```
+
+```json ledger_close
+{"level": "wave-03"}
+```
+
 ## For the PI
 
 | When | Read |
