@@ -29,7 +29,7 @@ CI vendors and builds for every plugin, the software plugin validates on Claude 
 graph TD
     next[Rename, hooks, hand-off, ledger]:::planned
     ci_vendoring[Core vendoring and drift check]:::done
-    software_scaffold[Software plugin scaffold]:::inprogress
+    software_scaffold[Software plugin scaffold]:::done
     mcp_server[MCP server]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -43,7 +43,7 @@ graph TD
 |:-----|:-----|:-------|
 | `next/` | 📁 Directory | ⬜ Planned |
 | `ci_vendoring.md` | 📄 Leaf Task | ✅ Done |
-| `software_scaffold.md` | 📄 Leaf Task | 🔄 In Progress |
+| `software_scaffold.md` | 📄 Leaf Task | ✅ Done |
 | `mcp_server.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
