@@ -4,14 +4,15 @@
     python3 -I scripts/e2e_handoff.py          recorded transcripts and a stub host command: no model session, no tokens
     python3 -I scripts/e2e_handoff.py --live   the same scratch project, but the host command is `claude -p --plugin-dir ...` (spends tokens; not part of any gate)
 
-One scratch project (a three-leaf roadmap, an agent registry, one open review and one closed) is built, and the software plugin's own scripts are run on it:
+One scratch project (a three-leaf roadmap made by the vendored roadmap tool, the agent registry in the shape the SubagentStart hook writes, one open review and one closed) is built, and the software plugin's own scripts are run on it:
   1. the budget hook, fed a recorded main-thread transcript, sends one hand-off notice when the context reaches `lead.handoff_at` (a project override sets it low),
      none below it, none a second time, and none under `lead.continuity = "compact"`;
   2. `handoff.py write` writes the note; `handoff.py start --run` runs the command the user configured (here a stub that reads ONLY the note and answers from it);
   3. a script scores the answers (roadmap status, open reviews, registry) against the project's files; a note with a section cut out must score worse, so the scorer is not a tautology;
-  4. compact mode: the SessionStart `compact` brief is checked against the same files. Until the software plugin's resume-brief provider exists it prints nothing: that is
-     reported as PENDING, not as a pass.
-The scratch project is removed afterwards. Exit 0 when 1 to 3 pass and 4 passes or is pending.
+  4. auto-compaction firing first (the context is below `lead.handoff_at`, so no notice): the SessionStart `compact` brief is scored by the same scorer, in `handoff` and in `compact` mode;
+     the decisions the lead made live only in its context (no file holds them), so the brief cannot return them: reported as a gap, not as a pass;
+  5. the ledger takes the `handoff` and `restart` lines of harness.jsonl beside its own restart record without a line left unread.
+The scratch project is removed afterwards. Exit 0 when every check passes.
 """
 import json
 import os
@@ -25,9 +26,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration-software")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 MARKER, STORE = "__roadmap__", "__instrumenta__"
-LEAVES = {"alpha": "Done", "beta": "In Progress", "gamma": "Planned"}
-AGENTS = [("a1", "implementer-beta", "murmuration-software:implementer", "beta"), ("r1", "reviewer-alpha", "murmuration-software:reviewer", "alpha"),
-          ("r2", "reviewer-beta", "murmuration-software:reviewer", "beta")]
+LEAVES = {"alpha": "done", "beta": "inprogress", "gamma": "planned"}
+AGENTS = [("a1", "implementer-beta", "implementer", "beta"), ("r1", "reviewer-alpha", "reviewer", "alpha"), ("r2", "reviewer-beta", "reviewer", "beta")]   # role as the registry hook stores it: without the plugin prefix
 
 STUB = r'''
 import json, re, sys
@@ -48,30 +48,51 @@ print("ANSWER " + json.dumps(dict(in_progress=names("in progress"), planned=coun
 '''
 
 
+def rdm(tmp, *args):
+    """The vendored roadmap tool, the only thing that writes a roadmap in the shape the resume brief reads."""
+    done = subprocess.run(["bash", os.path.join(PLUGIN, "skills", "managing-roadmaps", "scripts", "dirtree-rdm.sh")] + list(args), cwd=tmp, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        raise RuntimeError("dirtree-rdm %s: %s" % (" ".join(args), done.stderr.strip()))
+
+
+def section(aid, kind, text):
+    """A hand-back section as the SubagentStop hook frames it."""
+    sys.path.insert(0, SCRIPTS)
+    import handback
+    body = text.encode("utf-8")
+    return ("## hand-back 1 | 2026-12-17T10:00:00+00:00 | agent_id=%s type=%s event=SubagentStop status=delivered bytes=%d sha256=%s\n%s\n\n" % (aid, kind, len(body), "0" * 12, handback.FRAME)).encode("utf-8") + body + b"\n"
+
+
 def build(tmp):
-    os.makedirs(os.path.join(tmp, MARKER, "camp"))
-    rows = "".join("| `%s.md` | Leaf Task | %s |\n" % (n, s) for n, s in LEAVES.items())
-    with open(os.path.join(tmp, MARKER, "camp", "README.md"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("# Camp\n\n## Nodes\n| Node | Type | Status |\n|:--|:--|:--|\n" + rows)
+    os.makedirs(os.path.join(tmp, MARKER))
+    rdm(tmp, "init", MARKER + "/camp")
+    for name in LEAVES:
+        rdm(tmp, "add", "%s/camp/%s.md" % (MARKER, name), "--title", name)
+    for name, status in LEAVES.items():
+        if status != "planned":
+            rdm(tmp, "update", "%s/camp/%s.md" % (MARKER, name), status)
     os.makedirs(os.path.join(tmp, STORE, "handbacks"))
     with open(os.path.join(tmp, STORE, "agents.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
         for aid, name, role, leaf in AGENTS:
-            fh.write(json.dumps(dict(id=aid, name=name, role=role, leaf=leaf + ".md", ts="2026-12-17T09:00:00Z")) + "\n")
-    with open(os.path.join(tmp, STORE, "handbacks", "reviewer-alpha.md"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("Looks right.\n\nverdict: ACCEPT\nfindings:\n")
+            fh.write(json.dumps(dict(id=aid, name=name, role=role, leaf="%s/camp/%s.md" % (MARKER, leaf), ts="2026-12-17T09:00:00+09:00")) + "\n")
+    with open(os.path.join(tmp, STORE, "handbacks", "reviewer-alpha.md"), "wb") as fh:
+        fh.write(section("r1", "murmuration-software:reviewer", "Looks right.\n\nverdict: ACCEPT\n"))
 
 
 def truth(tmp):
-    """What the files say, read here independently of handoff.py."""
-    status = {}
-    for line in open(os.path.join(tmp, MARKER, "camp", "README.md"), encoding="utf-8"):
-        m = re.match(r"^\| `(\w+)\.md` \| Leaf Task \| ([^|]+?) \|", line)
-        if m:
-            status[m.group(1)] = m.group(2)
+    """What the files say, read here independently of handoff.py and of the resume brief."""
     reg = [json.loads(x) for x in open(os.path.join(tmp, STORE, "agents.jsonl"), encoding="utf-8")]
-    closed = {f[:-3] for f in os.listdir(os.path.join(tmp, STORE, "handbacks")) if re.search(r"^verdict: \w", open(os.path.join(tmp, STORE, "handbacks", f), encoding="utf-8").read(), re.M)}
-    return dict(in_progress=sorted(n for n, s in status.items() if s == "In Progress"), planned=sum(s == "Planned" for s in status.values()), done=sum(s == "Done" for s in status.values()),
-                open_reviews=sorted(a["name"] for a in reg if a["role"].endswith("reviewer") and a["name"] not in closed), registry=sorted(a["name"] for a in reg))
+    closed = {f[:-3] for f in os.listdir(os.path.join(tmp, STORE, "handbacks")) if b"verdict: " in open(os.path.join(tmp, STORE, "handbacks", f), "rb").read()}
+    return dict(in_progress=sorted(n for n, s in LEAVES.items() if s == "inprogress"), planned=sum(s == "planned" for s in LEAVES.values()), done=sum(s == "done" for s in LEAVES.values()),
+                open_reviews=sorted(a["name"] for a in reg if "review" in a["role"] and a["name"] not in closed), registry=sorted(a["name"] for a in reg))
+
+
+def from_brief(text):
+    """The answers read out of the SessionStart brief (what a lead resumed by compaction sees)."""
+    part = lambda head: (re.search(r"^## %s.*?\n(.*?)(?=^## |\Z)" % head, text, re.M | re.S) or [None, ""])[1]
+    count = lambda word: sum(int(n) for n in re.findall(r"(\d+) %s" % word, part("Roadmap")))
+    return dict(in_progress=sorted(os.path.basename(x)[:-3] for x in re.findall(r"^\s+in progress: (\S+)", part("Roadmap"), re.M)), planned=count("planned"), done=count("done"),
+                open_reviews=sorted(re.findall(r"^- (\S+) \(", part("Open reviews"), re.M)), registry=sorted(re.findall(r"^- (\S+) \[", part("Agents"), re.M)))
 
 
 def score(answer, want):
@@ -164,15 +185,37 @@ def main(argv):
             failures.append("scorer: a note without its registry still scored full")
         print("%s scorer is not a tautology" % ("FAIL" if failures and failures[-1].startswith("scorer") else "PASS"))
 
-        # 4. compact mode: the SessionStart brief
-        brief = run_script("resume_brief.py", [], tmp, stdin=json.dumps(dict(cwd=tmp, source="compact"))).stdout
-        if not brief.strip():
-            print("PENDING compact brief: the software resume-brief provider is not in this tree (software_hooks); the PreCompact keep-list does not exist either")
-        else:
-            lacking = [k for k, v in want.items() if isinstance(v, list) and any(n not in brief for n in v)]
-            if lacking:
-                failures.append("compact brief lacks %s" % lacking)
-            print("%s compact brief carries the same state" % ("FAIL" if lacking else "PASS"))
+        # 4. auto-compaction fires first: below handoff_at there is no notice, and the SessionStart brief reloads the state, in both modes
+        for mode in ("handoff", "compact"):
+            policy(tmp, **{"lead.handoff_at": 150000, "lead.continuity": mode})
+            if budget(tmp, record(tmp, 120000, session="e2e-3-" + mode)) is not None:
+                failures.append("compaction (%s): a notice came below the threshold" % mode)
+            brief = run_script("resume_brief.py", [], tmp, stdin=json.dumps(dict(cwd=tmp, source="compact"))).stdout
+            got = from_brief(brief)
+            ok = score(got, want)
+            if len(ok) != len(want):
+                failures.append("compaction (%s): right on %s of %s; wanted %r, got %r" % (mode, ok, list(want), want, got))
+            print("%s compact brief, %s mode: %d of %d answers match the files" % ("PASS" if len(ok) == len(want) else "FAIL", mode, len(ok), len(want)))
+        shutil.rmtree(os.path.join(tmp, ".murmuration"))
+        print("GAP decisions: no file holds the lead's decisions, so the compact brief cannot return them (the compaction summary and the hand-off note carry them); PreCompact: the plugin has no such hook")
+
+        # 5. the ledger reads the log that holds the hand-off lines
+        before = open(os.path.join(tmp, STORE, "harness.jsonl"), encoding="utf-8").read()
+        events = sorted({json.loads(x)["event"] for x in before.splitlines()})
+        led = run_script("ledger.py", ["--lab", tmp, "restart", "e2e-1", os.path.join(tmp, "main.jsonl"), "--brief-tokens", "160", "--brief-files", "1"], tmp)
+        shown = run_script("ledger.py", ["--lab", tmp, "show"], tmp)
+        read = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ledger; r, bad = ledger.read_log(sys.argv[2]); print(len(r), bad)", SCRIPTS, os.path.join(tmp, STORE)],
+                              capture_output=True, text=True, env=env_for())
+        total = len(before.splitlines())
+        problems = []
+        if "handoff" not in events or "restart" not in events:
+            problems.append("the log lacks the hand-off lines: %s" % events)
+        if led.returncode or shown.returncode or json.loads(shown.stdout or "{}").get("lines_not_read") != 0:
+            problems.append("ledger: %s %s %s" % (led.stderr[-200:], shown.stderr[-200:], shown.stdout[-200:]))
+        if read.stdout.split() != [str(total), "0"]:
+            problems.append("ledger.read_log read %r of %d lines" % (read.stdout, total))
+        failures += problems
+        print("%s ledger reads a harness.jsonl with %s" % ("FAIL" if problems else "PASS", "+".join(events)))
     except RuntimeError:
         pass
     finally:

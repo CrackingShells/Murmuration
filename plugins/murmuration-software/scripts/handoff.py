@@ -6,9 +6,7 @@
     handoff.py --selftest
 
 `write` assembles `<store>/handoffs/<UTC timestamp>.md` under the brief contract (skills/brief-contract): the lead gives the four parts
-(goal, decisions already made, constraints, when done) and the colgrep pointers; the script adds what the files hold: roadmap status (the
-Nodes tables under the profile's `marker` folder), the agent registry (`<store>/agents.jsonl`) and open reviews (registry reviewers whose
-hand-back in `<store>/handbacks/` has no `verdict:` line). What does not exist yet is named in the note as missing, never invented. The note is
+(goal, decisions already made, constraints, when done) and the colgrep pointers; the script adds what the files hold: roadmap status, the agent registry (`<store>/agents.jsonl`) and open reviews, all read with the SessionStart resume brief's own functions (`resume_brief.roadmap_status`, `read_registry`, `has_verdict`), so the note and the compact brief agree. What does not exist yet is named in the note as missing, never invented. The note is
 refused (nothing written, exit 1) when a part is empty or when it names a file that is neither an `--artefact` nor a `--contract`.
 
 `start` prints the first message for the new lead and, per host, how to start from it (`claude "<message>"`, `codex "<message>"`,
@@ -31,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("CLAUDE_PLUGIN_ROOT", os.path.dirname(HERE))   # this script belongs to the software plugin: its profile, not the research fallback
 sys.path.insert(0, HERE)
 import handback  # noqa: E402  (a sibling script: the plugin's profile and the harness log)
+import resume_brief  # noqa: E402  (a sibling script: the roadmap walk, the registry reader and the verdict rule the SessionStart brief uses)
 
 REGISTRY = "agents.jsonl"
 HANDOFFS = "handoffs"
@@ -41,9 +40,7 @@ FIRST_MESSAGE = ("You are the new lead of this project. Read the hand-off note %
 EXTENSIONS = "py|rs|md|json|jsonl|toml|sh|ps1|ts|tsx|js|yml|yaml|txt|cfg|lock|html|css|c|h|cpp|go|java|rb"
 FILE_TOKEN = re.compile(r"(?<![\w/.-])[\w.-]+(?:/[\w.-]+)*\.(?:%s)\b" % EXTENSIONS)
 URL = re.compile(r"\w+://\S+")
-ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|([^|]*)\|([^|]*)\|")
-VERDICT = re.compile(r"^verdict:[ \t]*(ACCEPT|FIX|DRIFT|OVER-DEFENCE|ESCALATE)[ \t]*$", re.M)
-MAX_README, MAX_LINES, MAX_AGENTS = 60, 24, 25
+MAX_AGENTS = 25
 HOSTS = {
     "claude": ("Claude Code CLI", [("interactive", "claude %(m)s"), ("headless", "claude -p %(m)s")]),
     "codex": ("Codex", [("interactive", "codex %(m)s"), ("headless", "codex exec %(m)s")]),
@@ -77,82 +74,42 @@ def store(root):
 
 
 def node_name(raw):
-    """A node as the Nodes table names it, without its folder slash or `.md`: a name, never a file."""
-    name = raw.strip().rstrip("/")
+    """A node as the roadmap names it, without its folder, slash or `.md`: a name, never a file."""
+    name = os.path.basename(str(raw).strip().rstrip("/"))
     return name[:-3] if name.endswith(".md") else name
 
 
 def roadmap_lines(root):
-    """(lines, missing): one line per campaign README under the marker folder: counts by status, then the in-progress and blocked nodes."""
-    base = os.path.join(root, profile()["marker"])
-    if not os.path.isdir(base):
-        return [], "no %s folder: the project has no roadmap yet" % profile()["marker"]
-    out, seen = [], 0
-    for folder, dirs, files in os.walk(base):
-        dirs.sort()
-        if "README.md" not in files:
-            continue
-        seen += 1
-        if seen > MAX_README:
-            out.append("... more campaign folders than the note lists")
-            break
-        count, names = {}, {"inprogress": [], "blocked": []}
-        try:
-            with open(os.path.join(folder, "README.md"), encoding="utf-8") as fh:
-                rows = [m for m in (ROW.match(line) for line in fh) if m]
-        except (OSError, UnicodeDecodeError):
-            continue
-        for m in rows:
-            status = m.group(3)
-            key = ("done" if "Done" in status else "inprogress" if "In Progress" in status else "blocked" if "Blocked" in status
-                   else "planned" if "Planned" in status else "other")
-            count[key] = count.get(key, 0) + 1
-            if key in names:
-                names[key].append(node_name(m.group(1)))
-        if not rows:
-            continue
-        rel = os.path.relpath(folder, base).replace(os.sep, "/")
-        line = "- %s: %s" % ("(root)" if rel == "." else rel, ", ".join("%d %s" % (count[k], k.replace("inprogress", "in progress")) for k in ("done", "inprogress", "blocked", "planned", "other") if k in count))
-        for k, label in (("inprogress", "in progress"), ("blocked", "blocked")):
-            if names[k]:
-                line += "; %s: %s" % (label, ", ".join(names[k]))
+    """(lines, missing): one line per campaign, from the resume brief's own roadmap walk (`resume_brief.roadmap_status`): counts by status, then the leaves in progress by name."""
+    status, why = resume_brief.roadmap_status(root, profile()["marker"])
+    if status is None:
+        return [], why
+    out = []
+    for camp, info in status.items():
+        counts = ", ".join("%d %s" % (n, k) for k, n in sorted(info["counts"].items())) or "no leaves"
+        line = "- %s: %s" % (camp, counts)
+        if info["open"]:
+            line += "; in progress: " + ", ".join(node_name(x) for x in info["open"])
+        if info["note"]:
+            line += " (%s)" % info["note"]
         out.append(line)
-    return out, None if out else "the %s folder holds no Nodes table" % profile()["marker"]
+    return out, None if out else "no campaign under %s" % profile()["marker"]
 
 
 def registry(root):
-    """(agents, missing): the registry's latest line per agent id, in file order; each dict has name, role, leaf."""
-    path = os.path.join(store(root), REGISTRY)
-    if not os.path.isfile(path):
+    """(agents, missing): the registry lines (`<store>/agents.jsonl`: id, name, role, leaf, ts) as the resume brief reads them."""
+    if not os.path.isfile(os.path.join(store(root), REGISTRY)):
         return [], "no agent registry yet (the software plugin's SubagentStart hook writes it)"
-    seen = {}
-    try:
-        with open(path, encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(rec, dict) and isinstance(rec.get("name") or rec.get("id"), str):
-                    seen[rec.get("id") or rec["name"]] = rec
-    except (OSError, UnicodeDecodeError):
-        return [], "the agent registry cannot be read"
-    return list(seen.values()), None
+    return resume_brief.read_registry(root, profile()["store"]), None
 
 
 def short_role(role):
     return str(role or "?").rsplit(":", 1)[-1]
 
 
-def verdict_of(root, name):
-    """The last verdict word in the agent's hand-back file, or None."""
-    safe = re.sub(r"[^\w.-]", "_", str(name))
-    try:
-        with open(os.path.join(store(root), "handbacks", safe + ".md"), encoding="utf-8", errors="replace") as fh:
-            found = VERDICT.findall(fh.read())
-    except OSError:
-        return None
-    return found[-1] if found else None
+def is_open_review(root, agent):
+    """The resume brief's rule: a registered agent whose role has `review` in it and whose hand-back holds no verdict."""
+    return "review" in str(agent.get("role", "")) and not resume_brief.has_verdict(root, agent)
 
 
 def bullets(items):
@@ -181,7 +138,7 @@ def assemble(root, goal, decisions, constraints, done, finds, artefacts, contrac
     if reg_missing:
         out += ["## Open reviews", "Unknown: " + reg_missing, ""]
     else:
-        pending = [a for a in agents if short_role(a.get("role")) == "reviewer" and not verdict_of(root, a.get("name") or a.get("id"))]
+        pending = [a for a in agents if is_open_review(root, a)]
         out += ["## Open reviews", bullets("%s (leaf %s)" % (a.get("name") or a.get("id"), node_name(os.path.basename(str(a.get("leaf") or "?")))) for a in pending) if pending
                 else "none: every registered reviewer has a verdict", ""]
     if reg_missing:
@@ -345,21 +302,34 @@ def selftest():
     import tempfile
     import datetime
 
+    fake = os.path.join(tempfile.mkdtemp(prefix="handoff-rdm-"), "fake-rdm.sh")   # the resume brief's own stand-in for the roadmap tool: a leaf's status is the word after `status:`
+    with open(fake, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(resume_brief.FAKE_TOOL)
+    resume_brief.roadmap_tool = lambda: fake
+
+    def handback_section(aid, kind, text):
+        body = text.encode("utf-8")
+        return ("## hand-back 1 | 2026-12-17T10:00:00+00:00 | agent_id=%s type=%s event=SubagentStop status=delivered bytes=%d sha256=%s\n%s\n\n" % (aid, kind, len(body), "0" * 12, handback.FRAME)).encode("utf-8") + body + b"\n"
+
     def project(with_registry=True, with_roadmap=True):
         tmp = tempfile.mkdtemp(prefix="handoff-")
         marker, st = profile()["marker"], profile()["store"]
         os.makedirs(os.path.join(tmp, st, "handbacks"))
         if with_roadmap:
-            os.makedirs(os.path.join(tmp, marker, "camp", "next"))
+            os.makedirs(os.path.join(tmp, marker, "camp"))
             with open(os.path.join(tmp, marker, "camp", "README.md"), "w", encoding="utf-8") as fh:
-                fh.write("## Nodes\n| Node | Type | Status |\n|:--|:--|:--|\n| `next/` | Directory | Planned |\n| `alpha.md` | Leaf Task | Done |\n| `beta.md` | Leaf Task | In Progress |\n| `gamma.md` | Leaf Task | Blocked |\n")
+                fh.write("# camp\n")
+            for name, status in (("alpha", "done"), ("beta", "in progress"), ("gamma", "blocked"), ("delta", "planned")):
+                with open(os.path.join(tmp, marker, "camp", name + ".md"), "w", encoding="utf-8") as fh:
+                    fh.write("# leaf\nstatus: %s\n" % status)
         if with_registry:
             with open(os.path.join(tmp, st, REGISTRY), "w", encoding="utf-8") as fh:
-                for rec in ({"id": "a1", "name": "implementer-beta", "role": "murmuration-software:implementer", "leaf": "beta.md"},
-                            {"id": "r1", "name": "reviewer-alpha", "role": "reviewer", "leaf": "alpha"}, {"id": "r2", "name": "reviewer-beta", "role": "reviewer", "leaf": "beta"}):
+                for rec in ({"id": "a1", "name": "implementer-beta", "role": "implementer", "leaf": marker + "/camp/beta.md", "ts": "t"},
+                            {"id": "r1", "name": "reviewer-alpha", "role": "reviewer", "leaf": marker + "/camp/alpha.md", "ts": "t"},
+                            {"id": "r2", "name": "reviewer-beta", "role": "reviewer", "leaf": None, "ts": "t"}):
                     fh.write(json.dumps(rec) + "\n")
-            with open(os.path.join(tmp, st, "handbacks", "reviewer-alpha.md"), "w", encoding="utf-8") as fh:
-                fh.write("review text\n\nverdict: ACCEPT\nfindings:\n")
+            with open(os.path.join(tmp, st, "handbacks", "reviewer-alpha.md"), "wb") as fh:
+                fh.write(handback_section("r1", "x:reviewer", "review text\n\nverdict: ACCEPT\n"))
         return tmp
 
     parts = dict(goal="Ship the hand-off.", decisions=["Notice once per session."], constraints=["Worktree only; no push."], done=["Gates pass; report under 200 words."])
@@ -376,7 +346,7 @@ def selftest():
         assert os.path.basename(path) == "20261217T090000Z.md" and os.path.dirname(path).endswith(os.path.join(profile()["store"], HANDOFFS)), path
         text = open(path, encoding="utf-8").read()
         assert check_note(text, ["handoff.py"], ["brief-contract"]) == [], check_note(text, ["handoff.py"], ["brief-contract"])
-        for want in ("## Goal\nShip the hand-off.", "- camp: 1 done, 1 in progress, 1 blocked, 1 planned; in progress: beta; blocked: gamma", "- reviewer-beta (leaf beta)", "- implementer-beta: implementer, leaf beta",
+        for want in ("## Goal\nShip the hand-off.", "- camp: 1 blocked, 1 done, 1 in progress, 2 planned; in progress: beta", "- reviewer-beta (leaf ?)", "- implementer-beta: implementer, leaf beta",
                      "colgrep search where the budget notice fires in core/python", "- to change: handoff.py"):
             assert want in text, (want, text)
         assert "reviewer-alpha (leaf" not in text.split("## Open reviews")[1].split("##")[0], "a reviewer with a verdict is not open"
@@ -446,7 +416,7 @@ def selftest():
     root = project(with_registry=False, with_roadmap=False)
     try:
         text = open(write(root), encoding="utf-8").read()
-        assert "Missing: no %s folder" % profile()["marker"] in text and "Missing: no agent registry yet" in text and "Unknown: no agent registry" in text, text
+        assert "Missing: %s cannot be read" % profile()["marker"] in text and "Missing: no agent registry yet" in text and "Unknown: no agent registry" in text, text
         assert check_note(text, ["handoff.py"], ["brief-contract"]) == []
         assert latest_note(root) and start_command(root, latest_note(root), "codex")["forms"]
     finally:
