@@ -10,6 +10,7 @@
     "$schema": {"type": "string"},
     "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "prefix": {"type": "string", "pattern": "^[a-z][a-z0-9-]*:$"},
+    "prefix_aliases": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*:$"}, "description": "Older agent type prefixes the hooks still budget as this plugin's, for the one release after a rename. Remove the key in the next minor release."},
     "marker": {"type": "string", "pattern": "\\S", "description": "The folder whose presence makes a directory a project of this plugin."},
     "store": {"type": "string", "pattern": "\\S", "description": "The folder, under the project, where the hooks keep their records (log, hand-backs, state)."},
     "scratch": {"type": "string", "pattern": "\\S", "description": "The folder, under the project, that the start note names as the agents' scratch space."},

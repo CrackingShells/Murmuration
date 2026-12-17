@@ -73,7 +73,7 @@ Report the script's output in a few lines, then:
 
 - **After an initialization,** tell the user exactly what the script printed under "Next:": how
   to open a session as the research PI, in one of two ways. Either start
-  `claude --agent murmuration:research-pi`, or add the line `"agent": "murmuration:research-pi"`
+  `claude --agent murmuration-research:research-pi`, or add the line `"agent": "murmuration-research:research-pi"`
   to `.claude/settings.local.json` and start `claude`. When the plugin is loaded from a folder and
   not installed, the script adds `--plugin-dir <path>` to both commands (after `--agent …` in the
   first, after `claude` in the second); when it is installed, plain `claude` (the script prints
@@ -88,5 +88,28 @@ Report the script's output in a few lines, then:
   instructions say you lead a Murmuration research team), read the new entry in
   `__statera__/user_words.md` and decide whether it changes the current wave. Otherwise a new
   session in this folder will pick it up.
+
+## 4. An agent line from before the rename
+
+The plugin was called `murmuration` before it became `murmuration-research`. A lab made then may hold
+`"agent": "murmuration:research-pi"` in `.claude/settings.local.json`. It still works for one release;
+the script reports it, in its output, whenever it runs, and never rewrites it unasked.
+
+If the script's output reports that line, show the user the exact change and ask whether to make
+it:
+
+> `.claude/settings.local.json`: `"agent": "murmuration:research-pi"` becomes
+> `"agent": "murmuration-research:research-pi"`. That one string changes and nothing else in the
+> file. Shall I rewrite it?
+
+Wait for the answer. Only on a clear yes run:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/lab_init.py" --migrate </dev/null
+```
+
+and report its one line. On no, or no answer, change nothing and do not ask again in this run. A
+shared `.claude/settings.json` that holds the old line is never rewritten; tell the user to change it
+themselves. The new name takes effect in a new session.
 
 Do not start the research yourself.

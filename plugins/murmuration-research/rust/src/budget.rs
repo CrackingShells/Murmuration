@@ -782,7 +782,7 @@ fn bind(ev: &Ev, root: &str, _now: f64) -> R<Option<String>> {
     let (Some(aid), Some(tuid)) = (&ev.answer_agent, &ev.tool_use_id) else {
         return Ok(None);
     };
-    if !text::starts(&kind, &profile::get().prefix) || tuid.is_empty() {
+    if profile::get().prefix_len_of(&kind).is_none() || tuid.is_empty() {
         return Ok(None);
     }
     let aid = path_text(aid)?;
@@ -838,10 +838,10 @@ fn dispatch(ev: &Ev, root: &str, now: f64) -> R<Option<String>> {
         None => Vec::new(),
     };
     let prof = profile::get();
-    if !text::starts(&kind, &prof.prefix) {
+    let Some(skip) = prof.prefix_len_of(&kind) else {
         return Ok(None);
-    }
-    let role = text::string(&kind[prof.prefix_len..]);
+    };
+    let role = text::string(&kind[skip..]);
     let prompt = truthy_text(tin.get("prompt"))?.cloned().unwrap_or_default();
     let (b, b_set) = budget_for(&role, &prompt)?;
     let (t, t_set) = time_for(&role, &prompt)?;
@@ -1177,7 +1177,10 @@ pub(crate) fn run(v: &Value) -> R<Option<String>> {
         }
     }
     let role = match (&ev.agent_type, &ev.agent_id) {
-        (Some(t), Some(_)) if text::starts(t, &profile::get().prefix) && t.len() > profile::get().prefix_len => text::string(&t[profile::get().prefix_len..]),
+        (Some(t), Some(_)) => match profile::get().prefix_len_of(t) {
+            Some(n) if t.len() > n => text::string(&t[n..]),
+            _ => return Ok(None),
+        },
         _ => return Ok(None),
     };
     let Some(root) = root else {

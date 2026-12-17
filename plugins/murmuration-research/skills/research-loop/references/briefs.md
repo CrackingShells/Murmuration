@@ -40,10 +40,10 @@ them.
 
 | Role | Agent type | Budget | Time | Add to the brief |
 |:--|:--|:--|:--|:--|
-| explorer | `murmuration:explorer` | `Budget: USD 3` | `Time: min 20` | The direction, deliberately loose and small enough for one probe; "if you leave the brief, say where and why in your first line" |
-| author | `murmuration:author` | `Budget: USD 3` | `Time: min 20` | The claim id (`wNN-cK`); the hunch to harden; proof or experiment; the name the verifier will have |
-| reproducer | `murmuration:reproducer` | `Budget: USD 2` | `Time: min 15` | The claim id; the author's name |
-| proof-adversary | `murmuration:proof-adversary` | `Budget: USD 2` | `Time: min 15` | The claim id; the author's name |
+| explorer | `murmuration-research:explorer` | `Budget: USD 3` | `Time: min 20` | The direction, deliberately loose and small enough for one probe; "if you leave the brief, say where and why in your first line" |
+| author | `murmuration-research:author` | `Budget: USD 3` | `Time: min 20` | The claim id (`wNN-cK`); the hunch to harden; proof or experiment; the name the verifier will have |
+| reproducer | `murmuration-research:reproducer` | `Budget: USD 2` | `Time: min 15` | The claim id; the author's name |
+| proof-adversary | `murmuration-research:proof-adversary` | `Budget: USD 2` | `Time: min 15` | The claim id; the author's name |
 
 Dispatch the author first and the verifier after the claim file exists, as set out in the
 research-loop skill ("Author and verifier, in order").

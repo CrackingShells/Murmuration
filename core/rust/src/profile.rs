@@ -18,7 +18,9 @@ const MARKER: &str = "profile.logged";
 const NONE: u8 = 0;
 const REPORT: u8 = 1;
 const LEAF_REPORT: u8 = 2;
-const RESEARCH_PREFIX: &str = "murmuration:";
+const RESEARCH_PREFIX: &str = "murmuration-research:";
+/// The pre-rename prefix, kept as an alias for one release (`prefix_aliases` in the research profile).
+const RESEARCH_ALIASES: [&str; 1] = ["murmuration:"];
 const RESEARCH_MARKER: &str = "__statera__";
 const RESEARCH_STORE: &str = "__statera__";
 const RESEARCH_SCRATCH: &str = "__instrumenta__";
@@ -30,8 +32,8 @@ const RESEARCH_ROLES: [(&str, f64, f64, u8); 4] = [("explorer", 3.0, 20.0, REPOR
 pub(crate) struct Profile {
     /// The agent type prefix, such as `<name>:`.
     pub prefix: String,
-    /// The prefix's length in characters.
-    pub prefix_len: usize,
+    /// The older prefixes (`prefix_aliases`) the hooks still take as this plugin's.
+    pub aliases: Vec<String>,
     /// The folder whose presence makes a directory a lab.
     pub marker: String,
     /// The folder under the lab where the records go.
@@ -51,7 +53,7 @@ impl Profile {
         let roles = RESEARCH_ROLES.iter().map(|(r, b, t, c)| ((*r).to_string(), *b, *t, *c)).collect();
         Self {
             prefix: RESEARCH_PREFIX.to_string(),
-            prefix_len: text(RESEARCH_PREFIX).len(),
+            aliases: RESEARCH_ALIASES.iter().map(|a| (*a).to_string()).collect(),
             marker: RESEARCH_MARKER.to_string(),
             store: RESEARCH_STORE.to_string(),
             scratch: RESEARCH_SCRATCH.to_string(),
@@ -77,14 +79,20 @@ impl Profile {
         self.role(role).map_or(self.other.1, |r| r.2)
     }
 
-    /// True when `agent_type` is `<prefix><role>` for a role whose hand-back needs a report.
-    pub(crate) fn needs_report(&self, agent_type: &[u32]) -> bool {
-        text::starts(agent_type, &self.prefix) && self.role(&text::string(&agent_type[self.prefix_len..])).is_some_and(|r| r.3 == REPORT)
+    /// The length in characters of the prefix, or of the first alias, that `agent_type` starts with; None when it starts with none of them.
+    /// The prefix is tried first; a prefix ends with `:`, so no prefix is the start of another.
+    pub(crate) fn prefix_len_of(&self, agent_type: &[u32]) -> Option<usize> {
+        std::iter::once(&self.prefix).chain(self.aliases.iter()).find(|p| text::starts(agent_type, p)).map(|p| text(p).len())
     }
 
-    /// True when `agent_type` is `<prefix><role>` for a role whose hand-back needs the leaf report its brief names.
+    /// True when `agent_type` is `<prefix><role>` (or `<alias><role>`) for a role whose hand-back needs a report.
+    pub(crate) fn needs_report(&self, agent_type: &[u32]) -> bool {
+        self.prefix_len_of(agent_type).is_some_and(|n| self.role(&text::string(&agent_type[n..])).is_some_and(|r| r.3 == REPORT))
+    }
+
+    /// True when `agent_type` is `<prefix><role>` (or `<alias><role>`) for a role whose hand-back needs the leaf report its brief names.
     pub(crate) fn needs_leaf_report(&self, agent_type: &[u32]) -> bool {
-        text::starts(agent_type, &self.prefix) && self.role(&text::string(&agent_type[self.prefix_len..])).is_some_and(|r| r.3 == LEAF_REPORT)
+        self.prefix_len_of(agent_type).is_some_and(|n| self.role(&text::string(&agent_type[n..])).is_some_and(|r| r.3 == LEAF_REPORT))
     }
 }
 
@@ -109,6 +117,11 @@ fn parse(raw: &[u8]) -> Option<Profile> {
     let data = json::loads_strict(std::str::from_utf8(raw).ok()?).ok()?;
     let (name, prefix) = (named(data.get("name"))?, named(data.get("prefix"))?);
     let (marker, store, scratch) = (named(data.get("marker"))?, named(data.get("store"))?, named(data.get("scratch"))?);
+    let aliases = match data.get("prefix_aliases") {
+        None => Vec::new(),
+        Some(Value::Arr(items)) => items.iter().map(|a| named(Some(a))).collect::<Option<Vec<_>>>()?,
+        Some(_) => return None,
+    };
     let other = data.get("other_role")?;
     let other = (number(other.get("budget_usd"))?, number(other.get("time_min"))?);
     let Some(Value::Obj(table)) = data.get("roles") else {
@@ -127,7 +140,7 @@ fn parse(raw: &[u8]) -> Option<Profile> {
     if roles.is_empty() || name.is_empty() {
         return None;
     }
-    Some(Profile { prefix_len: text(&prefix).len(), prefix, marker, store, scratch, other, roles, problem: None, cause: "", path: String::new() })
+    Some(Profile { aliases, prefix, marker, store, scratch, other, roles, problem: None, cause: "", path: String::new() })
 }
 
 /// The profile at `path` (absolute), or the research defaults with the reason.
@@ -199,7 +212,7 @@ mod tests {
         d.to_string_lossy().into_owned()
     }
 
-    const GOOD: &str = r#"{"name": "lab", "prefix": "lab:", "marker": "__m__", "store": "__s__", "scratch": "__x__", "other_role": {"budget_usd": 1, "time_min": 4},
+    const GOOD: &str = r#"{"name": "lab", "prefix": "lab:", "prefix_aliases": ["old:"], "marker": "__m__", "store": "__s__", "scratch": "__x__", "other_role": {"budget_usd": 1, "time_min": 4},
         "roles": {"scribe": {"budget_usd": 5, "time_min": 7.5, "handback_check": "report"}, "judge": {"budget_usd": 1, "time_min": 2, "handback_check": "none"}}}"#;
 
     #[test]
@@ -210,6 +223,7 @@ mod tests {
         assert_eq!((p.marker.as_str(), p.store.as_str(), p.scratch.as_str()), ("__m__", "__s__", "__x__"));
         assert_eq!((p.usd("scribe"), p.minutes("scribe"), p.usd("judge"), p.usd("nobody"), p.minutes("nobody")), (5.0, 7.5, 1.0, 1.0, 4.0));
         assert!(p.needs_report(&text("lab:scribe")) && !p.needs_report(&text("lab:judge")) && !p.needs_report(&text("lab:nobody")) && !p.needs_report(&text("murmuration:scribe")));
+        assert!(p.needs_report(&text("old:scribe")) && !p.needs_report(&text("old:judge")) && p.prefix_len_of(&text("lab:x")) == Some(4) && p.prefix_len_of(&text("old:x")) == Some(4) && p.prefix_len_of(&text("lab")).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -227,12 +241,14 @@ mod tests {
         let dup = GOOD.replace(r#""name": "lab""#, r#""name": "lab", "name": "x""#);
         let nan = GOOD.replace("5,", "NaN,");
         let no_other = GOOD.replace("other_role", "other");
+        let bad_alias = GOOD.replace(r#"["old:"]"#, r#""old:""#);
+        let bad_alias_item = GOOD.replace(r#"["old:"]"#, "[3]");
         let zero = GOOD.replace(r#""budget_usd": 5"#, r#""budget_usd": 0"#);
-        for (n, body) in ["{not json", "[]", &dup, &nan, &no_other, &zero, r#"{"name": "x", "prefix": "x:", "roles": {}}"#].iter().enumerate() {
+        for (n, body) in ["{not json", "[]", &dup, &nan, &no_other, &zero, &bad_alias, &bad_alias_item, r#"{"name": "x", "prefix": "x:", "roles": {}}"#].iter().enumerate() {
             let d = dir(&format!("bad{n}"), Some(body.as_bytes()));
             let p = load_profile(Some(&d));
             assert_eq!((p.problem, p.prefix.as_str(), p.usd("explorer"), p.minutes("nobody")), (Some("unreadable"), RESEARCH_PREFIX, 3.0, 15.0), "{body}");
-            assert!(p.needs_report(&text("murmuration:explorer")) && !p.needs_report(&text("murmuration:author")));
+            assert!(p.needs_report(&text("murmuration-research:explorer")) && p.needs_report(&text("murmuration:explorer")) && !p.needs_report(&text("murmuration:author")));
             std::fs::remove_dir_all(d).unwrap();
         }
         let d = dir("none", None);

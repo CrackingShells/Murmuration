@@ -27,8 +27,8 @@ def entry(event):
     aid, kind = event.get("agent_id"), event.get("agent_type")
     if event.get("hook_event_name") != "SubagentStart" or not isinstance(aid, str) or not aid or any(c in aid for c in "/\\\x00"):
         return None
-    prefix = handback.hook_profile()["prefix"]
-    role = kind[len(prefix):] if isinstance(kind, str) and kind.startswith(prefix) else (kind if isinstance(kind, str) else "")
+    part = handback.role_part(kind)
+    role = part if part is not None else (kind if isinstance(kind, str) else "")
     import datetime
     return dict(id=aid, name=handback.agent_name(event), role=role, leaf=handback.brief_line(event, "leaf"), ts=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
 
@@ -125,7 +125,7 @@ def selftest():
                 [sys.executable, os.path.abspath(__file__)], input=json.dumps(dict(cwd=tmp, **dict(dict(agent_type="x"), **kw))), capture_output=True, text=True, encoding="utf-8")
         assert open(os.path.join(tmp, store, FILE), "rb").read() == before, "only a SubagentStart of an agent with an id is kept"
         before = open(os.path.join(tmp, store, FILE), "rb").read()
-        for kind in ("murmuration-research:explorer", "other:builder", "x:y"):
+        for kind in ("murmuration-lab:explorer", "other:builder", "x:y"):
             start("f-" + kind[:5], "Your name is somebody.\n", kind)
         assert open(os.path.join(tmp, store, FILE), "rb").read() == before, "another family's agents are not registered"
         start("a-bi", "Your name is explorer-1.\n", "Explore")

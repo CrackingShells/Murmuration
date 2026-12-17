@@ -15,23 +15,27 @@ colleagues who explore, prove, measure and check each other's work.
 | reproducer | Sonnet | Verifies empirical claims independently, then questions the author |
 | proof-adversary | Sonnet | Verifies proofs and exact claims independently, then questions the author |
 
+## The plugin was renamed
+
+Until version 0.3.3 this plugin was `murmuration` (agents `murmuration:<role>`). It is now `murmuration-research` (agents `murmuration-research:<role>`). The Nest marketplace carries a `renames` entry, so an install enabled as `murmuration@cracking-shells` moves to the new name by itself. The hooks still budget agents typed `murmuration:<role>` for one release, through `prefix_aliases` in `profile.json`; the alias goes in the next minor release. Run `/lab` in a lab made before the rename: it offers to rewrite `"agent": "murmuration:research-pi"` in `.claude/settings.local.json`.
+
 ## Install on macOS
 
-Murmuration is listed in the CrackingShells Nest marketplace as `murmuration@cracking-shells`.
+Murmuration is listed in the CrackingShells Nest marketplace as `murmuration-research@cracking-shells`.
 Install it in each research project, at project scope, from that project's folder:
 
 ```bash
 claude plugin marketplace add CrackingShells/Nest
-claude plugin install murmuration@cracking-shells --scope project
+claude plugin install murmuration-research@cracking-shells --scope project
 ```
 
 Or, inside Claude Code (2.1.275 or later), in one step:
 
 ```
-/plugin install murmuration --marketplace CrackingShells/Nest
+/plugin install murmuration-research --marketplace CrackingShells/Nest
 ```
 
-Project scope writes `"murmuration@cracking-shells": true` under `enabledPlugins` in the project's
+Project scope writes `"murmuration-research@cracking-shells": true` under `enabledPlugins` in the project's
 `.claude/settings.json`. Commit that file, and clones and worktrees of the project load the plugin
 too. To let them find the marketplace on a machine that does not know it yet, add it with
 `--scope project` as well.
@@ -41,7 +45,7 @@ folder that holds `__statera__/`, so at user scope every session on the machine 
 nothing.
 
 The first session after the install copies the compiled hook binary for your machine into the
-plugin's data folder (`~/.claude/plugins/data/murmuration-cracking-shells/bin/`) after checking it
+plugin's data folder (`~/.claude/plugins/data/murmuration-research-cracking-shells/bin/`) after checking it
 against `bin/manifest.json`. If no binary fits, the Python hooks run instead.
 
 ## Hardening
@@ -69,8 +73,8 @@ settings files still wait for your approval.
 
    It never writes `.claude/settings.json` and never sets the session's main agent.
 2. Open a new session in that folder as the principal investigator, in either of two ways:
-   - start `claude --agent murmuration:research-pi`;
-   - or add `"agent": "murmuration:research-pi"` to `.claude/settings.local.json`, so every new
+   - start `claude --agent murmuration-research:research-pi`;
+   - or add `"agent": "murmuration-research:research-pi"` to `.claude/settings.local.json`, so every new
      session there opens as the principal investigator. In the Claude desktop app this is the
      way: its `@` agent menu offers only agents kept as files in `~/.claude/agents/` or
      `.claude/agents/`, so it does not list plugin agents.
@@ -80,7 +84,7 @@ settings files still wait for your approval.
 
 ## MCP server
 
-The plugin ships a read-only MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration`. Its tools: `status` (spend per agent from the budget hook's records, the policy keys the project overrides), `policy_show` (the merged policy with sources) and `cost_predict` (the cost model's prediction for a topology). It writes nothing; the hooks stay the only thing that pushes notices.
+The plugin ships a read-only MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration-research`. Its tools: `status` (spend per agent from the budget hook's records, the policy keys the project overrides), `policy_show` (the merged policy with sources) and `cost_predict` (the cost model's prediction for a topology). It writes nothing; the hooks stay the only thing that pushes notices.
 
 Each host reads its own file, and the two files differ on purpose:
 
@@ -96,7 +100,7 @@ Expansion of `${PLUGIN_ROOT}` by the non-Claude hosts follows the specification 
 
 ```bash
 claude plugin marketplace update cracking-shells
-claude plugin update murmuration@cracking-shells --scope project
+claude plugin update murmuration-research@cracking-shells --scope project
 ```
 
 Then start a new session. An update arrives only when the plugin's version number changes.

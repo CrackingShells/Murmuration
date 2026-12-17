@@ -1405,6 +1405,166 @@
    ]
   }
  },
+ "scope_current_prefix_and_alias_are_ours": {
+  "binary": {
+   "files": {
+    ".git/HEAD": "ref: refs/heads/main\n",
+    ".git/objects/.keep": "",
+    ".git/refs/heads/.keep": ""
+   },
+   "steps": [
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".git/HEAD": "ref: refs/heads/main\n",
+    ".git/objects/.keep": "",
+    ".git/refs/heads/.keep": ""
+   },
+   "steps": [
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "scope_software_ignores_the_research_names": {
+  "binary": {
+   "files": {
+    ".git/HEAD": "ref: refs/heads/main\n",
+    ".git/objects/.keep": "",
+    ".git/refs/heads/.keep": ""
+   },
+   "steps": [
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".git/HEAD": "ref: refs/heads/main\n",
+    ".git/objects/.keep": "",
+    ".git/refs/heads/.keep": ""
+   },
+   "steps": [
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    },
+    {
+     "hook": "git_guard",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git push origin main`: a subagent does not push. Safe form: report the commit SHAs to the lead, who pushes.\"}}\n"
+    }
+   ]
+  }
+ },
  "subagent_push": {
   "binary": {
    "files": {

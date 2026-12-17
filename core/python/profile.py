@@ -23,8 +23,8 @@ import stat  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 OVERRIDE_PATH = os.path.join(".murmuration", "policy.json")
 KEYWORDS = {"$schema", "$id", "$defs", "$ref", "title", "description", "type", "enum", "properties", "required",
-            "additionalProperties", "minimum", "minLength", "pattern", "minProperties", "propertyNames"}
-TYPES = {"object": dict, "string": str, "null": type(None), "boolean": bool}
+            "additionalProperties", "minimum", "minLength", "pattern", "minProperties", "propertyNames", "items"}
+TYPES = {"object": dict, "string": str, "null": type(None), "boolean": bool, "array": list}
 
 
 class ProfileError(Exception):
@@ -127,6 +127,9 @@ def check(value, schema, root, where, errors):
             errors.append("%s: empty" % where)
         if "pattern" in schema and not re.search(schema["pattern"], value):
             errors.append("%s: does not match %s" % (where, schema["pattern"]))
+    if isinstance(value, list) and "items" in schema:
+        for i, item in enumerate(value):
+            check(item, schema["items"], root, "%s[%d]" % (where, i), errors)
     if isinstance(value, dict):
         for k in schema.get("required", []):
             if k not in value:
@@ -209,7 +212,7 @@ def schema_keywords(node, found):
             if k in ("properties", "$defs"):   # the keys below these are names, not keywords
                 for sub in v.values():
                     schema_keywords(sub, found)
-            elif k in ("additionalProperties", "propertyNames") and isinstance(v, dict):
+            elif k in ("additionalProperties", "propertyNames", "items") and isinstance(v, dict):
                 schema_keywords(v, found)
     return found
 
@@ -253,6 +256,10 @@ def selftest():
         rejects(dict(profile, policy={"restart_overhead_K": src(value=3)}), "unknown key 'value'")
         rejects(dict(profile, policy={"lead.continuity": src(value="never")}), "must be one of")
         rejects({k: v for k, v in profile.items() if k != "roles"}, "missing 'roles'")
+        assert not validate(dict(profile, prefix_aliases=["old:", "older-one:"])), "aliases are an array of prefixes"
+        rejects(dict(profile, prefix_aliases="old:"), "expected array")
+        rejects(dict(profile, prefix_aliases=["old"]), "prefix_aliases[0]: does not match")
+        rejects(dict(profile, prefix_aliases=["old:", 3]), "prefix_aliases[1]: expected string")
         rejects(dict(profile, roles={"w": {"budget_usd": 1, "time_min": 1, "model": "m", "handback_check": "maybe"}}), "must be one of")
         # 3. D1 order: profile, then top-level, then per-plugin; the override's source is reported
         ov = {"policy": {"lambda": src(value=5), "restart_overhead_K": src(low=1, high=2)},
@@ -346,7 +353,8 @@ def compare_research(plugin, profile, budget):
     roles = profile["roles"]
     assert {r: v["budget_usd"] for r, v in roles.items()} == budget.DEFAULT, "budget_usd drifted from budget.DEFAULT"
     assert {r: v["time_min"] for r, v in roles.items()} == budget.TIME_DEFAULT, "time_min drifted from budget.TIME_DEFAULT"
-    assert (profile["prefix"], profile["marker"], profile["store"], profile["scratch"]) == ("murmuration:", "__statera__", "__statera__", "__instrumenta__")
+    assert (profile["prefix"], profile["marker"], profile["store"], profile["scratch"]) == ("murmuration-research:", "__statera__", "__statera__", "__instrumenta__")
+    assert profile.get("prefix_aliases") == ["murmuration:"], "the pre-rename prefix is an alias for one release (remove it in the next minor release)"
     assert [r for r, v in roles.items() if v["handback_check"] == "report"] == [budget_explorer(budget)], "handback_check drifted"
     assert (profile["other_role"]["budget_usd"], profile["other_role"]["time_min"]) == (2.0, 15.0), "the fallback for an unlisted role changed"
     assert (budget.OTHER_ROLE, budget.OTHER_TIME) == (2.0, 15.0), "budget.py does not read other_role"
@@ -367,9 +375,9 @@ def budget_explorer(budget):
 def research_profile_matches_budget_tables():
     """The research plugin's profile equals the plugin's own tables, so drift fails before the extraction. A mutated copy must fail."""
     import copy
-    plugin = os.path.normpath(os.path.join(HERE, "..", "..", "plugins", "murmuration"))
+    plugin = os.path.normpath(os.path.join(HERE, "..", "..", "plugins", "murmuration-research"))
     if not os.path.isdir(os.path.join(plugin, "scripts")):
-        return print("research_profile_matches_budget_tables: skipped (no plugins/murmuration beside core/)")
+        return print("research_profile_matches_budget_tables: skipped (no plugins/murmuration-research beside core/)")
     sys.path.insert(0, os.path.join(plugin, "scripts"))
     import budget   # an import failure fails the selftest
     profile, _ = load_profile(plugin)
@@ -383,6 +391,7 @@ def research_profile_matches_budget_tables():
         except AssertionError:
             return
         raise AssertionError("a mutated profile still matched")
+    mutated(lambda p: p.update(prefix_aliases=[]))
     mutated(lambda p: p["roles"]["author"].update(model="opus"))
     mutated(lambda p: p["roles"]["reproducer"].update(budget_usd=9.0))
     mutated(lambda p: p["roles"]["reproducer"].update(time_min=1.0))
