@@ -172,7 +172,7 @@ def _values(data):
     out = {}
     for role, v in roles.items():
         check = v["handback_check"]
-        if check not in ("report", "none"):
+        if check not in ("report", "leaf_report", "none"):
             raise ValueError("role " + role)
         out[role] = (_positive(v["budget_usd"]), _positive(v["time_min"]), check)
     other = data["other_role"]
@@ -249,6 +249,37 @@ def needs_report(agent_type):
         return False
     role = p["roles"].get(agent_type[len(p["prefix"]):])
     return bool(role) and role[2] == "report"
+
+
+def needs_leaf_report(agent_type):
+    """True when `agent_type` is `<prefix><role>` for a role whose handback_check is `leaf_report`."""
+    p = hook_profile()
+    if not isinstance(agent_type, str) or not agent_type.startswith(p["prefix"]):
+        return False
+    role = p["roles"].get(agent_type[len(p["prefix"]):])
+    return bool(role) and role[2] == "leaf_report"
+
+
+def brief_line(event, key):
+    """The value of the first `<key>: value` line in the head of the agent's brief (its transcript), or None."""
+    stem = event.get("agent_transcript_path")
+    if not stem and event.get("transcript_path") and event.get("agent_id"):
+        stem = os.path.join(event["transcript_path"][:-6], "subagents", "agent-%s.jsonl" % event["agent_id"])
+    try:
+        head = open(stem, encoding="utf-8", errors="replace").read(20000)
+    except (OSError, TypeError):
+        return None
+    if head.lstrip().startswith("{"):   # a transcript line holds the brief as JSON text: its line breaks are `\n` escapes
+        try:
+            head = "\n".join(str(loads(line.encode("utf-8")).get("message", {}).get("content", "")) for line in head.split("\n")[:3] if line.startswith("{") and line.endswith("}"))
+        except Exception:
+            pass
+    for line in head.replace("\\n", "\n").split("\n"):
+        line = line.strip().lstrip("-* ").strip()
+        if line.lower().startswith(key + ":"):
+            value = line[len(key) + 1:].strip().strip("`'\"")
+            return value or None
+    return None
 
 
 def sections(data):
@@ -408,20 +439,46 @@ def has_report(root, name):
     return any(mine.search(os.path.join(folder, f)[len(base):]) for folder, _, files in os.walk(base) for f in files)
 
 
+def leaf_report_missing(root, event):
+    """The path (relative to the lab) of the leaf report the agent's brief names (a `report:` line) when no such file is there yet; else None. A path that leaves the lab is not read."""
+    rel = brief_line(event, "report")
+    if not rel or os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
+        return None
+    try:
+        return None if os.path.getsize(os.path.join(root, rel)) > 0 else rel
+    except OSError:
+        return rel
+
+
+def once(root, aid):
+    """True the first time for this agent (an atomic marker file), False after."""
+    try:
+        fd = os.open(os.path.join(harness_dir(root), "%s.denied" % aid), os.O_WRONLY | os.O_CREAT | os.O_EXCL | BINARY)
+        os.close(fd)
+        return True
+    except FileExistsError:
+        return False
+
+
 def gate(event):
-    """The PreToolUse answer for a hand-back by an explorer with no report file, once; else None."""
+    """The PreToolUse answer for a hand-back by an agent whose report file is missing, once; else None."""
     if event.get("hook_event_name") != "PreToolUse" or event.get("tool_name") != "SubagentHandback":
         return None
     root, aid = lab_root(event), event.get("agent_id")
+    if root and aid and needs_leaf_report(event.get("agent_type")):
+        rel = leaf_report_missing(root, event)
+        if not rel or not once(root, aid):
+            return None
+        log_line(root, dict(event="deny", agent_id=aid, name=agent_name(event), type=event.get("agent_type"), expected=rel))
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
+                "Lab harness check (genuine, sent by the hook that runs you; your role's deliverable is this file): your leaf report is not yet at %s. Write it there, "
+                "with the sections the brief gives, then call SubagentHandback again with a short message that points to it. This check happens once." % rel}}
     if not root or not aid or not needs_report(event.get("agent_type")):
         return None
     name = agent_name(event)
     if has_report(root, name):
         return None
-    try:
-        fd = os.open(os.path.join(harness_dir(root), "%s.denied" % aid), os.O_WRONLY | os.O_CREAT | os.O_EXCL | BINARY)
-        os.close(fd)
-    except FileExistsError:
+    if not once(root, aid):
         return None   # denied once already: let this hand-back through
     log_line(root, dict(event="deny", agent_id=aid, name=name, type=event.get("agent_type"), expected=report_path(name)))
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
@@ -508,6 +565,54 @@ def selftest():
         assert fire(tmp, agent_id="e6", tool_input={"message": "m"}, **dict(pre, agent_type="murmuration:explorer", transcript_path=None)) != "", "a nameless explorer is still asked, for type-id"
         with tempfile.TemporaryDirectory() as bare:
             assert fire(bare, agent_id="e7", tool_input={"message": "m"}, **pre) == "" and not os.listdir(bare), "no lab, no deny, no file"
+        # leaf_report: the report the brief names; a role of another profile (a plugin folder with a `leaf_report` role)
+        with tempfile.TemporaryDirectory() as plug, tempfile.TemporaryDirectory() as lab:
+            role = dict(budget_usd=1, time_min=1, model="m")
+            with open(os.path.join(plug, PROFILE_FILE), "w", encoding="utf-8", newline="\n") as fh:
+                json.dump(dict(name="lf", prefix="lf:", marker="__m__", store="__m__", scratch="__m__", other_role=dict(budget_usd=1, time_min=1),
+                               roles={"builder": dict(role, handback_check="leaf_report"), "looker": dict(role, handback_check="none")}), fh)
+            os.makedirs(os.path.join(lab, "__m__"))
+            sub = os.path.join(lab, "s", "subagents")
+            os.makedirs(sub)
+
+            def brief(aid, text):
+                with open(os.path.join(sub, "agent-%s.jsonl" % aid), "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n")
+
+            def ask(aid, agent_type="lf:builder", **kw):
+                env = dict(os.environ, CLAUDE_PLUGIN_ROOT=plug)
+                env.pop("CLAUDE_PROJECT_DIR", None)
+                ev = dict(dict(hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={"message": "m"}, cwd=lab, agent_id=aid, agent_type=agent_type,
+                               agent_transcript_path=os.path.join(sub, "agent-%s.jsonl" % aid)), **kw)
+                done = subprocess.run([sys.executable, os.path.abspath(__file__)], input=json.dumps(ev), capture_output=True, text=True, env=env, encoding="utf-8")
+                assert done.returncode == 0, done.stderr
+                return json.loads(done.stdout)["hookSpecificOutput"] if done.stdout else None
+
+            brief("b1", "Your name is builder-1.\nleaf: __roadmap__/c/x.md\nreport: __reports__/x/report.md\nGo.")
+            out = ask("b1")
+            assert out and out["permissionDecision"] == "deny" and "__reports__/x/report.md" in out["permissionDecisionReason"], out
+            assert ask("b1") is None, "blocked once, then allowed"
+            brief("b2", "report: out/r.md\n")
+            assert ask("b2") and ask("b2") is None
+            os.makedirs(os.path.join(lab, "out"))
+            brief("b3", "report: out/r.md\n")
+            assert ask("b3"), "an empty or absent file is not a report"
+            open(os.path.join(lab, "out", "r.md"), "w").write("done\n")
+            brief("b4", "report: out/r.md\n")
+            assert ask("b4") is None, "the report is there"
+            brief("b5", "Your name is builder-5.\nGo.")
+            assert ask("b5") is None, "a brief that names no report asks for none"
+            brief("b6", "report: ../outside.md\n")
+            assert ask("b6") is None and ask("b6") is None, "a path out of the lab is not read"
+            brief("b7", "report: /etc/nothing.md\n")
+            assert ask("b7") is None
+            brief("b8", "report: out/none.md\n")
+            assert ask("b8", "lf:looker") is None and ask("b8", "lf:other") is None and ask("b8", "elsewhere:builder") is None, "other roles are untouched"
+            assert ask("b8", tool_name="Bash", tool_input={"command": "ls"}) is None and ask("b9", hook_event_name="PostToolUse") is None
+            brief("b10", "report: out/none.md\n")
+            assert ask("b10", agent_transcript_path=os.path.join(sub, "missing.jsonl")) is None, "an unreadable brief names nothing"
+            log = [json.loads(line) for line in open(os.path.join(lab, "__m__", LOG), encoding="utf-8")]
+            assert [x["expected"] for x in log if x["event"] == "deny"][:2] == ["__reports__/x/report.md", "out/r.md"] and log[0]["agent_id"] == "b1", log
         assert subprocess.run([sys.executable, os.path.abspath(__file__)], input="not json", capture_output=True, text=True, encoding="utf-8").returncode == 0
     print("PASS handback")
 

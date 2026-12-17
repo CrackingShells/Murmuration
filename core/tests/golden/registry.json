@@ -1,0 +1,304 @@
+{
+ "agents_jsonl": {
+  "binary": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/a1.registered": "",
+    "__statera__/.harness/a2.registered": "",
+    "__statera__/.harness/a3.registered": "",
+    "__statera__/.harness/a5.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"a1\", \"name\": \"author-w01-1\", \"role\": \"author\", \"leaf\": \"__roadmap__/c/x.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"a2\", \"name\": \"reviewer-2\", \"role\": \"reviewer\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:25+00:00\"}\n{\"id\": \"a3\", \"name\": \"general-purpose-a3\", \"role\": \"general-purpose\", \"leaf\": \"x.md\", \"ts\": \"2026-06-09T10:13:30+00:00\"}\n{\"id\": \"a5\", \"name\": \"murmuration-author-a5\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:35+00:00\"}\n",
+    "s/subagents/agent-a1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-w01-1.\\nleaf: __roadmap__/c/x.md\\nGo.\\n\"}}\n",
+    "s/subagents/agent-a2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is reviewer-2.\\nGo.\\n\"}}\n",
+    "s/subagents/agent-a3.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"- Leaf: `x.md`\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/a1.registered": "",
+    "__statera__/.harness/a2.registered": "",
+    "__statera__/.harness/a3.registered": "",
+    "__statera__/.harness/a5.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"a1\", \"name\": \"author-w01-1\", \"role\": \"author\", \"leaf\": \"__roadmap__/c/x.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"a2\", \"name\": \"reviewer-2\", \"role\": \"reviewer\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:25+00:00\"}\n{\"id\": \"a3\", \"name\": \"general-purpose-a3\", \"role\": \"general-purpose\", \"leaf\": \"x.md\", \"ts\": \"2026-06-09T10:13:30+00:00\"}\n{\"id\": \"a5\", \"name\": \"murmuration-author-a5\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:35+00:00\"}\n",
+    "s/subagents/agent-a1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-w01-1.\\nleaf: __roadmap__/c/x.md\\nGo.\\n\"}}\n",
+    "s/subagents/agent-a2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is reviewer-2.\\nGo.\\n\"}}\n",
+    "s/subagents/agent-a3.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"- Leaf: `x.md`\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "malformed_stdin": {
+  "binary": {
+   "files": {},
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {},
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "no_lab": {
+  "binary": {
+   "files": {
+    "s/subagents/agent-n1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-1.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s/subagents/agent-n1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-1.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "profile_store": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/s1.registered": "",
+    "__soft_store__/.harness/s2.registered": "",
+    "__soft_store__/agents.jsonl": "{\"id\": \"s1\", \"name\": \"scribe-w01-a\", \"role\": \"scribe\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"s2\", \"name\": \"scribe-w01-b\", \"role\": \"other:scribe\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n",
+    "s/subagents/agent-s1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-a.\\nleaf: l.md\\nGo.\\n\"}}\n",
+    "s/subagents/agent-s2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-b.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/s1.registered": "",
+    "__soft_store__/.harness/s2.registered": "",
+    "__soft_store__/agents.jsonl": "{\"id\": \"s1\", \"name\": \"scribe-w01-a\", \"role\": \"scribe\", \"leaf\": \"l.md\", \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"s2\", \"name\": \"scribe-w01-b\", \"role\": \"other:scribe\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n",
+    "s/subagents/agent-s1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-a.\\nleaf: l.md\\nGo.\\n\"}}\n",
+    "s/subagents/agent-s2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is scribe-w01-b.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ }
+}

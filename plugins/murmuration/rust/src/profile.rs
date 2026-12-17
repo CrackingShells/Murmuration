@@ -14,12 +14,16 @@ const FILE: &str = "profile.json";
 const MARKER: &str = "profile.logged";
 /// The research defaults (`RESEARCH_FALLBACK` in handback.py): prefix, marker, store, scratch folder, the budget and the time of an unlisted role,
 /// then (role, budget in USD, time in minutes, hand-back needs a report).
+/// The hand-back checks of a role: none, the findings report of the research lab, the leaf report the brief names.
+const NONE: u8 = 0;
+const REPORT: u8 = 1;
+const LEAF_REPORT: u8 = 2;
 const RESEARCH_PREFIX: &str = "murmuration:";
 const RESEARCH_MARKER: &str = "__statera__";
 const RESEARCH_STORE: &str = "__statera__";
 const RESEARCH_SCRATCH: &str = "__instrumenta__";
 const RESEARCH_OTHER: (f64, f64) = (2.0, 15.0);
-const RESEARCH_ROLES: [(&str, f64, f64, bool); 4] = [("explorer", 3.0, 20.0, true), ("author", 3.0, 20.0, false), ("reproducer", 2.0, 15.0, false), ("proof-adversary", 2.0, 15.0, false)];
+const RESEARCH_ROLES: [(&str, f64, f64, u8); 4] = [("explorer", 3.0, 20.0, REPORT), ("author", 3.0, 20.0, NONE), ("reproducer", 2.0, 15.0, NONE), ("proof-adversary", 2.0, 15.0, NONE)];
 
 /// The values of the profile the hooks use.
 #[derive(Debug, Clone)]
@@ -35,7 +39,7 @@ pub(crate) struct Profile {
     /// The folder under the lab that the start note names as scratch space.
     pub scratch: String,
     other: (f64, f64),
-    roles: Vec<(String, f64, f64, bool)>,
+    roles: Vec<(String, f64, f64, u8)>,
     /// `unset`, `missing` or `unreadable` when the values are the research defaults.
     pub problem: Option<&'static str>,
     cause: &'static str,
@@ -59,7 +63,7 @@ impl Profile {
         }
     }
 
-    fn role(&self, name: &str) -> Option<&(String, f64, f64, bool)> {
+    fn role(&self, name: &str) -> Option<&(String, f64, f64, u8)> {
         self.roles.iter().find(|r| r.0 == name)
     }
 
@@ -75,7 +79,12 @@ impl Profile {
 
     /// True when `agent_type` is `<prefix><role>` for a role whose hand-back needs a report.
     pub(crate) fn needs_report(&self, agent_type: &[u32]) -> bool {
-        text::starts(agent_type, &self.prefix) && self.role(&text::string(&agent_type[self.prefix_len..])).is_some_and(|r| r.3)
+        text::starts(agent_type, &self.prefix) && self.role(&text::string(&agent_type[self.prefix_len..])).is_some_and(|r| r.3 == REPORT)
+    }
+
+    /// True when `agent_type` is `<prefix><role>` for a role whose hand-back needs the leaf report its brief names.
+    pub(crate) fn needs_leaf_report(&self, agent_type: &[u32]) -> bool {
+        text::starts(agent_type, &self.prefix) && self.role(&text::string(&agent_type[self.prefix_len..])).is_some_and(|r| r.3 == LEAF_REPORT)
     }
 }
 
@@ -108,8 +117,9 @@ fn parse(raw: &[u8]) -> Option<Profile> {
     let mut roles = Vec::new();
     for (role, v) in table {
         let check = match v.get("handback_check") {
-            Some(Value::Str(t)) if *t == text("report") => true,
-            Some(Value::Str(t)) if *t == text("none") => false,
+            Some(Value::Str(t)) if *t == text("report") => REPORT,
+            Some(Value::Str(t)) if *t == text("leaf_report") => LEAF_REPORT,
+            Some(Value::Str(t)) if *t == text("none") => NONE,
             _ => return None,
         };
         roles.push((text::string(role), number(v.get("budget_usd"))?, number(v.get("time_min"))?, check));
@@ -169,6 +179,15 @@ pub(crate) fn note(root: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_leaf_report_role_is_its_own_check() {
+        let raw = br#"{"name": "lab", "prefix": "lab:", "marker": "m", "store": "s", "scratch": "x", "other_role": {"budget_usd": 1, "time_min": 1},
+            "roles": {"builder": {"budget_usd": 5, "time_min": 7.5, "handback_check": "leaf_report"}, "judge": {"budget_usd": 1, "time_min": 2, "handback_check": "report"}}}"#;
+        let p = parse(raw).expect("a leaf_report profile is readable");
+        assert!(p.needs_leaf_report(&text("lab:builder")) && !p.needs_report(&text("lab:builder")));
+        assert!(p.needs_report(&text("lab:judge")) && !p.needs_leaf_report(&text("lab:judge")) && !p.needs_leaf_report(&text("other:builder")));
+    }
+
     use super::*;
 
     fn dir(name: &str, body: Option<&[u8]>) -> String {

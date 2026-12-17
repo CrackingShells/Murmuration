@@ -7,5 +7,5 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-if sys.argv[1:] in (["budget"], ["handback"], ["git_guard"]):
+if sys.argv[1:] in (["budget"], ["handback"], ["git_guard"], ["registry"]):
     __import__(sys.argv[1]).main()

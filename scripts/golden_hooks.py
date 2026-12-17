@@ -27,10 +27,10 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration")
 GOLDEN = os.path.join(REPO, "core", "tests", "golden")
-HOOKS = ("budget", "handback", "resume_brief", "user_words", "git_guard")
+HOOKS = ("budget", "handback", "resume_brief", "user_words", "git_guard", "registry", "leaf_report")
 STATES = "profile_states"
-BINARY_HOOKS = ("budget", "handback", "git_guard")
-EQUAL = (STATES, "git_guard")   # the groups on which the binary must equal the Python hooks
+BINARY_HOOKS = ("budget", "handback", "git_guard", "registry")
+EQUAL = (STATES, "git_guard", "registry", "leaf_report")   # the groups on which the binary must equal the Python hooks
 T0 = 1781000000.0   # the clock of the first step; a step names its own offset
 
 
@@ -70,8 +70,9 @@ def step(hook, event, dt=0.0, write=None):
     return dict(hook=hook, event=event, dt=dt, write=write or {})
 
 
-def lab(files=None, steps=(), hook=None, name=None, labless=False, plugin=None, marker="__statera__"):
-    return dict(hook=hook, files=dict(files or {}), steps=list(steps), labless=labless, plugin=plugin, marker=marker)
+def lab(files=None, steps=(), hook=None, name=None, labless=False, plugin=None, marker="__statera__", scripts=False):
+    """`scripts`: a temporary plugin root also gets the plugin's scripts, for a hook the binary hands to Python (it runs them from `$CLAUDE_PLUGIN_ROOT/scripts`)."""
+    return dict(hook=hook, files=dict(files or {}), steps=list(steps), labless=labless, plugin=plugin, marker=marker, scripts=scripts)
 
 
 def raw(text):
@@ -114,6 +115,39 @@ def git_guard_scenarios():
         dict(hook_event_name="PreToolUse", tool_name=7, tool_input=dict(command="git stash")), dict(hook_event_name="SessionStart"))]
         + [step("git_guard", t) for t in ("not json", "", "[]", "null", "{")])
     return out
+
+
+def family_scenarios():
+    """The agent registry and the leaf-report check, on a plugin whose profile has the `leaf_report` role (marker, store and prefix are the profile's, not the research lab's)."""
+    soft = json.dumps(dict(SOFT, roles=dict(SOFT["roles"], builder={"budget_usd": 4, "time_min": 12, "model": "sonnet", "handback_check": "leaf_report"})))
+    plug = {"profile.json": soft}
+
+    def start(aid, kind, text, dt=0.0):
+        return step("registry", dict(worker(aid, kind), hook_event_name="SubagentStart"), dt, {TX % aid: rec_user(text)})
+    brief = "Your name is author-w01-1.\nleaf: __roadmap__/c/x.md\nGo.\n"
+    registry = {
+        "agents_jsonl": lab({}, [
+            start("a1", "murmuration:author", brief), start("a2", "murmuration:reviewer", "Your name is reviewer-2.\nGo.\n", 5.0), start("a1", "murmuration:author", brief, 9.0),
+            start("a3", "general-purpose", "- Leaf: `x.md`\n", 10.0), step("registry", dict(worker("a4", "murmuration:author"), hook_event_name="SubagentStop"), 11.0),
+            step("registry", dict(hook_event_name="SubagentStart", agent_type="x"), 12.0), step("registry", dict(worker("", "x"), hook_event_name="SubagentStart"), 13.0),
+            step("registry", dict(worker("../x", "x"), hook_event_name="SubagentStart"), 14.0), step("registry", dict(worker("a5", "murmuration:author"), hook_event_name="SubagentStart"), 15.0)]),
+        "profile_store": lab({}, [start("s1", "soft:scribe", "Your name is scribe-w01-a.\nleaf: l.md\nGo.\n"), start("s2", "other:scribe", "Your name is scribe-w01-b.\n", 1.0)],
+                             plugin=plug, marker="__soft__", scripts=True),
+        "no_lab": lab({}, [start("n1", "murmuration:author", "Your name is author-1.\n")], labless=True),
+        "malformed_stdin": lab({}, [step("registry", t, float(i)) for i, t in enumerate(["not json", "", "[]", "null", "{", '{"hook_event_name": "SubagentStart", "agent_id": 7}'])])}
+
+    def ask(aid, kind="soft:builder", text="Your name is builder-w01-a.\nleaf: __roadmap__/c/x.md\nreport: out/r.md\nGo.\n", dt=0.0, **more):
+        ev = dict(dict(worker(aid, kind), hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input=dict(message="done"), agent_transcript_path="{LAB}/" + TX % aid), **more)
+        return step("handback", ev, dt, {TX % aid: rec_user(text)} if text is not None else None)
+    leaf = {
+        "blocked_once_then_allowed": lab({}, [ask("b1"), ask("b1", dt=1.0, text=None), ask("b1", dt=2.0, text=None)], plugin=plug, marker="__soft__", scripts=True),
+        "report_present": lab({"out/r.md": "done\n"}, [ask("b2")], plugin=plug, marker="__soft__", scripts=True),
+        "empty_report": lab({"out/r.md": ""}, [ask("b3"), ask("b3", text=None)], plugin=plug, marker="__soft__", scripts=True),
+        "no_report_named": lab({}, [ask("b4", text="Your name is builder-w01-b.\nGo.\n")], plugin=plug, marker="__soft__", scripts=True),
+        "paths_out_of_the_lab": lab({}, [ask("b5", text="report: ../x.md\n"), ask("b6", text="report: /etc/x.md\n")], plugin=plug, marker="__soft__", scripts=True),
+        "other_roles": lab({}, [ask("b7", "soft:scribe"), ask("b8", "soft:critic"), ask("b9", "other:builder"), ask("b10", "soft:builder", text=None, tool_name="Bash")], plugin=plug, marker="__soft__", scripts=True),
+        "no_lab": lab({}, [ask("b11")], plugin=plug, marker="__soft__", labless=True, scripts=True)}
+    return {"registry": registry, "leaf_report": leaf}
 
 
 def build():
@@ -332,6 +366,8 @@ def extra():
 
 PAYLOADS = build()
 PAYLOADS["git_guard"].update(git_guard_scenarios())
+for _hook, _scenarios in family_scenarios().items():
+    PAYLOADS[_hook].update(_scenarios)
 EXTRA = extra()
 GROUPS = dict(PAYLOADS, **{STATES: EXTRA})
 
@@ -397,6 +433,8 @@ def run_scenario(runner, scenario, exe):
         if isinstance(plug, dict):
             put(os.path.join(root, "plug"), plug)   # a plugin root: only what the scenario gives it
             os.makedirs(os.path.join(root, "plug"), exist_ok=True)
+            if scenario.get("scripts"):
+                shutil.copytree(os.path.join(PLUGIN, "scripts"), os.path.join(root, "plug", "scripts"), ignore=shutil.ignore_patterns("__pycache__"))
             plug = os.path.join(root, "plug")
         t, steps = T0, []
         for st in scenario["steps"]:

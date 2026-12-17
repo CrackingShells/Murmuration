@@ -56,6 +56,18 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "args": [
+              "registry"
+            ],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PreToolUse": [

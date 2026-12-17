@@ -497,6 +497,11 @@ def selftest():
             "not json", json.dumps({"event": "start", "agent_id": "a1", "name": "worker-1", "type": "demo:worker", "t": "2026-12-17T10:00:00+09:00"}),
             json.dumps({"event": "note", "agent_id": "a1", "name": "worker-1", "type": "demo:worker", "used": 0.5, "frac": 0.25, "active_s": 61.5, "t": "2026-12-17T10:01:00+09:00"}), ""]))
 
+        put(os.path.join(proj, "__demo__", "agents.jsonl"), "\n".join([
+            json.dumps({"id": "a1", "name": "worker-1", "role": "worker", "leaf": "__roadmap__/c/x.md", "ts": "2026-12-17T10:00:00+09:00"}), "{half a line",
+            json.dumps({"id": "a2", "name": "scout-2", "role": "scout", "leaf": None, "ts": "2026-12-17T10:02:00+09:00"}),
+            json.dumps({"id": "a3", "name": "worker-3", "role": "worker", "leaf": None, "ts": "2026-12-17T10:03:00+09:00"}), ""]))
+
         def tree():
             return sorted((os.path.join(d, n), os.path.getsize(os.path.join(d, n)), os.stat(os.path.join(d, n)).st_mtime_ns) for d, _, ns in os.walk(tmp) for n in ns) + \
                 sorted(os.path.join(d, n) for d, ns, _ in os.walk(tmp) for n in ns)
@@ -568,6 +573,7 @@ def selftest():
             req(90, "tools/list"), line({"jsonrpc": "2.0", "id": 91, "method": "ping"}), hello, up, req(92, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={}),
             req(2, "tools/list"), call(3, "status"), call(4, "policy_show"), call(5, "cost_predict", topology=topo, prices=prices),
             call(6, "cost_predict", topology={"sessions": []}, prices=prices), call(7, "status", nope=1), call(8, "policy_show", key="no.such"),
+            call(30, "registry_list"), call(31, "registry_list", limit=1, role="worker"), call(32, "registry_list", limit=0), call(33, "registry_list", role="none"),
             b"{not json\n", b"[]\n", b"\xff\xfe\n", b"\n", b'{"id": 9, "method": "ping"}\n', line({"jsonrpc": "2.0", "id": None, "method": "ping"}), line({"jsonrpc": "2.0", "id": True, "method": "ping"}),
             req(10, "no/such/method"), req(11, "resources/list"), call(12, "no_such_tool"), line({"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": [1]}),
             line({"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "status", "arguments": []}}), line({"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": 5}}),
@@ -580,7 +586,7 @@ def selftest():
         ok(by[90]["error"]["code"] == INVALID and by[91]["result"] == {}, "before initialize: tools/list is -32600, ping answers")
         ok(by[1]["result"]["protocolVersion"] == "2025-06-18" and by[1]["result"]["serverInfo"]["name"] == "demo" and "tools" in by[1]["result"]["capabilities"], "initialize negotiates and names the server by the profile")
         names = sorted(t["name"] for t in by[2]["result"]["tools"])
-        ok(names == ["cost_predict", "ledger_close", "ledger_predict", "policy_show", "status"], "tools/list names %s" % names)
+        ok(names == ["cost_predict", "ledger_close", "ledger_predict", "policy_show", "registry_list", "status"], "tools/list names %s" % names)
         ok(all(t["inputSchema"]["type"] == "object" and t["description"] for t in by[2]["result"]["tools"]), "each listed tool has a description and an object schema")
         st = by[3]["result"]["structuredContent"]
         ok(by[3]["result"]["content"][0]["type"] == "text" and not by[3]["result"].get("isError"), "tools/call status answers")
@@ -588,6 +594,12 @@ def selftest():
            and st["total_spent_usd"] == 0.5 and st["overridden"] == {"lambda": "selftest 2026-12-17"} and len(st["agents"]) == 1, "status: spend per agent from the hook's state and log, and the overridden keys")
         po = by[4]["result"]["structuredContent"]
         ok(po["policy"]["lambda"]["value"] == 5 and po["policy"]["cost_model"]["value"] == "phase_a_v0" and po["overridden"] == {"lambda": "selftest 2026-12-17"}, "policy_show: the merged policy with sources")
+        rl = by[30]["result"]["structuredContent"]
+        ok([a["id"] for a in rl["agents"]] == ["a1", "a2", "a3"] and rl["agents"][0]["leaf"] == "__roadmap__/c/x.md" and rl["agents"][1]["leaf"] is None and rl["count"] == 3 and not rl["truncated"],
+           "registry_list: the agents in the file's order, a half line left out")
+        r1 = by[31]["result"]["structuredContent"]
+        ok([a["id"] for a in r1["agents"]] == ["a3"] and r1["count"] == 2 and r1["truncated"] and by[33]["result"]["structuredContent"]["agents"] == [] and by[32]["result"]["isError"],
+           "registry_list: limit keeps the newest, role filters, limit 0 is refused")
         cp = by[5]["result"]["structuredContent"]
         from cost_model import predict as predict_mod
         want = predict_mod.predict(topo, profile_mod.load_profile(plug, proj)[0]["policy"], prices)
@@ -669,14 +681,14 @@ def selftest():
         put(os.path.join(copy_dir, "boom.py"), 'TOOL = {"name": "boom", "description": "Raises.", "inputSchema": {"type": "object"}}\ndef call(a, c):\n    raise KeyError("secret detail")\n')
         put(os.path.join(copy_dir, "zz_dup.py"), 'TOOL = {"name": "echo", "description": "second", "inputSchema": {"type": "object"}}\ndef call(a, c):\n    return {}\n')
         found = discover_tools(copy_dir)
-        ok(sorted(found) == ["boom", "cost_predict", "echo", "ledger_close", "ledger_predict", "policy_show", "status"], "a module dropped in a temp copy adds a tool; broken, unsupported-schema and duplicate-name modules are skipped (%s)" % sorted(found))
+        ok(sorted(found) == ["boom", "cost_predict", "echo", "ledger_close", "ledger_predict", "policy_show", "registry_list", "status"], "a module dropped in a temp copy adds a tool; broken, unsupported-schema and duplicate-name modules are skipped (%s)" % sorted(found))
         ok(sorted(discover_tools()) == names, "the shipped folder is unchanged by that")
         rin = io.BytesIO(hello + up + call(2, "echo", text="hi") + call(3, "echo", text="x" * 30) + call(4, "boom") + req(5, "tools/list"))
         rout = io.BytesIO()
         serve(rin, rout, Context(plug, None, proj), found)
         got = [json.loads(x) for x in rout.getvalue().split(b"\n") if x]
         ok(got[1]["result"]["structuredContent"] == {"text": "hi", "server": "demo"} and got[2]["result"]["isError"] and got[3]["result"]["isError"] and "secret" not in json.dumps(got[3])
-           and len(got[4]["result"]["tools"]) == 7, "the dropped-in tool answers, validates its input, and a tool that raises is an isError result that leaks no detail")
+           and len(got[4]["result"]["tools"]) == 8, "the dropped-in tool answers, validates its input, and a tool that raises is an isError result that leaks no detail")
         # reads are bounded: one helper, regular files only, linear duplicate-key check
         t0 = time.time()
         ok(len(profile_mod.read_json(big)) == 70000 and time.time() - t0 < 1.0, "a 70,000-key file under the cap is read and checked for duplicates within a second (%.2f s)" % (time.time() - t0))

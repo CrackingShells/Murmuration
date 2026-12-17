@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Keep a registry of the subagents a lab project started: one line per agent in `<store>/agents.jsonl`.
+
+Runs as a SubagentStart hook. It reads the hook JSON from stdin and does nothing outside an initialized lab (a folder with the profile's `marker`). Each line is
+`{"id", "name", "role", "leaf", "ts"}`: the agent id, the name it was dispatched with, its role (the agent type without the profile's prefix), the leaf its brief names
+(a `leaf: <path>` line, else null) and the start time. A resumed agent starts again but is registered once (a marker file `<store>/.harness/<agent_id>.registered`, made atomically).
+The line is appended in one write, so agents that start together never interleave. The `registry_list` MCP tool and the resume brief read the file.
+
+The file is a record for the lead and the humans, not an instruction: nothing in it is written by a model except the name and the leaf path, which come from the brief.
+Anything unexpected is dropped and the hook exits 0.
+
+    registry.py              read a hook event from stdin
+    registry.py --selftest   check the script on a temporary project
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import handback  # noqa: E402  (a sibling script: the hooks' JSON reader and writer, the profile, the lab and the agent's name)
+
+FILE = "agents.jsonl"
+
+
+def entry(event):
+    """The registry line (a dict) for a SubagentStart event, or None when it is not one the registry keeps."""
+    aid, kind = event.get("agent_id"), event.get("agent_type")
+    if event.get("hook_event_name") != "SubagentStart" or not isinstance(aid, str) or not aid or any(c in aid for c in "/\\\x00"):
+        return None
+    prefix = handback.hook_profile()["prefix"]
+    role = kind[len(prefix):] if isinstance(kind, str) and kind.startswith(prefix) else (kind if isinstance(kind, str) else "")
+    import datetime
+    return dict(id=aid, name=handback.agent_name(event), role=role, leaf=handback.brief_line(event, "leaf"), ts=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
+
+
+def register(event):
+    """Append the agent to the lab's registry, once. Returns the line written or None."""
+    root = handback.lab_root(event)
+    line = entry(event) if root else None
+    if not line:
+        return None
+    try:
+        fd = os.open(os.path.join(handback.harness_dir(root), "%s.registered" % line["id"]), os.O_WRONLY | os.O_CREAT | os.O_EXCL | handback.BINARY)
+        os.close(fd)
+    except FileExistsError:
+        return None   # a resumed agent: registered at its first start
+    text = handback.dumps(line) + "\n"
+    fd = os.open(os.path.join(handback.store_dir(root), FILE), os.O_WRONLY | os.O_APPEND | os.O_CREAT | handback.BINARY)
+    try:
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
+    return text
+
+
+def main():
+    handback._utf8_stdio()
+    try:
+        event = handback.loads(sys.stdin.buffer.read() or b"{}")
+        if isinstance(event, dict):
+            register(event)
+    except Exception:
+        pass
+    return 0
+
+
+def selftest():
+    import json
+    import subprocess
+    import tempfile
+    store = handback.pin_selftest_profile()
+    prefix = handback.hook_profile()["prefix"]
+
+    def fire(cwd, **kw):
+        env = dict(os.environ)
+        env.pop("CLAUDE_PROJECT_DIR", None)
+        done = subprocess.run([sys.executable, os.path.abspath(__file__)], input=json.dumps(dict(cwd=cwd, hook_event_name="SubagentStart", **kw)), capture_output=True, text=True, env=env, encoding="utf-8")
+        assert done.returncode == 0 and done.stdout == "", (done.returncode, done.stdout, done.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fire(tmp, agent_id="a1", agent_type=prefix + "explorer")
+        assert not os.listdir(tmp), "nothing outside a lab"
+        os.makedirs(os.path.join(tmp, store))
+        sub = os.path.join(tmp, "s", "subagents")
+        os.makedirs(sub)
+
+        def start(aid, text, kind=prefix + "author", **kw):
+            path = os.path.join(sub, "agent-%s.jsonl" % aid)
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n")
+            fire(tmp, agent_id=aid, agent_type=kind, agent_transcript_path=path, **kw)
+
+        def lines():
+            with open(os.path.join(tmp, store, FILE), encoding="utf-8") as fh:
+                return [json.loads(x) for x in fh.read().splitlines()]
+        start("a1", "Your name is author-w01-1.\nleaf: __roadmap__/c/leaf.md\nGo.\n")
+        start("a2", "Your name is reviewer-2.\nGo.\n", prefix + "reviewer")
+        start("a1", "Your name is author-w01-1.\nleaf: __roadmap__/c/leaf.md\nGo.\n")   # resumed: no second line
+        start("a3", "leaf: x.md\n", "general-purpose")
+        got = lines()
+        assert [list(x) for x in got] == [["id", "name", "role", "leaf", "ts"]] * 3, got
+        assert [(x["id"], x["name"], x["role"], x["leaf"]) for x in got] == [("a1", "author-w01-1", "author", "__roadmap__/c/leaf.md"), ("a2", "reviewer-2", "reviewer", None),
+                                                                              ("a3", "general-purpose-a3", "general-purpose", "x.md")], got
+        assert all(len(x["ts"]) == 25 and x["ts"][10] == "T" for x in got), got
+        before = open(os.path.join(tmp, store, FILE), "rb").read()
+        for kw in (dict(agent_id=7), dict(agent_id=""), dict(agent_id="../x"), dict(), dict(agent_id="a9", hook_event_name="SubagentStop")):
+            fire(tmp, **dict(dict(agent_type="x"), **kw)) if kw.get("hook_event_name") is None else subprocess.run(
+                [sys.executable, os.path.abspath(__file__)], input=json.dumps(dict(cwd=tmp, **dict(dict(agent_type="x"), **kw))), capture_output=True, text=True, encoding="utf-8")
+        assert open(os.path.join(tmp, store, FILE), "rb").read() == before, "only a SubagentStart of an agent with an id is kept"
+        for raw in ("not json", "[]", "null", ""):
+            done = subprocess.run([sys.executable, os.path.abspath(__file__)], input=raw, capture_output=True, text=True, encoding="utf-8")
+            assert done.returncode == 0 and done.stdout == "", raw
+    print("PASS registry")
+
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv[1:]:
+        selftest()
+        sys.exit(0)
+    try:
+        code = main()
+    except Exception:
+        code = 0
+    sys.exit(code)
