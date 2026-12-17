@@ -98,6 +98,76 @@ def build_replay():
                              cases=cases + real, fit_inputs=fit_in, fit_expected=dict(by_role={"%s|%s" % k: v for k, v in fp.items()}, by_block=fb)))
     print("replay.json:", len(cases + real), "cases;", sum(len(c["calls"]) for c in cases + real), "calls")
 
+W2 = "__reports__/wave-02/"
+
+
+def num(x):
+    return float(x) if x not in ("", None) else None
+
+
+def build_simulator():
+    """Numbers only the Wolfram simulator or the lab's ledger-replay engine produced, as data. Read from the lab's committed CSVs; the few
+    that exist only in claim text or the synthesis are typed here with their location. The port never recomputes them."""
+    bk = "author-w02-1/breakeven_c9.csv"
+    tags = {"D7b": "restart_vs_compaction_K", "D8": "scout_drop", "D6b": "second_reviewer_lambda_star", "D7c": "handback_cap"}
+    rows = list(csv.DictReader(open(os.path.join(LAB, W2, bk))))
+    be = {}
+    for r in rows:
+        d, v = r["decision"], r["variant"]
+        key = {"D7b": "d7b", "D8": "d8", "D6b": "d6b"}.get(d)
+        if d == "D3":
+            key = "d3_" + v.replace("=", "").replace(", ", "_").replace(" (review on)", "_review").replace(" ", "")
+        elif d == "D4":
+            key = "d4_" + v.split(",")[0].replace("=", "").lower()
+        elif d == "D7c":
+            key = "d7c_" + v.split(",")[0].replace("=", "").lower()
+        rho = float(r["price"].split()[0].replace("rho", ""))
+        be.setdefault(key, dict(decision=d, variant=v, parameter=r["parameter"], rows=[]))["rows"].append(
+            dict(F=float(r["F"]), rho=rho, value=num(r["break_even"]), se=num(r["se"]), in_grid=r["in_grid"] == "true", note=r["verdict"],
+                 range=[num(r["range_lo"]), num(r["range_hi"])], range_label=r["range_label"]))
+    be["d6b"]["bootstrap95"] = {"28000": [6.4, 15.4], "120600": [6.0, 14.7]}
+    be["d6b"]["note"] = "interval and escape counts (64 one reviewer, 37 two, of 640 leaves) are from the claim text of w02-c9, not the CSV; the CSV has no rho=0.10 row; the lab calls lambda* F-independent"
+    for v in be.values():
+        v["rows"].sort(key=lambda x: (x["F"], x["rho"]))
+    nc = {}
+    for r in csv.DictReader(open(os.path.join(LAB, W2, "reproducer-w02-4/null_checks.csv"))):
+        nc[(r["check"], r["block"], r["arm"])] = r
+    q = lambda c, b, a, col="mean": float(nc[(c, b, a)][col])
+    thr = {}
+    for blk in ("Candler", "Murmuration"):
+        thr[blk] = {str(T): dict(extra=q("paired_vs_T218k", blk, "D7a_T%dk%s" % (T, "_rulei" if T in (150, 180, 200) else "")),
+                                 lo90=q("paired_vs_T218k", blk, "D7a_T%dk%s" % (T, "_rulei" if T in (150, 180, 200) else ""), "lo90"),
+                                 hi90=q("paired_vs_T218k", blk, "D7a_T%dk%s" % (T, "_rulei" if T in (150, 180, 200) else ""), "hi90"))
+                    for T in (150, 180, 200, 250, 300)}
+    rq = {}
+    for r in csv.DictReader(open(os.path.join(LAB, W2, "reproducer-w02-4/rq2_results.csv"))):
+        if r["variant"] == "with_heldout_error":
+            rq[(r["decision"], r["block"])] = dict(R=float(r["R_median"]), lo90=float(r["pct_lo90"]), hi90=float(r["pct_hi90"]))
+    sweep = {blk: {c: q("D1a_sweep_h=s_xc=0", blk, "C0s=%d" % c, "mean") for c in (0, 20000, 50000, 81000, 140000)} for blk in ("Candler", "Murmuration")}
+    ledger = dict(
+        claim="w02-c10", report=W2 + "reproducer-w02-4/null_checks.csv, rq2_results.csv",
+        note="paired replay-engine results (rq2_counterfactuals.py on the 15 MB wave-01 ledger); relative extra cost of the alternative against the baseline",
+        compaction_threshold_vs_T218k=thr,
+        child_type_session_vs_subagent={"replay_residue_zero_added_first_context": {b: sweep[b][0] for b in sweep},
+                                        "sweep_by_borrowed_first_context": {b: {str(c): v for c, v in sweep[b].items()} for b in sweep},
+                                        "headline_D1a_sub2session": {b: rq[("D1a_sub2session", b)] for b in ("Candler", "Murmuration")},
+                                        "simulator_text_only_difference": dict(value=-0.013, source="synthesis.md row 5 (the lab's text; the run that produced it is not in the committed CSVs I could find)")},
+        wakeup_batching_per_level=dict(zip(("Candler", "Murmuration"), [rq[("D2b_batch_per_level", b)] for b in ("Candler", "Murmuration")])),
+        background_to_foreground={b: rq[("D2a_bg2fg", b)] for b in ("Candler", "Murmuration")})
+    out = dict(
+        source="agent-cost-theory@691002c; numbers produced by the Wolfram simulator (breakeven) or the lab's replay engine (ledger); no Wolfram at build or run time",
+        breakeven=dict(claim="w02-c9", report=W2 + bk, columns="value is the break-even of `parameter`; rho 0.05 is the Opus/Sonnet row, 0.10 the Haiku row; null value means no root",
+                       decisions=be),
+        turn_limit_second_reading=dict(claim="w02-c9", value=6.3, F=120600, rho=0.05, note="reproducer-w02-4's coarser grid (claim text); the author's 7.26 is read as 'roughly 6 to 7'"),
+        ledger=ledger,
+        floors=dict(claim="w02-c8", main={"Candler": 120600, "Murmuration": 105600}, subagent={"Candler": 77800, "Murmuration": 76800},
+                    note="measured post-compaction floors F; the D7b grid also has 28k (old band) and 122k"),
+        closed_form_check=dict(report="__reports__/wave-01/explorer-w01-e/00-findings_v0.md lines 16 and 34",
+                               inputs=dict(F=122000, q=17000, S=5700, o=5, rho=0.05, alpha=1.25, delta=2400), T_star_range_k=[256, 281]),
+        realised_compaction_threshold=dict(value=218000, claim="w02-c10", note="the threshold the logged runs realised; the baseline arm of the paired runs"))
+    dump("simulator.json", out)
+    print("simulator.json:", len(be), "break-even blocks")
+
 
 def main(argv):
     global LAB, SCR

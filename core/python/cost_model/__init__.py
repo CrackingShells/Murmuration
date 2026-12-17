@@ -1,8 +1,11 @@
 """Phase A token cost model, ported from the closed agent-cost-theory lab (commit 691002c) to stdlib Python.
 
-replay      the per-call cache rule and the replay of a session into flows (u, r, w, y)
-closed_forms, decide, predict, REGISTRY: added by the later steps of the leaf (architecture v0 section 4.2)
+replay        the per-call cache rule and the replay of a session into flows (u, r, w, y)
+closed_forms  the lab's closed forms (warm reads, expiry rewrite, compaction threshold), as cross-checks
+decide        decide(question, policy) and QUESTIONS: the synthesis rows 1-11, numbers from fixtures/simulator.json
+predict, REGISTRY: added by the next step (architecture v0 section 4.2)
 """
+from . import replay, closed_forms, decide   # the modules; use decide.decide(question, policy)
 from .replay import CallIn, CallFlow, Flows, replay_session, score_call, fit_p_sh, tau_of_tiers
 
-__all__ = ["CallIn", "CallFlow", "Flows", "replay_session", "score_call", "fit_p_sh", "tau_of_tiers"]
+__all__ = ["replay", "closed_forms", "decide", "CallIn", "CallFlow", "Flows", "replay_session", "score_call", "fit_p_sh", "tau_of_tiers"]
