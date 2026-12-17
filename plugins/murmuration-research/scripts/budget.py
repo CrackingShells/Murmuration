@@ -14,7 +14,7 @@ record below), and for any agent whose type is not `<prefix><role>` (the profile
   (Agent)        file, because the transcript of a new worker does not exist yet at SubagentStart; the start note reads the file. A
                  figure below the floor (USD 0.30, 3 minutes) is logged as a `warn` line and left as it is.
   PostToolBatch  The check. It fires once per batch of tool calls, after all have returned and before the next model request
-                 (measured, w03-c1: 109 of 109 batches in 15 headless runs, foreground and background, single and parallel calls,
+                 (measured: 109 of 109 batches in 15 headless runs, foreground and background, single and parallel calls,
                  failed and denied calls included; PostToolUse does not fire for a failed or a denied call and fires once per call). It sends
                  at most one `additionalContext` note with the current figures: when the larger fraction has passed the next of
                  0.5, 0.75, 0.875, 0.9375 (one note however many thresholds were skipped), and at every check from 1.0.
@@ -24,7 +24,7 @@ record below), and for any agent whose type is not `<prefix><role>` (the profile
                  agent can still call the hand-back tool, which is never blocked), once per batch (the lock and the request count
                  make parallel calls send one). `decision: block` on PostToolBatch is not used for this: measured, it ends the
                  worker like `continue: false` (the run stops, no hand-back, no SubagentStop). After HALT_AFTER earlier blocks,
-                 `continue: false`: the backstop; measured earlier (w02-c3) to lose the hand-back, so a backstop and not the stop.
+                 `continue: false`: the backstop; measured earlier to lose the hand-back, so a backstop and not the stop.
   SubagentStop   one `end` line in the log, and the run's active time is closed.
 
 The fractions. USD / B and active minutes / T. Active minutes are the minutes between SubagentStart and SubagentStop of each run, summed:
@@ -32,10 +32,10 @@ the idle gap between a hand-back and the resume does not count. B is in USD and 
 `roles.<role>.budget_usd` and `time_min` (research: explorer 3.0 and 20, author 3.0 and 20, reproducer 2.0 and 15, proof-adversary 2.0 and 15; any other role of the plugin
 2.0 and 15). A line of exactly the form `Budget: USD <number>`, and one of the form `Time: min <number>`, in the agent's first user message
 (its brief) replace the defaults. The floor is no budget under USD 0.30 and no time under 3 minutes: with about USD 0.03 to 0.04 for the first
-request of a worker, a smaller budget is used up before any note can come (w02-c8). A figure below it is logged, not changed.
+request of a worker, a smaller budget is used up before any note can come. A figure below it is logged, not changed.
 
 The raise. A later message from the coordinator (the PI) with a line `Budget: USD x` or `Time: min t` grants that much more from that moment.
-In the worker's transcript (measured, w03-c1) a message that resumes a stopped worker is a user record with `origin.kind == "coordinator"`, and a
+In the worker's transcript (measured) a message that resumes a stopped worker is a user record with `origin.kind == "coordinator"`, and a
 message to a worker that is still running is an `attachment` of type `queued_command` with the same origin; a peer's message has `origin.kind == "peer"`.
 The limit becomes the limit becomes
 max(limit, spend at the message) + x and likewise for the minutes, so the worker is never over budget straight after a raise. The
@@ -52,7 +52,7 @@ State per agent: `<store>/.harness/<agent_id>.json` (git-ignored by a `.gitignor
 replaced atomically. Log, one JSON line per `start`, `warn`, `raise`, `note`, `stop`, `halt`, `end`, `named` and `deny` (the deny is written by
 `handback.py`): `<store>/harness.jsonl`. `frac` is USD / B, `t_frac` is minutes / T, `which` names the budget that decided.
 
-Names (w08-c5). A SubagentStart event carries `agent_id`, `agent_type` and the session's fields (`session_id`, `transcript_path`, `cwd`, `prompt_id`, `scratchpad_dir`) and nothing that
+Names. A SubagentStart event carries `agent_id`, `agent_type` and the session's fields (`session_id`, `transcript_path`, `cwd`, `prompt_id`, `scratchpad_dir`) and nothing that
 is particular to one dispatch, so a start is paired with a dispatch record only by arrival order. The answer of the Agent tool (PostToolUse, `tool_response.agentId`) does tie them:
 when it comes before the start (a background dispatch), `bind` moves the record to `.harness/names/<agent_id>.json` and the start takes it by id. When a start has to take the oldest record
 and records of other names are in play, its `start` line carries `name_unconfirmed: true` and `name_candidates` (the names, comma-joined) and the id-based name stands in; when the answer
@@ -84,7 +84,7 @@ import handback  # noqa: E402  (a sibling script: one place that finds the lab, 
 
 BINARY = handback.BINARY   # a Windows fd is text mode unless told otherwise
 
-loads, dumps = handback.loads, handback.dumps   # `json`, `re`, `datetime`, `glob` load only on the paths that need them (w06-c9)
+loads, dumps = handback.loads, handback.dumps   # `json`, `re`, `datetime`, `glob` load only on the paths that need them
 
 PROFILE = handback.hook_profile()   # the plugin's profile.json: the agent prefix and the role tables below (research defaults when it cannot be read, logged once per lab)
 DEFAULT = {role: v[0] for role, v in PROFILE["roles"].items()}
@@ -164,64 +164,288 @@ def epoch(stamp):
         return None
 
 
-def scan(path):
-    """Read a subagent transcript once: its first user message, its spend and the raises in it.
+class _Cold(Exception):
+    """The saved resume point cannot be trusted: read the transcript from its start."""
+
+
+SCAN_FORMAT = 2
+SCAN_MIN = 1 << 16   # a transcript under 64 KiB is read whole, and no resume point is kept for it: the read costs less than the file
+SCAN_KEEP = 8        # the last requests stay open (whole, with their content blocks): a streamed request spans a few records
+SCAN_WINDOW = 4096   # the bytes before the offset that must be as they were. The host only appends to a transcript; a rewrite in place (same inode) is caught when it touches these bytes, and not before them
+ROW = 24             # bytes of a closed request in `<agent>.scan.bin`: key hash with the live and unpriced bits, cost, recorded cost (little endian)
+
+
+def scan_sig():
+    """What the figures of a closed request depend on: if one of these changes, the saved costs are stale."""
+    return "%d|%s|%s|%s|%s" % (SCAN_FORMAT, CHARS_PER_TOKEN, PRICE_FOR_UNKNOWN, ";".join("%s=%s" % (m, ",".join(repr(x) for x in PRICES[m])) for m in sorted(PRICES)),
+                               ",".join(repr(x) for x in LONG_HAIKU))
+
+
+def key_hash(key, live, unpriced):
+    """64 bits for a request key: crc32 and adler32 of its UTF-8 (None apart), the two low bits replaced by the live and unpriced flags. A clash costs a cold read, nothing else."""
+    import zlib
+    raw = b"\x00" if key is None else b"\x01" + str(key).encode("utf-8", "surrogatepass")
+    return (((zlib.adler32(raw) << 32) | zlib.crc32(raw)) & ~3) | live | (unpriced << 1)
+
+
+def figures_of(r):
+    """(cost, recorded cost, live, unpriced) of one merged request; the first two are USD, the others 0 or 1."""
+    est = dict(r, out=max(r["out"], int(sum(len(b) for b in r["blocks"]) / CHARS_PER_TOKEN) if CHARS_PER_TOKEN else 0))
+    live = r["model"] != "<synthetic>" or r["in"] + r["out"] + r["cr"] + r["cw"] != 0
+    return (usd_of(r["model"], est), usd_of(r["model"], r), int(live), int(live and price_row(r["model"]) not in PRICES))
+
+
+def scan_from(path, prev):
+    """The scan, from the resume point `prev` (as `scan_load` gives it) or from the start.
+
+    Returns (seen, resume) with `resume` the point to save; (None, None) when the file cannot be read. Raises _Cold when `prev` does not fit the file.
+    A line that is not JSON is skipped. A last line with no newline yet is still being written: it is left for the next call."""
+    import collections
+    import struct
+    import zlib
+    tail, brief, raises, off, closed = {}, None, [], 0, dict(hashes=[], costs=[], recs=[], live=0, unpriced=0, crc=0)
+    if prev:
+        tail, brief, raises, closed = prev["tail"], prev["brief"], prev["raises"], prev["closed"]
+    shut = set(closed["hashes"])
+    try:
+        with open(path, "rb") as fh:
+            ident = os.fstat(fh.fileno())
+            prefix = b""
+            if prev:
+                off = prev["off"]
+                if ident.st_size < off or (ident.st_dev, ident.st_ino) != (prev["dev"], prev["ino"]):
+                    raise _Cold
+                if off:
+                    win = min(off, SCAN_WINDOW)
+                    fh.seek(off - win)
+                    prefix = fh.read(win)
+                    if len(prefix) != win or prefix[-1:] != b"\n" or zlib.crc32(prefix) != prev["tailcrc"]:
+                        raise _Cold
+            start, acc = off, dict(brief=brief)
+            recent, rlen = collections.deque([prefix]), len(prefix)
+            for raw in fh:
+                if not raw.endswith(b"\n"):   # a line still being written: the next call reads it
+                    break
+                off += len(raw)
+                recent.append(raw)
+                rlen += len(raw)
+                while rlen - len(recent[0]) >= SCAN_WINDOW:
+                    rlen -= len(recent.popleft())
+                text_ = raw.decode("utf-8", "replace")
+                for line in text_.replace("\r\n", "\n").replace("\r", "\n").split("\n")[:-1] if "\r" in text_ else (text_,):   # a lone CR ends a line too
+                    try:
+                        _read_line(line, tail, closed, shut, raises, acc)
+                    except ValueError:
+                        continue
+            read = fh.tell() - start
+            brief = acc["brief"]
+    except (OSError, ValueError):
+        return None, None
+    figs = [figures_of(r) for r in tail.values()]
+    costs = closed["costs"] + [f[0] for f in figs]
+    out = [dict(x=r["x"], t=r["t"], ts=r["ts"], usd_at=sum(costs[:r["n"]])) for r in raises]
+    live, unpriced = closed["live"] + sum(f[2] for f in figs), closed["unpriced"] + sum(f[3] for f in figs)
+    seen = dict(brief=brief, usd=sum(costs), usd_recorded=sum(closed["recs"] + [f[1] for f in figs]), requests=live, unpriced=unpriced, raises=out)
+    rows, shut_live, shut_unpriced = [], 0, 0
+    for (k, _), f in list(zip(tail.items(), figs))[:max(0, len(tail) - SCAN_KEEP)]:   # the oldest leave the open requests: their figures go to the file
+        rows.append(struct.pack("<Qdd", key_hash(k, f[2], f[3]), f[0], f[1]))
+        shut_live, shut_unpriced = shut_live + f[2], shut_unpriced + f[3]
+        del tail[k]
+    rows = b"".join(rows)
+    resume = dict(v=SCAN_FORMAT, sig=scan_sig(), off=off, dev=ident.st_dev, ino=ident.st_ino, brief=brief, nclosed=len(closed["hashes"]) + len(rows) // ROW,
+                  live=closed["live"] + shut_live, unpriced=closed["unpriced"] + shut_unpriced, tail=tail, raises=raises, rows=rows, base=len(closed["hashes"]),
+                  tailcrc=zlib.crc32(b"".join(recent)[-SCAN_WINDOW:]), bincrc=zlib.crc32(rows, closed["crc"]), read=read, fresh=not prev)
+    return seen, resume
+
+
+def _read_line(line, tail, closed, shut, raises, acc):
+    """One record of the transcript, applied to the open requests, the raises and the brief (`acc["brief"]`). ValueError: the line is not JSON."""
+    if acc["brief"] is None and '"user"' in line:
+        rec = loads(line)
+        if rec.get("type") == "user":
+            acc["brief"] = plain_text((rec.get("message") or {}).get("content")) or ""
+    elif '"origin"' in line:
+        rec = loads(line)
+        att = rec.get("attachment") or {}
+        if rec.get("type") == "user":   # a worker resumed by a message: the message is a user record
+            text, origin = plain_text((rec.get("message") or {}).get("content")), rec.get("origin")
+        elif att.get("type") == "queued_command":   # a message to a worker that is still running: an attachment
+            text, origin = att.get("prompt") if isinstance(att.get("prompt"), str) else None, att.get("origin")
+        else:
+            text, origin = None, None
+        if text and (origin or {}).get("kind") == "coordinator":
+            usd, mins = BRIEF_LINE.search(text), TIME_LINE.search(text)
+            if (usd and float(usd.group(1)) > 0) or (mins and float(mins.group(1)) > 0):
+                raises.append(dict(x=float(usd.group(1)) if usd and float(usd.group(1)) > 0 else None,
+                                   t=float(mins.group(1)) if mins and float(mins.group(1)) > 0 else None,
+                                   ts=epoch(rec.get("timestamp")), n=len(closed["hashes"]) + len(tail)))
+    if '"usage"' not in line:
+        return
+    rec = loads(line)
+    msg, use = rec.get("message") or {}, (rec.get("message") or {}).get("usage")
+    if rec.get("type") != "assistant" or not isinstance(use, dict):
+        return
+    cc = use.get("cache_creation") if isinstance(use.get("cache_creation"), dict) else {}
+    got = dict(in_=use.get("input_tokens"), out=use.get("output_tokens"), cr=use.get("cache_read_input_tokens"),
+               cw=use.get("cache_creation_input_tokens"), cw5=cc.get("ephemeral_5m_input_tokens"),
+               cw1=cc.get("ephemeral_1h_input_tokens"))
+    got = {k.rstrip("_"): int(v or 0) for k, v in got.items()}
+    key = rec.get("requestId") or msg.get("id") or rec.get("uuid")
+    old = tail.get(key)
+    if old is None:
+        if shut and any(key_hash(key, 0, 0) | f in shut for f in (0, 1, 2, 3)):   # a record of a request closed in the saved point: its content is gone
+            raise _Cold
+        old = tail[key] = dict(model=msg.get("model"), fast=False, blocks=set(), **{k: 0 for k in got})
+    for k, v in got.items():
+        old[k] = max(old[k], v)
+    old["blocks"].update(block_text(b) for b in msg.get("content") or [] if isinstance(b, dict))
+    old["fast"] = old["fast"] or use.get("speed") == "fast"
+    old["model"] = old["model"] if old["model"] and old["model"] != "<synthetic>" else msg.get("model")
+
+
+def scan(path, prev=None):
+    """Read a subagent transcript: its first user message, its spend and the raises in it.
 
     Returns dict(brief, usd, usd_recorded, requests, unpriced, raises), or None when the file cannot be read. Records of one
     request (same requestId) are merged by the maximum of each usage field, so a streamed request counts once. A raise is a user
     record whose `origin.kind` is `coordinator` and whose plain text has a `Budget: USD x` or a `Time: min t` line: dict(x, t, ts, usd_at)
-    with x and t the amounts (None when absent), ts the record's time (epoch seconds) and usd_at the spend of the requests before it."""
-    reqs, brief, raises = {}, None, []
+    with x and t the amounts (None when absent), ts the record's time (epoch seconds) and usd_at the spend of the requests before it.
+    A line that is not JSON is skipped; a last line that does not end in a newline is still being written and is not read."""
+    return scan_resume(path, prev)[0]
+
+
+def scan_resume(path, prev=None):
+    """`scan`, and the resume point it ends at: from `prev` (what `scan_load` gave) when the file still fits it, else from the start."""
+    if prev:
+        try:
+            got = scan_from(path, prev)
+            if got[0] is not None:
+                return got
+        except _Cold:
+            pass
+    return scan_from(path, None)
+
+
+def scan_path(root, aid, ext="json"):
+    return state_path(root, aid)[:-4] + "scan." + ext
+
+
+def plain_file(path):
+    """True when `path` is missing or a regular file: not a symlink, not a FIFO, not a folder."""
+    import stat
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if brief is None and '"user"' in line:
-                    rec = loads(line)
-                    if rec.get("type") == "user":
-                        brief = plain_text((rec.get("message") or {}).get("content")) or ""
-                elif '"origin"' in line:
-                    rec = loads(line)
-                    att = rec.get("attachment") or {}
-                    if rec.get("type") == "user":   # a worker resumed by a message: the message is a user record
-                        text, origin = plain_text((rec.get("message") or {}).get("content")), rec.get("origin")
-                    elif att.get("type") == "queued_command":   # a message to a worker that is still running: an attachment
-                        text, origin = att.get("prompt") if isinstance(att.get("prompt"), str) else None, att.get("origin")
-                    else:
-                        text, origin = None, None
-                    if text and (origin or {}).get("kind") == "coordinator":
-                        usd, mins = BRIEF_LINE.search(text), TIME_LINE.search(text)
-                        if (usd and float(usd.group(1)) > 0) or (mins and float(mins.group(1)) > 0):
-                            raises.append(dict(x=float(usd.group(1)) if usd and float(usd.group(1)) > 0 else None,
-                                               t=float(mins.group(1)) if mins and float(mins.group(1)) > 0 else None,
-                                               ts=epoch(rec.get("timestamp")), n=len(reqs)))
-                if '"usage"' not in line:
-                    continue
-                rec = loads(line)
-                msg, use = rec.get("message") or {}, (rec.get("message") or {}).get("usage")
-                if rec.get("type") != "assistant" or not isinstance(use, dict):
-                    continue
-                cc = use.get("cache_creation") if isinstance(use.get("cache_creation"), dict) else {}
-                got = dict(in_=use.get("input_tokens"), out=use.get("output_tokens"), cr=use.get("cache_read_input_tokens"),
-                           cw=use.get("cache_creation_input_tokens"), cw5=cc.get("ephemeral_5m_input_tokens"),
-                           cw1=cc.get("ephemeral_1h_input_tokens"))
-                got = {k.rstrip("_"): int(v or 0) for k, v in got.items()}
-                key = rec.get("requestId") or msg.get("id") or rec.get("uuid")
-                old = reqs.setdefault(key, dict(model=msg.get("model"), fast=False, blocks=set(), **{k: 0 for k in got}))
-                for k, v in got.items():
-                    old[k] = max(old[k], v)
-                old["blocks"].update(block_text(b) for b in msg.get("content") or [] if isinstance(b, dict))
-                old["fast"] = old["fast"] or use.get("speed") == "fast"
-                old["model"] = old["model"] if old["model"] and old["model"] != "<synthetic>" else msg.get("model")
-    except (OSError, ValueError):
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def plain_fd(path, flags):
+    """A descriptor of a regular file that is not reached through a symlink and cannot block (a FIFO is refused); OSError otherwise."""
+    import stat
+    fd = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file: %s" % path)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _int(x, low=0, high=None):
+    if type(x) is not int or x < low or (high is not None and x > high):
+        raise ValueError(x)
+    return x
+
+
+def _num(x):
+    if x is None:
         return None
-    est = {k: dict(r, out=max(r["out"], int(sum(len(b) for b in r["blocks"]) / CHARS_PER_TOKEN) if CHARS_PER_TOKEN else 0)) for k, r in reqs.items()}
-    cost = {k: usd_of(r["model"], r) for k, r in est.items()}   # a request with no tokens costs 0, so a synthetic record adds nothing
-    costs = list(cost.values())
-    live = [r for r in reqs.values() if r["model"] != "<synthetic>" or r["in"] + r["out"] + r["cr"] + r["cw"]]
-    for r in raises:
-        r["usd_at"] = sum(costs[:r.pop("n")])
-    return dict(brief=brief, usd=sum(costs), usd_recorded=sum(usd_of(r["model"], r) for r in reqs.values()),
-                requests=len(live), unpriced=sum(price_row(r["model"]) not in PRICES for r in live), raises=raises)
+    if type(x) not in (int, float):
+        raise ValueError(x)
+    return float(x)
+
+
+def scan_load(root, aid):
+    """The saved resume point of this agent's transcript, or None (missing, refused, malformed, another format or price table).
+
+    `<agent>.scan.json` holds the read offset, the file's identity, a checksum of the bytes before the offset, the brief, the open requests and the raises;
+    `<agent>.scan.bin` the closed requests, ROW bytes each, under a running checksum kept in the .json. Any field of another type or range is a cold read."""
+    if sys.byteorder != "little":
+        return None
+    try:
+        import zlib
+        with os.fdopen(plain_fd(scan_path(root, aid), os.O_RDONLY), "rb") as fh:
+            d = loads(fh.read())
+        if d["v"] != SCAN_FORMAT or d["sig"] != scan_sig():
+            return None
+        with os.fdopen(plain_fd(scan_path(root, aid, "bin"), os.O_RDONLY), "rb") as fh:
+            n = _int(d["nclosed"], 0, os.fstat(fh.fileno()).st_size // ROW)
+            data = fh.read(n * ROW)
+        if len(data) != n * ROW or zlib.crc32(data) != _int(d["bincrc"], 0, 0xFFFFFFFF):
+            return None
+        brief = d["brief"]
+        if brief is not None and type(brief) is not str:
+            return None
+        tail = {}
+        for k, e in d["tail"]:
+            if k is not None and type(k) not in (str, int) or k in tail or type(e["fast"]) is not bool or (e["model"] is not None and type(e["model"]) is not str):
+                return None
+            if not all(type(b) is str for b in e["blocks"]):
+                return None
+            tail[k] = dict(model=e["model"], fast=e["fast"], blocks=set(e["blocks"]), **{f: _int(e[f], -(1 << 62), 1 << 62) for f in ("in", "out", "cr", "cw", "cw5", "cw1")})
+        raises = [dict(x=_num(r["x"]), t=_num(r["t"]), ts=_num(r["ts"]), n=_int(r["n"], 0, n + len(tail))) for r in d["raises"]]
+        live = _int(d["live"], 0, n)
+        unpriced = _int(d["unpriced"], 0, live)
+        view = memoryview(data)
+        hashes, costs, recs = view.cast("Q")[0::3].tolist(), view.cast("d")[1::3].tolist(), view.cast("d")[2::3].tolist()
+        closed = dict(hashes=hashes, costs=costs, recs=recs, live=live, unpriced=unpriced, crc=d["bincrc"])
+        return dict(off=_int(d["off"]), dev=_int(d["dev"]), ino=_int(d["ino"]), tailcrc=_int(d["tailcrc"], 0, 0xFFFFFFFF), brief=brief, tail=tail, raises=raises, closed=closed)
+    except Exception:
+        return None
+
+
+def scan_save(root, aid, resume):
+    """Append the rows of the requests just closed to the .bin (past what the .json named, which a crash may have left longer), then replace the .json."""
+    with os.fdopen(plain_fd(scan_path(root, aid, "bin"), os.O_RDWR | os.O_CREAT), "r+b") as fh:
+        fh.seek(resume["base"] * ROW)
+        fh.write(resume["rows"])
+        fh.truncate()
+    tail = [[k, dict(e, blocks=sorted(e["blocks"]))] for k, e in resume["tail"].items()]
+    body = dict(v=resume["v"], sig=resume["sig"], off=resume["off"], dev=resume["dev"], ino=resume["ino"], tailcrc=resume["tailcrc"], brief=resume["brief"],
+                nclosed=resume["nclosed"], live=resume["live"], unpriced=resume["unpriced"], bincrc=resume["bincrc"], tail=tail, raises=resume["raises"])
+    tmp = scan_path(root, aid) + ".%d.tmp" % os.getpid()
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600), "wb") as fh:
+        fh.write(dumps(body).encode("utf-8"))
+    os.replace(tmp, scan_path(root, aid))
+
+
+def scan_agent(root, aid, path):
+    """`scan` of an agent's transcript that reads only what the file gained since the last call (the caller holds the agent's lock).
+
+    A resume file that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written."""
+    try:
+        size = os.stat(path).st_size
+    except OSError:
+        return None
+    if not (plain_file(scan_path(root, aid)) and plain_file(scan_path(root, aid, "bin"))):
+        return scan(path)
+    prev = scan_load(root, aid)
+    if prev is None and (size < SCAN_MIN or sys.byteorder != "little"):
+        return scan(path)
+    seen, resume = scan_resume(path, prev)
+    if resume is not None and (prev is None or resume["fresh"] or resume["off"] != prev["off"]):
+        try:
+            scan_save(root, aid, resume)
+        except OSError:
+            pass
+    return seen
 
 
 def transcript_of(event):
@@ -657,7 +881,7 @@ def handle(event, now=None):
 
 def handle_locked(event, root, role, aid, kind, now):
     path = transcript_of(event)
-    seen = scan(path) if path and os.path.exists(path) else None
+    seen = scan_agent(root, aid, path) if path and os.path.exists(path) else None
     base_log = dict(agent_id=aid, name=handback.agent_name(event), type=event.get("agent_type"), mode=event.get("permission_mode"))
     st = load_state(root, aid)
     if kind == "SubagentStart":
@@ -686,7 +910,7 @@ def handle_locked(event, root, role, aid, kind, now):
         st.update(run_start=now, run_open=True, last_seen=now)
         save_state(root, aid, st)
         handback.log_line(root, dict(base_log, event="start", B=st["B"], T=st["T"], resumed=True, active_s=round(st["acc"], 1)))
-        return None   # measured (w03-c1): a resumed worker is not given a SubagentStart additionalContext; its notes come at the checks
+        return None   # measured: a resumed worker is not given a SubagentStart additionalContext; its notes come at the checks
     if not seen:
         return None
     if st is None:   # no SubagentStart seen (hook added mid-run): start counting from the transcript's beginning
@@ -788,7 +1012,7 @@ def selftest():
         return json.dumps({"type": "user", "isMeta": True, "origin": {"kind": kind}, "timestamp": ts,
                            "message": {"role": "user", "content": "The coordinator sent a message while you were working:\n" + text + "\n\nAddress this before completing your current task."}}) + "\n"
 
-    def rec_queued(text, kind="coordinator", ts="2026-10-19T09:33:46.583Z"):   # a message to a worker that is running: an attachment, as measured (w03-c1)
+    def rec_queued(text, kind="coordinator", ts="2026-10-19T09:33:46.583Z"):   # a message to a worker that is running: an attachment, as measured
         return json.dumps({"type": "attachment", "timestamp": ts, "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}}) + "\n"
 
     def rec_result(text):
@@ -823,6 +1047,126 @@ def selftest():
         got = scan(f)
         assert [(r["x"], r["t"]) for r in got["raises"]] == [(2.5, 7.0), (None, 3.5), (1.5, None)], got["raises"]
         assert abs(got["raises"][0]["usd_at"] - 1000 * 10 / 1e6 - 4e-6) < 1e-9 and abs(got["raises"][1]["usd_at"] - 2000 * 10 / 1e6 - 8e-6) < 1e-9 and got["raises"][0]["ts"], got["raises"]
+    # the resume point: a transcript read in pieces gives what a cold read gives, and a call reads only what the file gained since the last one
+    saved_min = SCAN_MIN
+    globals()["SCAN_MIN"] = 0
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            f = os.path.join(tmp, "t.jsonl")
+
+            def cold():
+                return scan(f)
+
+            def step(data, label, mode="ab"):
+                with (open(f, "ab") if mode == "ab" else open(f, "wb")) as fh:
+                    fh.write(data.encode("utf-8"))
+                got = scan_agent(tmp, "a1", f)
+                assert got == cold(), (label, got, cold())
+                return got
+
+            def read_next():   # the bytes the next call reads: all of the file after the resume point, or all of it when the point does not fit
+                prev = scan_load(tmp, "a1")
+                return scan_resume(f, prev)[1]["read"], os.path.getsize(f), prev and prev["off"]
+
+            body = rec_user("Budget: USD 1.00") + "".join(rec_asst("q%d" % i, 100, chars=1000) for i in range(200))
+            step(body, "first call: a cold read")
+            assert read_next()[0] == 0 and read_next()[2] == os.path.getsize(f), "nothing new: nothing read"
+            step(rec_asst("q200", 10, chars=500)[:60], "a partial last line is not counted")
+            got = scan_agent(tmp, "a1", f)
+            assert got["requests"] == 200, got
+            read, size, off = read_next()
+            assert off == size - 60 and read == 60, (read, size, off)
+            step(rec_asst("q200", 10, chars=500)[60:], "the line completes")
+            # a request split across the boundary: the second record has the larger output and more content
+            step(rec_asst("q201", 5, chars=300) + rec_coord("Budget: USD 2\nGo.") , "first half of a request, then a raise")
+            before = os.path.getsize(f)
+            step(rec_asst("q201", 900, chars=300) + rec_asst("q202", 7), "second half of the request")
+            read, size, off = read_next()
+            assert off == size and read == 0
+            got = step(rec_asst("q203", 3), "one more line")
+            prev = scan_load(tmp, "a1")
+            assert prev["off"] == os.path.getsize(f) and got["raises"][0]["x"] == 2.0 and abs(got["raises"][0]["usd_at"] - cold()["raises"][0]["usd_at"]) == 0
+            one = len(rec_asst("q204", 1).encode("utf-8"))
+            with open(f, "ab") as fh:
+                fh.write(rec_asst("q204", 1).encode("utf-8"))
+            read, size, off = read_next()
+            assert read == one < 600 and size > 100000, "a call after one appended line reads that line only: %d of %d bytes" % (read, size)
+            scan_agent(tmp, "a1", f)
+            # a record of a request the saved point has closed: read again from the start
+            step(rec_asst("q3", 1, chars=10), "an old request again")
+            assert scan_load(tmp, "a1")["off"] == os.path.getsize(f)
+            # fallbacks: each gives the cold figures, from the start
+            scan_agent(tmp, "a1", f)
+            step(rec_user("short") + rec_asst("z", 5), "shrunk", "wb")
+            assert scan_load(tmp, "a1")["off"] == os.path.getsize(f)
+            scan_agent(tmp, "a1", f)
+            big = rec_user("Budget: USD 1.00") + "".join(rec_asst("w%d" % i, 50) for i in range(50))
+            open(f + ".new", "w", encoding="utf-8", newline="\n").write(big)
+            os.replace(f + ".new", f)   # another file under the name: another inode (and longer)
+            assert read_next()[0] == os.path.getsize(f), "replaced: read whole"
+            assert scan_agent(tmp, "a1", f) == cold()
+            with open(f, "r+b") as fh:   # the byte before the point is not a newline
+                fh.seek(scan_load(tmp, "a1")["off"] - 1)
+                fh.write(b" ")
+            assert read_next()[0] == os.path.getsize(f) and scan_agent(tmp, "a1", f) == cold()
+            os.unlink(scan_path(tmp, "a1"))   # no state
+            assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1")
+            with open(scan_path(tmp, "a1"), "w", encoding="utf-8", newline="\n") as fh:   # an older format
+                fh.write('{"v": 0}')
+            assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold()
+            # a transcript rewritten in place (same inode, same size, then grown) is read again, and the cold read is saved
+            open(f, "w", encoding="utf-8", newline="\n").write(big + "".join(rec_asst("k%d" % i, 50) for i in range(20)))
+            scan_agent(tmp, "a1", f)
+            before = open(f, "rb").read()
+            after = before.replace(b'"output_tokens": 50', b'"output_tokens": 51')
+            assert len(after) == len(before) and after != before
+            with open(f, "r+b") as fh:
+                fh.write(after)
+            assert read_next()[0] == os.path.getsize(f), "rewritten in place: read whole"
+            assert scan_agent(tmp, "a1", f) == cold() and read_next()[0] == 0, "the cold read ends at the saved offset and is saved all the same"
+            with open(f, "r+b") as fh:
+                fh.write(before)
+            step(rec_asst("g1", 4), "rewritten and grown")
+            assert read_next()[0] == 0
+            # a resume file of the wrong type or range is a cold read, and the next call saves a good one
+            scan_agent(tmp, "a1", f)
+            good = open(scan_path(tmp, "a1"), encoding="utf-8").read()
+            for label, edit in [("off", lambda d: d.update(off=-5)), ("off type", lambda d: d.update(off="3")), ("nclosed", lambda d: d.update(nclosed=1e30)), ("nclosed big", lambda d: d.update(nclosed=10 ** 30)),
+                                ("live", lambda d: d.update(live=-991)), ("unpriced", lambda d: d.update(unpriced=10 ** 6)), ("brief", lambda d: d.update(brief=5)),
+                                ("tail in", lambda d: d["tail"][0][1].update({"in": "x"})), ("tail model", lambda d: d["tail"][0][1].pop("model")), ("tail fast", lambda d: d["tail"][0][1].update(fast=1)),
+                                ("tail blocks", lambda d: d["tail"][0][1].update(blocks=[1])), ("raises n", lambda d: d.update(raises=[dict(x=1.0, t=None, ts=None, n=10 ** 9)])),
+                                ("tailcrc", lambda d: d.update(tailcrc=d["tailcrc"] ^ 1)), ("bincrc", lambda d: d.update(bincrc=d["bincrc"] ^ 1)), ("dev", lambda d: d.update(dev=None))]:
+                d = json.loads(good)
+                edit(d)
+                open(scan_path(tmp, "a1"), "w", encoding="utf-8", newline="\n").write(json.dumps(d))
+                assert (scan_load(tmp, "a1") is None) == (label != "tailcrc"), label   # the window is checked against the file, not at load
+                assert scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1") and read_next()[0] == 0, label
+            # a .bin zeroed at the same length is not trusted
+            binp = scan_path(tmp, "a1", "bin")
+            n = os.path.getsize(binp)
+            assert n > 0
+            open(binp, "wb").write(b"\0" * n)
+            assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1")
+            # a resume file that is a symlink or a FIFO is refused: no read through it, no write, no wait
+            target = os.path.join(tmp, "target")
+            open(target, "wb").write(b"keep")
+            for ext in ("bin", "json"):
+                path_ = scan_path(tmp, "a1", ext)
+                os.unlink(path_)
+                os.symlink(target, path_)
+                assert scan_agent(tmp, "a1", f) == cold() and open(target, "rb").read() == b"keep" and os.path.islink(path_), ext
+                os.unlink(path_)
+                os.mkfifo(path_)
+                assert scan_agent(tmp, "a1", f) == cold(), ext
+                os.unlink(path_)
+                assert scan_agent(tmp, "a1", f) == cold(), ext
+            # lines that do not parse are skipped, a lone CR ends a line, and a last line without a newline waits
+            open(f, "w", encoding="utf-8", newline="").write(rec_asst("c1", 10).rstrip("\n") + "\r" + "not json\n" + rec_asst("c2", 10) + rec_asst("c3", 5)[:40])
+            got = scan(f)
+            assert got["requests"] == 2, got
+            assert scan_agent(tmp, "a1", f) == got
+    finally:
+        globals()["SCAN_MIN"] = saved_min
     for text, want in [("Budget: USD 1.5", 1.5), ("x\nBudget: USD 4\ny", 4.0), ("Budget: USD 2 more", None), ("budget: usd 2", None),
                        ("  Budget: USD 2", None), ("Budget: USD 0", None), ("", None), (None, None)]:
         assert budget_for("author", text)[0] == (want or 3.0), (text, want)
@@ -1113,7 +1457,7 @@ def selftest():
         got = ctx(handle(dict(ev, agent_id="c2", hook_event_name="SubagentStart"), now=100.0 + PENDING_TTL + 5))
         assert "USD 3.00 and 20 minutes (the defaults for your role" in got, got
 
-    # 6b. names (w08-c5): two dispatches of one type with the same figures and different names. A start carries nothing that ties it to a dispatch (agent_id, agent_type and the
+    # 6b. names: two dispatches of one type with the same figures and different names. A start carries nothing that ties it to a dispatch (agent_id, agent_type and the
     # session's fields only), so by arrival order it is a guess: the line says the name is unconfirmed and lists the candidates. The answer of the Agent tool carries `agentId`: it ties them.
     with tempfile.TemporaryDirectory() as tmp:
         os.makedirs(os.path.join(tmp, "__statera__"))
@@ -1185,14 +1529,14 @@ def selftest():
     import shlex
     hooks = json.load(open(os.path.join(HERE, "..", "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
 
-    def argv(h):   # a row's argument vector: exec form (`command` plus `args`, w07-c3) or the shell's own word splitting
+    def argv(h):   # a row's argument vector: exec form (`command` plus `args`) or the shell's own word splitting
         return [h["command"]] + h["args"] if "args" in h else shlex.split(h["command"])
     for event, matcher in (("SubagentStart", None), ("PostToolBatch", None), ("PostToolUse", None), ("SubagentStop", None), ("PreToolUse", "Agent|Task")):
         # either form is registered: the binary row (`${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe budget`) or the Python row the launcher falls back to (`run_hook.py budget`)
         assert any((argv(h)[-2].endswith("run_hook.py") or argv(h)[-2].endswith("/bin/murmuration.exe")) and argv(h)[-1] == "budget" and g.get("matcher") == matcher for g in hooks[event] for h in g["hooks"]), (event, matcher)
     assert subprocess.run([sys.executable, os.path.abspath(__file__)], input="not json", capture_output=True, text=True, encoding="utf-8").returncode == 0
 
-    # 8. the lean start (w06-c9): the registered command gives what `python3 budget.py` gives; the quiet path imports neither `re` nor `json`; the JSON reader and writer equal `json`
+    # 8. the lean start: the registered command gives what `python3 budget.py` gives; the quiet path imports neither `re` nor `json`; the JSON reader and writer equal `json`
     import random
     # a binary row stands for the Python command the launcher runs in its place (the binary itself is tested by the installer and the replay)
     cmds = [["python3", "-S", "-I", os.path.join(HERE, "run_hook.py"), "budget"] if argv(h)[-2].endswith("/bin/murmuration.exe") else [a.replace("${CLAUDE_PLUGIN_ROOT}", os.path.dirname(HERE)) for a in argv(h)]
@@ -1246,7 +1590,7 @@ def selftest():
             continue
         raise AssertionError("accepted: %r" % bad)
     assert handback.loads(" \n[NaN, -Infinity, 1e2, 3]\t")[1:] == [float("-inf"), 100.0, 3]
-    # a `_json` that is missing, empty, half there or broken (w06-c9 hardening): reads and writes fall back to `json`, and a BOM or UTF-16/32 is rejected as the text path rejects it
+    # a `_json` that is missing, empty, half there or broken: reads and writes fall back to `json`, and a BOM or UTF-16/32 is rejected as the text path rejects it
     masks = ["sys.modules['_json'] = None", "sys.modules['_json'] = types.ModuleType('_json')",
              "import _json as r; m = types.ModuleType('_json'); m.encode_basestring_ascii = r.encode_basestring_ascii; m.make_scanner = lambda c: 1 / 0; sys.modules['_json'] = m"]
     for mask in masks:
@@ -1257,7 +1601,7 @@ def selftest():
         done = subprocess.run([sys.executable, "-S", "-I", "-c", code], capture_output=True, text=True, encoding="utf-8")
         assert done.stdout.strip() == "ok", (mask, done.stdout, done.stderr[-300:])
     # 9. the profile (core/python/handback.py hook_profile): the lean reader agrees with profile.load_profile on the plugin's own profile; every state that is not a readable profile runs on the
-    # research defaults and logs one `profile` line per lab (the binary has the same cases: scripts/golden_hooks.py runs both on each and compares)
+    # research defaults and logs one `profile` line per lab (the binary has the same cases and gives the same lines)
     plug = os.path.dirname(HERE)
     if os.path.isfile(os.path.join(plug, "profile.json")) and os.path.isfile(os.path.join(HERE, "profile.py")):
         import profile as profile_module
