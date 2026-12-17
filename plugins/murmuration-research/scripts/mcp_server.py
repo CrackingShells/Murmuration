@@ -482,7 +482,8 @@ def selftest():
                 "other_role": src(budget_usd=1.0, time_min=5),
                 "roles": {"worker": {"budget_usd": 2.0, "time_min": 15, "model": "sonnet", "handback_check": "none"}},
                 "policy": {"lambda": src(value=9), "cost_model": src(value="phase_a_v0"), "compaction_floor": src(value={"main": 120000, "subagent": 77000}),
-                           "restart_overhead_K": src(low=3, high=20)}}
+                           "restart_overhead_K": src(low=3, high=20),
+                           "calibrated_as": src(value={"implementer": src(value="general-purpose", basis="measured"), "scout": src(value="Plan", basis="unmeasured")})}}
 
         def put(path, text):
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
@@ -648,6 +649,39 @@ def selftest():
         last3 = r8[3]["result"]["structuredContent"]["ledger"]["last"]
         ok(last3["closed"] and last3["inside"] is False and last3["actual_usd"] == round(hi3 * 3, 6) and last3["drift"], "status shows the last prediction against its actuals and the drift")
         ok(len(open(os.path.join(proj3, "__demo__", "ledger.jsonl"), encoding="utf-8").read().splitlines()) == 2, "the ledger holds one predict and one close line")
+
+        # plugin role names: predicted through the policy's `calibrated_as`, unmapped roles name the key, a project override remaps without a rebuild, predict -> close -> drift end to end
+        rI, _, _ = session([hello, up, call(2, "cost_predict", topology={"sessions": [{"role": "implementer", "n": 40}]}, prices=prices), call(3, "cost_predict", topology={"sessions": [{"role": "general-purpose", "n": 40}]}, prices=prices),
+                            call(4, "cost_predict", topology={"sessions": [{"role": "cook", "n": 4}]}, prices=prices), call(5, "policy_show", key="calibrated_as")], env=env)
+        pi, pg = rI[1]["result"]["structuredContent"], rI[2]["result"]["structuredContent"]
+        ok(pi["total"] == pg["total"] and pi["per_session"][0]["role"] == "implementer" and (pi["per_session"][0]["calibrated_as"], pi["per_session"][0]["basis"]) == ("general-purpose", "measured"),
+           "cost_predict predicts an implementer as the calibration role the policy maps it to, and says so")
+        ok(rI[3]["result"]["isError"] and "calibrated_as" in rI[3]["result"]["content"][0]["text"] and "'cook'" in rI[3]["result"]["content"][0]["text"], "an unmapped role is an error that names the policy key")
+        pk = rI[4]["result"]["structuredContent"]
+        ok(set(pk["policy"]["calibrated_as"]["value"]) == {"implementer", "scout"} and pk["policy"]["calibrated_as"]["source"] == "selftest 2026-12-17", "policy_show shows the role mapping with its source")
+        proj6 = os.path.join(tmp, "proj6")
+        os.makedirs(os.path.join(proj6, "__demo__"))
+        os.makedirs(os.path.join(proj6, ".murmuration"))
+        put(os.path.join(proj6, ".murmuration", "policy.json"), json.dumps({"policy": {"calibrated_as": src(value={"cook": src(value="Plan", basis="unmeasured")})}}))
+        env6 = dict(env, CLAUDE_PROJECT_DIR=proj6)
+        rO, _, _ = session([hello, up, call(2, "cost_predict", topology={"sessions": [{"role": "cook", "n": 4}, {"role": "implementer", "n": 4}]}, prices=prices), call(3, "policy_show", key="calibrated_as")], env=env6)
+        po = rO[1]["result"]["structuredContent"]["per_session"]
+        ok([x["calibrated_as"] for x in po] == ["Plan", "general-purpose"], "a project override adds a role to the mapping and keeps the profile's other roles, with no rebuild")
+        ok(set(rO[2]["result"]["structuredContent"]["policy"]["calibrated_as"]["value"]) == {"cook", "implementer", "scout"}, "policy_show shows the merged mapping")
+        topo6 = {"sessions": [{"role": "implementer", "n": 40, "label": "worker"}, {"role": "scout", "n": 10, "label": "scout", "tracked": False}]}
+        r11, _, _ = session([hello, up, call(2, "ledger_predict", level="A", topology=topo6, prices=prices)], env=env6)
+        rq = r11[1]["result"]["structuredContent"]
+        ok(rq["recorded"] and rq["calibration"]["implementer"]["basis"] == "measured" and rq["calibration"]["scout"] == {"value": "Plan", "basis": "unmeasured", "source": "selftest 2026-12-17"}, "ledger_predict records the resolved mapping and each label")
+        put(os.path.join(proj6, "__demo__", "harness.jsonl"), "\n".join([json.dumps({"event": "start", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "t": "2099-01-01T00:00:00+00:00"}),
+                                                                      json.dumps({"event": "end", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "used": rq["compared"]["interval"][1] * 3, "t": "2099-01-01T00:01:00+00:00"}), ""]))
+        r12, _, _ = session([hello, up, call(2, "ledger_close", level="A")], env=env6)
+        rc6 = r12[1]["result"]["structuredContent"]
+        ok(rc6["closed"] and rc6["inside"] is False and rc6["drift"]["side"] == "above", "predict -> close -> drift runs end to end with plugin role names")
+        mp = rq["model"]
+        pp2 = os.path.join(tmp, "proj6b")
+        os.makedirs(os.path.join(pp2, "__demo__"))
+        r13, _, _ = session([hello, up, call(2, "ledger_predict", level="A", topology=topo6, prices=prices)], env=dict(env, CLAUDE_PROJECT_DIR=pp2))
+        ok(r13[1]["result"]["structuredContent"]["model"] == mp, "the model version does not depend on the role mapping (it is policy)")
 
         # a ledger every line of which is bad is reported with its count; a symlinked ledger is refused by status and by the writers
         proj4 = os.path.join(tmp, "proj4")

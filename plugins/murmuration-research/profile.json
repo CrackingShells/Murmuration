@@ -21,6 +21,12 @@
     "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "budget.py PRICES sonnet row (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
     "lead.continuity": {"value": "compact", "source": "today's behaviour: PreCompact keep-list and SessionStart compact brief; Eliott 2026-12-17"},
     "worker.turn_limit": {"value": 150, "source": "maxTurns in plugins/murmuration-research/agents/*.md, 2026-12-17"},
-    "cost_model": {"value": "phase_a_v0", "source": "architecture v0 §4.2, 2026-12-17"}
+    "cost_model": {"value": "phase_a_v0", "source": "architecture v0 §4.2, 2026-12-17"},
+    "calibrated_as": {"value": {
+      "explorer": {"value": "general-purpose", "basis": "unmeasured", "source": "unmeasured: general-purpose is the nearest Candler type (a read-and-write worker; median 34 calls against 38); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"},
+      "author": {"value": "general-purpose", "basis": "unmeasured", "source": "unmeasured: general-purpose is the nearest Candler type (a read-and-write worker; median 55 calls against 38); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"},
+      "reproducer": {"value": "general-purpose", "basis": "unmeasured", "source": "unmeasured: general-purpose is the nearest Candler type (runs and writes; median 32 calls against 38); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"},
+      "proof-adversary": {"value": "spec-verifier", "basis": "unmeasured", "source": "unmeasured: spec-verifier is the nearest Candler type (an adversarial reviewer, but median 5 calls against 39); the lab's Murmuration corpus has this role (wave-01 sessions.csv) but its first-call context is ~14k tokens against ~62k for the proxy, so the proxy overstates P0, 2026-12-17"}},
+      "source": "Eliott 2026-12-17; the plugin's roles mapped to the cost model's calibration"}
   }
 }

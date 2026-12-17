@@ -174,6 +174,8 @@ def merge_policy(base, *layers):
         if errors:
             raise ProfileError("; ".join(errors))
         for key, entry in policy.items():
+            if key == "calibrated_as" and key in merged:   # a role map merges role by role: an override remaps one role and keeps the others
+                entry = {"value": dict(merged[key]["value"], **entry["value"]), "source": entry["source"]}
             merged[key] = entry
             overridden[key] = entry["source"]
     return merged, overridden
@@ -257,6 +259,13 @@ def selftest():
         rejects(dict(profile, policy={"lead.continuity": src(value="never")}), "must be one of")
         rejects({k: v for k, v in profile.items() if k != "roles"}, "missing 'roles'")
         assert not validate(dict(profile, prefix_aliases=["old:", "older-one:"])), "aliases are an array of prefixes"
+        # a role map: valid with a basis and a source per role; a bad basis or a missing source is rejected; an override merges role by role and keeps the others
+        cal = {"implementer": {"value": "general-purpose", "basis": "measured", "source": "s"}, "scout": {"value": "Plan", "basis": "unmeasured", "source": "s"}}
+        assert not validate(dict(profile, policy={"calibrated_as": src(value=cal)})), "a role map is valid"
+        rejects(dict(profile, policy={"calibrated_as": src(value={"implementer": {"value": "general-purpose", "basis": "guess", "source": "s"}})}), "must be one of")
+        rejects(dict(profile, policy={"calibrated_as": src(value={"implementer": {"value": "general-purpose", "basis": "measured"}})}), "missing 'source'")
+        mg, _ = merge_policy({"calibrated_as": src(value=cal)}, ("o", {"calibrated_as": {"value": {"scout": {"value": "Explore", "basis": "unmeasured", "source": "o"}}, "source": "override"}}))
+        assert mg["calibrated_as"]["value"]["scout"]["value"] == "Explore" and mg["calibrated_as"]["value"]["implementer"]["value"] == "general-purpose" and mg["calibrated_as"]["source"] == "override"
         rejects(dict(profile, prefix_aliases="old:"), "expected array")
         rejects(dict(profile, prefix_aliases=["old"]), "prefix_aliases[0]: does not match")
         rejects(dict(profile, prefix_aliases=["old:", 3]), "prefix_aliases[1]: expected string")

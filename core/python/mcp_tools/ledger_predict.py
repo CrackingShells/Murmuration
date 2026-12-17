@@ -37,4 +37,4 @@ def call(args, ctx):
     except (KeyError, TypeError) as e:
         raise ValueError("cannot predict: %s: %s" % (type(e).__name__, e))
     return {"recorded": True, "level": rec["level"], "id": rec["id"], "model": rec["model_version"], "predicted_usd": rec["prediction"]["total"]["usd"],
-            "interval": rec["prediction"]["interval"], "compared": rec["compared"], "assumptions": rec["prediction"]["assumptions"]}
+            "interval": rec["prediction"]["interval"], "compared": rec["compared"], "calibration": rec["calibration"], "assumptions": rec["prediction"]["assumptions"]}

@@ -3,7 +3,8 @@
 The model is chosen by policy `cost_model` through REGISTRY; an unknown name is an error. phase_a_v0 is the port of the Phase A lab.
 
 topology = {"sessions": [session, ...], "p_sh": {role: tokens} (optional override of the fitted shared prefix)}
-session  = {"role": "main" | "general-purpose" | "spec-verifier" | "Plan",
+session  = {"role": a calibration role ("main" | "general-purpose" | "spec-verifier" | "Plan") or a plugin role that policy `calibrated_as` maps to one,
+            "calibrated_as": (optional) the calibration role to predict this session as, over the policy's mapping,
             and either "calls": [{"t", "y", "e", "cin", "is_comp"}, ...]   an observed or fully specified call list, replayed as given (no interval),
             or "n": calls planned (default: the role's median L from the calibration; "main" has none, so n is required),
                "brief_tokens": extra tokens on the first call (default 0), "gap_s": idle seconds between calls (default: the provider's warm gap)}
@@ -46,6 +47,9 @@ class SessionPrediction:
     usd_low: float = None
     usd_high: float = None
     planned: bool = False
+    calibrated_as: str = None   # the calibration role the flows were predicted as
+    basis: str = None           # "measured" (the calibration holds this role) or "unmeasured" (a proxy)
+    source: str = None
 
 
 @dataclass
@@ -86,6 +90,29 @@ def plan_calls(n, P0, brief, delta, y, gap_s, floor, threshold):
     return calls
 
 
+def resolve_role(s, policy, cal):
+    """(calibration role, basis, source) for the session `s`. A session's own `calibrated_as` wins, then an exact calibration name, then the policy's `calibrated_as` map (plugin role -> calibration role). An unmapped
+    role is an error that names the key to set."""
+    role = s["role"]
+    if "calibrated_as" in s:
+        target, basis, source = s["calibrated_as"], "unmeasured", "the topology's `calibrated_as` for this session"
+        if isinstance(target, dict):
+            target, basis, source = target.get("value"), target.get("basis", "unmeasured"), target.get("source", source)
+    elif role in cal:
+        return role, "measured", "the calibration holds this role"
+    else:
+        m = policy.get("calibrated_as", {}).get("value", {}) if isinstance(policy.get("calibrated_as"), dict) else {}
+        if role not in m:
+            raise ValueError("no calibration for role %r and no mapping: set policy key `calibrated_as` for %r (value: one of %s) in the profile or .murmuration/policy.json, or give `calibrated_as` on the session" % (
+                role, role, ", ".join(sorted(cal))))
+        target, basis, source = m[role]["value"], m[role]["basis"], m[role]["source"]
+    if target not in cal:
+        raise ValueError("role %r is calibrated as %r, which is not a calibration role; known: %s" % (role, target, ", ".join(sorted(cal))))
+    if basis not in ("measured", "unmeasured"):
+        raise ValueError("calibrated_as basis for role %r must be measured or unmeasured, got %r" % (role, basis))
+    return target, basis, source
+
+
 def phase_a_v0(topology, policy, prices):
     cal = calibration()["roles"]
     floors = _decide.pvalue(policy, "compaction_floor")
@@ -98,11 +125,10 @@ def phase_a_v0(topology, policy, prices):
     planned_any = False
     for s in topology["sessions"]:
         role = s["role"]
-        if role not in cal:
-            raise ValueError("no calibration for role %r; known: %s" % (role, ", ".join(sorted(cal))))
-        c = cal[role]
-        is_main = role == "main"
-        psh = p_sh_over.get(role, c["p_sh_fit"])
+        cname, basis, source = resolve_role(s, policy, cal)
+        c = cal[cname]
+        is_main = cname == "main"
+        psh = p_sh_over.get(role, p_sh_over.get(cname, c["p_sh_fit"]))
         floor = floors["main" if is_main else "subagent"]
         if "calls" in s:
             calls = [CallIn(**x) if isinstance(x, dict) else x for x in s["calls"]]
@@ -118,7 +144,7 @@ def phase_a_v0(topology, policy, prices):
             elif c.get("L"):
                 n_pt, n_lo, n_hi = (int(round(c["L"][k])) for k in ("median", "p10", "p90"))
             else:
-                raise ValueError("role %r has no calls-per-worker calibration: give n" % role)
+                raise ValueError("role %r (calibrated as %r) has no calls-per-worker calibration: give n" % (role, cname))
             brief, gap = s.get("brief_tokens", 0.0), s.get("gap_s", pconst(prov, "warm_gap_s"))
 
             def run(n, P0, delta, y):
@@ -129,6 +155,7 @@ def phase_a_v0(topology, policy, prices):
             _, lo = run(n_lo, min(c["P0"]["p10"], pt[1]), min(c["delta"]["p10"], pt[2]), min(c["y"]["p10"], pt[3]))
             _, hi = run(n_hi, max(c["P0"]["p90"], pt[1]), max(c["delta"]["p90"], pt[2]), max(c["y"]["p90"], pt[3]))
             sp = SessionPrediction(role, n_pt, fl, usd, lo, hi, planned=True)
+        sp.calibrated_as, sp.basis, sp.source = cname, basis, source
         pred.per_session.append(sp)
         for k in "urwy":
             tot[k] += getattr(sp.flows, k)

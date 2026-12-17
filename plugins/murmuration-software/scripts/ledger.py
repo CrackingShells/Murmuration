@@ -336,7 +336,8 @@ def predict_level(path, level, topology, policy, prices, at=None):
     pred = cost_model.predict.predict(topology, policy, prices)
     flows = lambda f: {k: getattr(f, k) for k in "urwy"}   # noqa: E731
     sessions = topology["sessions"]
-    per = [{"role": s.role, "label": label(t), "tracked": tracked(t), "n_calls": s.n_calls, "planned": s.planned, "usd": s.usd, "usd_low": s.usd_low, "usd_high": s.usd_high, "flows": flows(s.flows)}
+    per = [{"role": s.role, "label": label(t), "tracked": tracked(t), "n_calls": s.n_calls, "planned": s.planned, "usd": s.usd, "usd_low": s.usd_low, "usd_high": s.usd_high, "flows": flows(s.flows),
+            "calibrated_as": s.calibrated_as, "basis": s.basis, "calibration_source": s.source}
            for s, t in zip(pred.per_session, sessions)]
     sel = [p for p in per if p["tracked"]]
     if all(p["tracked"] for p in per):
@@ -346,7 +347,8 @@ def predict_level(path, level, topology, policy, prices, at=None):
     rec = {"kind": "predict", "id": "p-" + uuid.uuid4().hex[:12], "level": level, "model": pred.model, "model_version": model_version(pred.model), "policy_digest": digest(policy), "policy": policy,
            "prices": prices, "topology": topology,
            "prediction": {"per_session": per, "total": pred.total, "interval": list(pred.interval) if pred.interval else None, "assumptions": pred.assumptions},
-           "compared": {"interval": cmp_iv, "sessions": [p["label"] for p in sel]}}
+           "compared": {"interval": cmp_iv, "sessions": [p["label"] for p in sel]},
+           "calibration": {p["role"]: {"value": p["calibrated_as"], "basis": p["basis"], "source": p["calibration_source"]} for p in per}}
     if at:
         rec["at"] = at
     return append(path, rec)
@@ -519,6 +521,9 @@ def notice_text(pred, level, ev, shares, excluded, version_now):
         else:
             parts.append("No parameter attribution: the model %s has none, or no planned session moved." % pred["model"])
     parts += coverage_text(ev, excluded)
+    proxies = sorted({"%s (as %s)" % (p["label"], p["calibrated_as"]) for p in pred["prediction"]["per_session"] if p["tracked"] and p.get("basis") == "unmeasured"})
+    if proxies:
+        parts.append("Predicted through unmeasured proxies: %s. An unmeasured calibration is a reason to measure that role, not to tune the model." % ", ".join(proxies))
     if version_now == pred["model_version"]:
         parts.append("Re-measure the calibration of that parameter, or swap `policy.cost_model` for another model. The interval assumes full correlation and is wide, so a miss outside it is a signal, not noise.")
     return " ".join(parts)
@@ -963,6 +968,14 @@ def selftest():
         run_agent(store, "d1", "impl-4", "x:implementer", 610, [(l4["compared"]["interval"][0] + l4["compared"]["interval"][1]) / 2])
         c4 = close_level(path, store, "L4", PROFILE, at=iso(700))
         assert c4["inside"] is True and brief_notice(path) == "" and last_pair(read(path)[0])["inside"] is True
+        # a session predicted through an unmeasured proxy: the record keeps the mapping and its label, and the drift notice says it is a reason to measure, not to tune
+        predict_level(path, "L12", {"sessions": [{"role": "scout", "n": 40, "label": "implementer"}]}, policy, prices, at=iso(1300))
+        l12 = read(path)[0][-1]
+        assert l12["calibration"]["scout"]["basis"] == "unmeasured" and l12["calibration"]["scout"]["value"] == "Plan" and l12["prediction"]["per_session"][0]["calibrated_as"] == "Plan"
+        run_agent(store, "e12", "impl-12", "x:implementer", 1310, [l12["compared"]["interval"][1] * 3])
+        c12 = close_level(path, store, "L12", PROFILE, at=iso(1320))
+        assert c12["inside"] is False and "unmeasured proxies: implementer (as Plan)" in c12["drift"]["text"] and "not to tune" in c12["drift"]["text"], c12["drift"]["text"]
+        assert "unmeasured proxies" not in c3["drift"]["text"], "a session predicted as a measured role carries no proxy sentence"
         # the verifier's case: one predicted implementer inside the interval, an unrelated Explore agent at twice the high edge: the close is inside, the other spend is reported on its own
         predict_level(path, "L8", {"sessions": [{"role": "general-purpose", "n": 40, "label": "implementer"}]}, policy, prices, at=iso(1400))
         l8 = last(read(path)[0], "predict", "L8")
