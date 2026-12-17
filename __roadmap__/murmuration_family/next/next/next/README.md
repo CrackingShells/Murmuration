@@ -1,16 +1,29 @@
 # Rename, hooks, hand-off, ledger
 
 ## Context
-<1-2 sentences: where this node fits in the parent campaign, what it depends on, what it produces>
+Level 3 of murmuration_family. Depends on L2: CI that vendors and builds for every plugin, the `murmuration-software` scaffold, and the MCP server. Produces the research rename, the software plugin's hooks and `/leaf` command, the lead hand-off, and the prediction ledger; L4 verifies the family end to end.
+
+## Reference Documents
+- [R01 architecture v0](../../../../../__reports__/murmuration_family/00-architecture_v0.md) — §4.3 ledger, §4.4 brief contract, D2 (MCP reads and records, hooks push)
+- [R05 harness reach](../../../../../__reports__/murmuration_family/01-harness_reach_v0.md) — which hosts start a session from a note; Codex hook events and trust review
+- [R06 cost model port](../../../../../__reports__/murmuration_family/02-cost_model_v0_port.md) — what `predict()` returns and its limits
 
 ## Goal
-<One-line objective for this level>
+Both plugins carry their final names and behaviour: research renamed with a migration path, software enforced by hooks, the lead hands off near the window, and every level is predicted and scored.
 
 ## Pre-conditions
-- [ ] <Measurable entry criteria>
+- [ ] L2 merged; `vendor_core.py --check`, `claude plugin validate` on both plugins and the MCP selftest pass on `feat/murmuration-family`
 
 ## Success Gates
-- ✅ <Measurable completion criteria>
+- ✅ Each leaf's gates pass after it is rebased onto the integration tip, and again after the last L3 merge
+- ✅ The three [REVIEW] verifiers (git guard bypass, state lost at hand-off, ledger drift logic) end in ACCEPT
+- ✅ Each plugin's `hooks/hooks.json` parses and lists each hook once
+
+## Gotchas
+- `software_hooks`, `leaf_command`, `lead_handoff` and `prediction_ledger` all add rows to `plugins/murmuration-software/hooks/hooks.json`: the coordinator merges them one at a time and resolves that file by hand.
+- Leaves edit `core/` and re-run `vendor_core.py`; a conflict in a vendored copy is resolved by re-running it, never by hand.
+- `research_rename` moves `plugins/murmuration/` and merges last in this level, rebased over the others.
+- New binary subcommands follow the existing pattern: a Rust subcommand, a Python fallback, and an equality selftest between them. Hashed sources change, so local installs run the Python launcher until CI rebuilds.
 
 ## Status
 ```mermaid
