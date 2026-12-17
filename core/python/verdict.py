@@ -73,7 +73,17 @@ def selftest():
     print("verdict selftest: ok")
 
 
+def _utf8_stdio():
+    """Verdicts are UTF-8 on every OS, whatever the locale (check_text_io.py requires it of every script that ships)."""
+    for stream, extra in ((sys.stdin, {}), (sys.stdout, {"newline": "\n"}), (sys.stderr, {"newline": "\n"})):
+        try:
+            stream.reconfigure(encoding="utf-8", **extra)
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv):
+    _utf8_stdio()
     if argv == ["--selftest"]:
         selftest()
         return 0

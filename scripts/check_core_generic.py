@@ -6,7 +6,9 @@ It fails on a `murmuration:` literal, a research role name written as a string l
   - tests: the selftests (functions named `selftest*`, `hook_selftest`, `compare_research`, `budget_explorer`, `research_profile_matches_budget_tables`) and Rust `#[cfg(test)]` modules;
   - the declared fallback constants: Python `RESEARCH_FALLBACK`, Rust `const RESEARCH_*` (what the hooks do when a plugin has no readable profile.json);
   - the named research behaviours, each in its own functions: the `report` hand-back check (`report_path`, `has_report`) and the `research` resume-brief provider (`research_brief`).
-core/README.md (the map of the extraction) and core/tests (goldens, fixtures) are not scanned.
+  - citations of the cost model's sources in the agent-cost-theory lab, written `agent-cost-theory/<folder>/...`.
+core/README.md (the map of the extraction), core/tests (goldens) and every `fixtures/` folder (recorded data and the
+script that records it from the lab) are not scanned.
 
     python3 -I scripts/check_core_generic.py             scan core/, exit 1 on any finding
     python3 -I scripts/check_core_generic.py --selftest  check the checker on strings
@@ -24,7 +26,8 @@ ROLES = ("explorer", "author", "reproducer", "proof-adversary", "depth-reviewer"
 TEST_FUNCTIONS = ("hook_selftest", "compare_research", "budget_explorer", "research_profile_matches_budget_tables")
 BEHAVIOURS = {"report": ("report_path", "has_report"), "research": ("research_brief",)}
 FALLBACK_PY, FALLBACK_RS = "RESEARCH_FALLBACK", "RESEARCH_"
-SKIP_DIRS = ("tests", "target", "__pycache__")
+SKIP_DIRS = ("tests", "fixtures", "target", "__pycache__")
+PROVENANCE = "agent-cost-theory"   # a folder right after "agent-cost-theory/" or "agent-cost-theory " cites the lab's repository, not this plugin
 SKIP_FILES = ("README.md",)
 TEXT_SUFFIXES = (".py", ".rs", ".md", ".json", ".toml")
 
@@ -44,7 +47,7 @@ def research_roles():
 
 def patterns(roles):
     return [("murmuration: literal", re.compile(r"murmuration:")),
-            ("research folder", re.compile("|".join(re.escape(f) for f in FOLDERS))),
+            ("research folder", re.compile(r"(?<!%s/)(?<!%s )(?:%s)" % (re.escape(PROVENANCE), re.escape(PROVENANCE), "|".join(re.escape(f) for f in FOLDERS)))),
             ("role name", re.compile(r"""["'](?:%s)["']""" % "|".join(re.escape(r) for r in roles)))]
 
 
@@ -135,6 +138,7 @@ def selftest():
     got = scan("a.rs", rs, roles)
     assert [(n, k) for _, n, k, _ in got] == [(1, "research folder"), (9, "role name")], got
     assert scan("a.md", "the `__statera__` folder", roles) and not scan("a.md", "nothing", roles)
+    assert not scan("a.py", 'W = "agent-cost-theory/__reports__/wave-02/"', roles) and scan("a.py", 'W = "__reports__/wave-02/"', roles)
     print("PASS check_core_generic selftest")
     return 0
 
