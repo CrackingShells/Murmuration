@@ -37,6 +37,7 @@ so a host without subagents reads the same file.
      second only when `lambda` exceeds the break-even value strictly; on a tie `reviewers.on_tie`
      decides. Implementer and reviewer talk directly.
    - Handle completions once per level, not per message: read each report and verdict together.
+   - Predict before dispatching and close after integrating: see "Predict, then close".
 5. **Verdicts.** `ACCEPT` goes to integration. `FIX` returns to the implementer. `DRIFT` and
    `OVER-DEFENCE` send the leaf back with the finding. `ESCALATE` and any spec defect a report
    names are yours: amend the spec or ask the person, then re-dispatch. Never ask an implementer
@@ -44,6 +45,54 @@ so a host without subagents reads the same file.
 6. **Integrate.** For each accepted leaf: rebase onto the integration tip, re-verify the gates,
    then `git merge --no-ff`. Never push unless asked.
 7. **Cleanup.** `/leaf done` each merged leaf (worktree, branch, target dir); `/leaf list` shows leftovers. Remove the scratch files and processes you created, per level.
+
+## Predict, then close
+
+Once per level, so that the cost model is checked against what the level really cost:
+
+1. Before dispatching, call `ledger_predict` with the planned topology: one session per leaf and role,
+   labelled by the leaf, roles as this plugin names them (`implementer`, `reviewer`, `scout`;
+   `calibrated_as` resolves them to a calibration). `prices` are USD per million tokens.
+2. Keep the level id and the returned `id` in the level's notes.
+3. After the level is integrated, call `ledger_close` with the level id.
+4. A drift notice means the actual spend left the predicted interval. Record it in the campaign
+   README's Gotchas and do not tune numbers: the model, its parameters and the policy values change
+   only through a measurement and a source.
+5. A session predicted through an unmeasured proxy (the record's `calibration` says `unmeasured`) is
+   a reason to measure that role, not to adjust the prediction.
+
+```json ledger_predict
+{"level": "L1", "topology": {"sessions": [{"role": "implementer", "label": "leaf-alpha", "n": 40}, {"role": "reviewer", "label": "review-alpha"}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
+```
+
+```json ledger_close
+{"level": "L1"}
+```
+
+The ledger also measures reviews, restarts and merges; nothing at run time files them, so the lead does.
+`ledger.py` is the script beside the others (`--lab` is not needed inside the project):
+
+6. After each reviewer verdict is accepted, file it from the reviewer's hand-back (the verdict block ends it);
+   a defect found after the merge goes in with `--late`, from a file of lines `- <area>: <defect>`.
+7. Restarts are filed at the level close, for each worker of that level (and for your own session when you
+   started from a hand-off note), not at each dispatch: K is counted over the whole first segment, which is
+   complete only when the worker has ended, and one pass costs one call per worker where filing at the start
+   costs a call at every dispatch for a figure not yet known. The transcript is the worker's
+   `subagents/agent-<agent id>.jsonl` beside the session transcript (ids: `registry_list`); skip a worker whose
+   path you cannot see. `--brief-tokens` and `--brief-files` are estimated from the transcript when omitted.
+8. When one child held several leaves, file a merge: its calls (`--calls N`, or `--transcript FILE`) over its leaves.
+
+```sh ledger_review
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" review leaf-alpha __opificium__/handbacks/reviewer-alpha.md
+```
+
+```sh ledger_restart
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl
+```
+
+```sh ledger_merge
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" merge a1 leaf-alpha leaf-beta --transcript subagents/agent-a1.jsonl
+```
 
 ## Hand-off
 

@@ -25,7 +25,7 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration-software")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
-MARKER, STORE = "__roadmap__", "__instrumenta__"
+MARKER, STORE = "__roadmap__", "__opificium__"
 DECISIONS = ["beta is built before gamma", "reviews run on the merged tree"]   # what the lead tells `write`: the one thing no file holds
 LEAVES = {"alpha": "done", "beta": "inprogress", "gamma": "planned"}
 AGENTS = [("a1", "implementer-beta", "implementer", "beta"), ("r1", "reviewer-alpha", "reviewer", "alpha"), ("r2", "reviewer-beta", "reviewer", "beta")]   # role as the registry hook stores it: without the plugin prefix

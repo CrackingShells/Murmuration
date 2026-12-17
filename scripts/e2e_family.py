@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -116,7 +117,7 @@ def denied(out):
     return isinstance(out, dict) and (out.get("hookSpecificOutput", {}).get("permissionDecision") == "deny" or out.get("decision") == "block")
 
 
-def mcp(plug, project, calls, server=None):
+def mcp(plug, project, calls, server=None, schemas=None):
     """One stdio session: initialize, then each (tool, arguments); returns (serverInfo, [tool names], [results as dicts or error text]). `server` overrides the plugin root (an installed copy)."""
     root = server or plug["root"]
     msgs = [dict(jsonrpc="2.0", id=1, method="initialize", params=dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name="e2e_family", version="0"))),
@@ -137,7 +138,53 @@ def mcp(plug, project, calls, server=None):
             results.append(dict(json.loads(text), isError=bool(r.get("isError"))) if not r.get("isError") else dict(error=text, isError=True))
         except ValueError:
             results.append(dict(error=text, isError=True))
+    if schemas is not None:   # the live input schemas, by tool name
+        schemas.update({t["name"]: t["inputSchema"] for t in by[2]["result"]["tools"]})
     return by[1]["result"]["serverInfo"], [t["name"] for t in by[2]["result"]["tools"]], results
+
+
+SKILL_WITH_EXAMPLES = {"software": os.path.join("skills", "build-loop", "SKILL.md"), "research": os.path.join("skills", "research-loop", "SKILL.md")}
+SCHEMA_CHECK = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nimport mcp_server\nerrors = []\nvalue, schema = json.load(sys.stdin)\nmcp_server.check_args(value, schema, 'arguments', errors)\nprint(json.dumps(errors))\n")
+
+
+def check_skill_examples(tmp):
+    """The example arguments the loop skills print for ledger_predict and ledger_close validate against the live input schemas, and the calls succeed (the docs cannot drift from the tools)."""
+    for key, marker in (("software", "__roadmap__"), ("research", "__statera__")):
+        plug = PLUGINS[key]
+        text = open(os.path.join(plug["root"], SKILL_WITH_EXAMPLES[key]), encoding="utf-8").read()
+        examples = dict(re.findall(r"```json (ledger_predict|ledger_close)\n(.*?)\n```", text, re.S))
+        check(set(examples) == {"ledger_predict", "ledger_close"}, "%s: the loop skill shows one example call each of ledger_predict and ledger_close" % key, sorted(examples))
+        if set(examples) != {"ledger_predict", "ledger_close"}:
+            continue
+        args = {name: json.loads(body) for name, body in examples.items()}
+        proj = os.path.join(tmp, key)
+        os.makedirs(os.path.join(proj, marker))
+        schemas = {}
+        _, _, (pred, closed) = mcp(plug, proj, [("ledger_predict", args["ledger_predict"]), ("ledger_close", args["ledger_close"])], schemas=schemas)
+        for name in args:
+            got = subprocess.run([sys.executable, "-I", "-c", SCHEMA_CHECK, plug["scripts"]], input=json.dumps([args[name], schemas[name]]), capture_output=True, text=True, encoding="utf-8")
+            problems = json.loads(got.stdout) if got.returncode == 0 else [got.stderr[-200:]]
+            check(not problems, "%s: the %s example validates against the live input schema" % (key, name), problems)
+        check(not pred.get("isError") and pred.get("recorded") and not closed.get("isError") and closed.get("closed"), "%s: the example calls succeed (predict, then close)" % key, (pred, closed))
+        # the documented ledger.py commands run against this project's store: a reviewer hand-back and a worker transcript are made at the paths the examples name
+        cmds = dict(re.findall(r"```sh (ledger_review|ledger_restart|ledger_merge)\n(.*?)\n```", text, re.S))
+        want = {"software": {"ledger_review", "ledger_restart", "ledger_merge"}, "research": {"ledger_restart"}}[key]
+        check(set(cmds) == want, "%s: the loop skill shows one example of each ledger.py command that applies" % key, sorted(cmds))
+        os.makedirs(os.path.join(proj, "__opificium__", "handbacks"), exist_ok=True)
+        with open(os.path.join(proj, "__opificium__", "handbacks", "reviewer-alpha.md"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("Reviewed.\n\nverdict: FIX\nfindings:\n- core/x.py: a defect\n")
+        os.makedirs(os.path.join(proj, "subagents"), exist_ok=True)
+        with open(os.path.join(proj, "subagents", "agent-a1.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(gh.rec_user("Goal: add x. Find it with colgrep.") + gh.usd_asst("q1", 1.0) + gh.usd_asst("q2", 1.0))
+        for name, line in sorted(cmds.items()):
+            argv = [w.replace("${CLAUDE_PLUGIN_ROOT}", plug["root"]) for w in shlex.split(line)]
+            argv[0] = sys.executable
+            done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", cwd=proj, env=env_for(plug, project=proj))
+            kind = name.split("_")[1]
+            rec = json.loads(done.stdout) if done.returncode == 0 else {}
+            check(done.returncode == 0 and rec.get("kind") == kind, "%s: the documented `ledger.py %s` command runs and files a %s record" % (key, kind, kind), (done.stdout[-200:], done.stderr[-300:]))
+        check(all(x["calibrated_as"] for x in pred.get("per_session", [])) and all(x["role"] in plug["roles"] for x in pred.get("per_session", [])) if pred.get("per_session") else True,
+              "%s: the example roles are the plugin's own roles" % key)
 
 
 def policy_file(project, top=None, plugins=None):
@@ -180,7 +227,7 @@ def toy_repo(tmp, name="toy", both=False):
     with open(os.path.join(repo, "src.txt"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("one\n")
     with open(os.path.join(repo, ".gitignore"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("__instrumenta__/\n__statera__/\n.murmuration/\n")
+        fh.write("__opificium__/\n__instrumenta__/\n__statera__/\n.murmuration/\n")
     if both:
         os.makedirs(os.path.join(repo, "__statera__"))
     git(repo, "add", "-A")
@@ -498,7 +545,7 @@ def main(argv):
     tmp = os.path.realpath(base)
     before = {k: tree_digest(p["root"]) for k, p in PLUGINS.items()}
     try:
-        for step in (check_overrides, check_coexistence, check_software_loop) + ((check_install,) if "--install" in argv else ()):
+        for step in (check_overrides, check_coexistence, check_software_loop, check_skill_examples) + ((check_install,) if "--install" in argv else ()):
             sub = os.path.join(tmp, step.__name__)
             os.makedirs(sub)
             try:

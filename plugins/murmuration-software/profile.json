@@ -3,8 +3,8 @@
   "name": "murmuration-software",
   "prefix": "murmuration-software:",
   "marker": "__roadmap__",
-  "store": "__instrumenta__",
-  "scratch": "__instrumenta__",
+  "store": "__opificium__",
+  "scratch": "__opificium__",
   "roles": {
     "implementer": {"budget_usd": 6.0, "time_min": 60.0, "model": "sonnet", "handback_check": "leaf_report"},
     "reviewer": {"budget_usd": 2.0, "time_min": 20.0, "model": "sonnet", "handback_check": "none"},

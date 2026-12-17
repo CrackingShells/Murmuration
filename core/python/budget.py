@@ -868,7 +868,7 @@ def selftest():
         os.makedirs(plug)
         os.makedirs(os.path.join(lab, "__roadmap__"))
         with open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(dict(name="murmuration-software", prefix="murmuration-software:", marker="__roadmap__", store="__instrumenta__", scratch="__instrumenta__", resume_brief="software",
+            json.dump(dict(name="murmuration-software", prefix="murmuration-software:", marker="__roadmap__", store="__opificium__", scratch="__opificium__", resume_brief="software",
                            other_role=dict(budget_usd=2.0, time_min=15.0), roles=dict(implementer=dict(budget_usd=6.0, time_min=60.0, handback_check="none"))), fh)
         env = dict(os.environ, CLAUDE_PLUGIN_ROOT=plug)
         env.pop("CLAUDE_PROJECT_DIR", None)
