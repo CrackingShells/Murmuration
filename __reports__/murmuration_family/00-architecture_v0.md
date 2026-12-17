@@ -143,8 +143,10 @@ implementer and the reviewer talk directly, with no relay through the lead.
 Children are background subagents, and the lead handles completions once per level. The lead
 continues by hand-off (`lead.continuity = "handoff"`): the budget hook notices the context crossing
 `lead.handoff_at`, just under the auto-compact window, and the lead writes a hand-off note under
-the brief contract. The PreCompact keep-list and the SessionStart `compact` brief stay as a safety
-net and serve `"compact"` mode.
+the brief contract. The SessionStart `compact` brief stays as a safety net and serves `"compact"`
+mode. (Correction, 2026-12-17: an earlier draft also named a PreCompact keep-list; neither plugin
+has a PreCompact hook. Decisions recorded only in the conversation since the last hand-off can be
+lost to a compaction; lasting decisions belong in the roadmap and this report.)
 
 ## 6. Roadmap
 
