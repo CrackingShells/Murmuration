@@ -34,7 +34,7 @@ graph TD
     software_hooks[Software hooks]:::inprogress
     leaf_command[Leaf command]:::done
     lead_handoff[Lead hand-off]:::inprogress
-    prediction_ledger[Prediction ledger]:::inprogress
+    prediction_ledger[Prediction ledger]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -50,7 +50,7 @@ graph TD
 | `software_hooks.md` | 📄 Leaf Task | 🔄 In Progress |
 | `leaf_command.md` | 📄 Leaf Task | ✅ Done |
 | `lead_handoff.md` | 📄 Leaf Task | 🔄 In Progress |
-| `prediction_ledger.md` | 📄 Leaf Task | 🔄 In Progress |
+| `prediction_ledger.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
