@@ -21,7 +21,7 @@ Every end-to-end check of the plan passes on the integrated branch, with results
 ```mermaid
 graph TD
     next[Candler pilot]:::planned
-    family_verification[Family verification]:::inprogress
+    family_verification[Family verification]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -33,7 +33,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `next/` | 📁 Directory | ⬜ Planned |
-| `family_verification.md` | 📄 Leaf Task | 🔄 In Progress |
+| `family_verification.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
