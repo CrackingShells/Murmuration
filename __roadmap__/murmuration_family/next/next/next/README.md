@@ -31,7 +31,7 @@ graph TD
     next[End-to-end verification and pilot]:::planned
     research_rename[Research rename]:::inprogress
     software_hooks[Software hooks]:::inprogress
-    leaf_command[Leaf command]:::inprogress
+    leaf_command[Leaf command]:::done
     lead_handoff[Lead hand-off]:::inprogress
     prediction_ledger[Prediction ledger]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
@@ -47,7 +47,7 @@ graph TD
 | `next/` | 📁 Directory | ⬜ Planned |
 | `research_rename.md` | 📄 Leaf Task | 🔄 In Progress |
 | `software_hooks.md` | 📄 Leaf Task | 🔄 In Progress |
-| `leaf_command.md` | 📄 Leaf Task | 🔄 In Progress |
+| `leaf_command.md` | 📄 Leaf Task | ✅ Done |
 | `lead_handoff.md` | 📄 Leaf Task | 🔄 In Progress |
 | `prediction_ledger.md` | 📄 Leaf Task | 🔄 In Progress |
 
