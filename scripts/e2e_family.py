@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -165,6 +166,23 @@ def check_skill_examples(tmp):
             problems = json.loads(got.stdout) if got.returncode == 0 else [got.stderr[-200:]]
             check(not problems, "%s: the %s example validates against the live input schema" % (key, name), problems)
         check(not pred.get("isError") and pred.get("recorded") and not closed.get("isError") and closed.get("closed"), "%s: the example calls succeed (predict, then close)" % key, (pred, closed))
+        # the documented ledger.py commands run against this project's store: a reviewer hand-back and a worker transcript are made at the paths the examples name
+        cmds = dict(re.findall(r"```sh (ledger_review|ledger_restart|ledger_merge)\n(.*?)\n```", text, re.S))
+        want = {"software": {"ledger_review", "ledger_restart", "ledger_merge"}, "research": set()}[key]
+        check(set(cmds) == want, "%s: the loop skill shows one example of each ledger.py command that applies" % key, sorted(cmds))
+        os.makedirs(os.path.join(proj, "__opificium__", "handbacks"), exist_ok=True)
+        with open(os.path.join(proj, "__opificium__", "handbacks", "reviewer-alpha.md"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("Reviewed.\n\nverdict: FIX\nfindings:\n- core/x.py: a defect\n")
+        os.makedirs(os.path.join(proj, "subagents"), exist_ok=True)
+        with open(os.path.join(proj, "subagents", "agent-a1.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(gh.rec_user("Goal: add x. Find it with colgrep.") + gh.usd_asst("q1", 1.0) + gh.usd_asst("q2", 1.0))
+        for name, line in sorted(cmds.items()):
+            argv = [w.replace("${CLAUDE_PLUGIN_ROOT}", plug["root"]) for w in shlex.split(line)]
+            argv[0] = sys.executable
+            done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", cwd=proj, env=env_for(plug, project=proj))
+            kind = name.split("_")[1]
+            rec = json.loads(done.stdout) if done.returncode == 0 else {}
+            check(done.returncode == 0 and rec.get("kind") == kind, "%s: the documented `ledger.py %s` command runs and files a %s record" % (key, kind, kind), (done.stdout[-200:], done.stderr[-300:]))
         check(all(x["calibrated_as"] for x in pred.get("per_session", [])) and all(x["role"] in plug["roles"] for x in pred.get("per_session", [])) if pred.get("per_session") else True,
               "%s: the example roles are the plugin's own roles" % key)
 

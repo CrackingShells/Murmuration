@@ -69,6 +69,31 @@ Once per level, so that the cost model is checked against what the level really 
 {"level": "L1"}
 ```
 
+The ledger also measures reviews, restarts and merges; nothing at run time files them, so the lead does.
+`ledger.py` is the script beside the others (`--lab` is not needed inside the project):
+
+6. After each reviewer verdict is accepted, file it from the reviewer's hand-back (the verdict block ends it);
+   a defect found after the merge goes in with `--late`, from a file of lines `- <area>: <defect>`.
+7. Restarts are filed at the level close, for each worker of that level (and for your own session when you
+   started from a hand-off note), not at each dispatch: K is counted over the whole first segment, which is
+   complete only when the worker has ended, and one pass costs one call per worker where filing at the start
+   costs a call at every dispatch for a figure not yet known. The transcript is the worker's
+   `subagents/agent-<agent id>.jsonl` beside the session transcript (ids: `registry_list`); skip a worker whose
+   path you cannot see. `--brief-tokens` and `--brief-files` are estimated from the transcript when omitted.
+8. When one child held several leaves, file a merge: its calls (`--calls N`, or `--transcript FILE`) over its leaves.
+
+```sh ledger_review
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" review leaf-alpha __opificium__/handbacks/reviewer-alpha.md
+```
+
+```sh ledger_restart
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl
+```
+
+```sh ledger_merge
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" merge a1 leaf-alpha leaf-beta --transcript subagents/agent-a1.jsonl
+```
+
 ## Hand-off
 
 `lead.continuity` selects hand-off or compaction; the project may override it, and `lead.handoff_at`,
