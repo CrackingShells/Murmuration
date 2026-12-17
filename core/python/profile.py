@@ -11,15 +11,18 @@ Merge order (architecture D1): the profile's `policy`, then the top-level `polic
 then its `plugins.<name>.policy`. An override replaces a whole entry; its `source` is reported. A missing override file is normal;
 a malformed one raises ProfileError.
 """
-import json
-import os
-import re
 import sys
+
+sys.dont_write_bytecode = True   # a selftest imports budget.py: leave no __pycache__ in the plugin tree
+import json  # noqa: E402
+import math  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OVERRIDE_PATH = os.path.join(".murmuration", "policy.json")
 KEYWORDS = {"$schema", "$id", "$defs", "$ref", "title", "description", "type", "enum", "properties", "required",
-            "additionalProperties", "minimum", "minLength", "pattern"}
+            "additionalProperties", "minimum", "minLength", "pattern", "minProperties", "propertyNames"}
 TYPES = {"object": dict, "string": str, "null": type(None), "boolean": bool}
 
 
@@ -39,9 +42,18 @@ def load_schema():
 
 
 def read_json(path):
+    def no_dups(pairs):
+        keys = [k for k, _ in pairs]
+        dup = sorted({k for k in keys if keys.count(k) > 1})
+        if dup:
+            raise ValueError("duplicate key %s" % ", ".join(repr(k) for k in dup))
+        return dict(pairs)
+
+    def no_constant(name):
+        raise ValueError("%s is not allowed" % name)
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            return json.load(fh, object_pairs_hook=no_dups, parse_constant=no_constant)
     except OSError as e:
         raise ProfileError("cannot read %s: %s" % (path, e.strerror or e))
     except ValueError as e:
@@ -50,7 +62,7 @@ def read_json(path):
 
 def is_type(value, name):
     if name == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
     return isinstance(value, TYPES[name]) and not (name != "boolean" and isinstance(value, bool))
 
 
@@ -59,12 +71,15 @@ def check(value, schema, root, where, errors):
     if "$ref" in schema:
         node = root
         for part in schema["$ref"][2:].split("/"):
+            if not isinstance(node, dict) or part not in node:
+                raise ProfileError("unknown schema reference %s" % schema["$ref"])
             node = node[part]
         return check(value, node, root, where, errors)
     if "type" in schema:
         names = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
         if not any(is_type(value, n) for n in names):
-            return errors.append("%s: expected %s" % (where, " or ".join(names)))
+            errors.append("%s: expected %s" % (where, " or ".join(names)))
+            return errors
     if "enum" in schema and value not in schema["enum"]:
         errors.append("%s: must be one of %s" % (where, ", ".join(json.dumps(x) for x in schema["enum"])))
     if "minimum" in schema and is_type(value, "number") and value < schema["minimum"]:
@@ -78,8 +93,14 @@ def check(value, schema, root, where, errors):
         for k in schema.get("required", []):
             if k not in value:
                 errors.append("%s: missing %r" % (where, k))
+        if len(value) < schema.get("minProperties", 0):
+            errors.append("%s: must not be empty" % where)
+        if is_type(value.get("low"), "number") and is_type(value.get("high"), "number") and value["low"] > value["high"]:
+            errors.append("%s: low is above high" % where)
         props, extra = schema.get("properties", {}), schema.get("additionalProperties", True)
         for k, v in value.items():
+            if "propertyNames" in schema:
+                check(k, schema["propertyNames"], root, "%s name %r" % (where, k), errors)
             if k in props:
                 check(v, props[k], root, "%s.%s" % (where, k), errors)
             elif extra is False:
@@ -150,7 +171,7 @@ def schema_keywords(node, found):
             if k in ("properties", "$defs"):   # the keys below these are names, not keywords
                 for sub in v.values():
                     schema_keywords(sub, found)
-            elif k == "additionalProperties" and isinstance(v, dict):
+            elif k in ("additionalProperties", "propertyNames") and isinstance(v, dict):
                 schema_keywords(v, found)
     return found
 
@@ -189,7 +210,7 @@ def selftest():
         assert load_profile(plug)[1] == {} and load_profile(plug, None)[0] == profile
         # 2. a value without `source` is rejected; so is a bad shape
         rejects(dict(profile, policy={"lambda": {"value": 9}}), "missing 'source'")
-        rejects(dict(profile, policy={"lambda": {"value": 9, "source": ""}}), "empty")
+        rejects(dict(profile, policy={"lambda": {"value": 9, "source": ""}}), "does not match")
         rejects(dict(profile, policy={"restart_overhead_K": src(value=3)}), "unknown key 'value'")
         rejects(dict(profile, policy={"lead.continuity": src(value="never")}), "must be one of")
         rejects({k: v for k, v in profile.items() if k != "roles"}, "missing 'roles'")
@@ -224,24 +245,110 @@ def selftest():
             assert "not valid JSON" in str(e)
         else:
             raise AssertionError("malformed override accepted")
+    # 5. hard cases: wrong top-level types, ranges, non-finite numbers, duplicate keys, blank text, empty roles, unknown def
+    for bad in ([], None, "x", 3):
+        rejects(bad, "expected object")
+    rejects(dict(profile, policy={"restart_overhead_K": src(low=20, high=3)}), "low is above high")
+    rejects(dict(profile, policy={"lambda": src(value=float("nan"))}), "expected number")
+    rejects(dict(profile, policy={"lambda": src(value=float("inf"))}), "expected number")
+    rejects(dict(profile, policy={"lambda": {"value": 9, "source": "  "}}), "does not match")
+    rejects(dict(profile, roles={}), "must not be empty")
+    rejects(dict(profile, roles={"": profile["roles"]["worker"]}), "name ''")
+    try:
+        validate({}, "NoSuchDef")
+    except ProfileError as e:
+        assert "NoSuchDef" in str(e)
+    else:
+        raise AssertionError("unknown def accepted")
+    with tempfile.TemporaryDirectory() as tmp:
+        plug, proj = os.path.join(tmp, "plug"), os.path.join(tmp, "proj")
+        os.makedirs(plug)
+        os.makedirs(os.path.join(proj, ".murmuration"))
+        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8"))
+        for text, want in [("[]", "expected object"), ("null", "expected object"), ('{"policy": []}', "expected object"),
+                           ('{"policy": {"lambda": {"value": NaN, "source": "s"}}}', "NaN is not allowed"),
+                           ('{"policy": {}, "policy": {}}', "duplicate key 'policy'")]:
+            open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8").write(text)
+            try:
+                load_profile(plug, proj)
+            except ProfileError as e:
+                assert want in str(e) and "policy.json" in str(e), (text, str(e))
+            else:
+                raise AssertionError("accepted %s" % text)
+        for text in ("[]", "null", '{"name": "a", "name": "b"}'):
+            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8").write(text)
+            try:
+                load_profile(plug)
+            except ProfileError as e:
+                assert "profile.json" in str(e), str(e)
+            else:
+                raise AssertionError("accepted profile %s" % text)
     research_profile_matches_budget_tables()
     print("PASS")
 
 
-def research_profile_matches_budget_tables():
-    """The research plugin's role table equals budget.py's, so drift fails before the extraction."""
-    plugin = os.path.normpath(os.path.join(HERE, "..", "..", "plugins", "murmuration"))
-    if not os.path.exists(os.path.join(plugin, "profile.json")):
-        return print("research_profile_matches_budget_tables: skipped (no plugins/murmuration/profile.json beside core/)")
-    sys.path.insert(0, os.path.join(plugin, "scripts"))
-    import budget
-    profile, _ = load_profile(plugin)
+def front_matter(path):
+    """The `key: value` lines of an agent file's YAML front matter (top level, scalars only)."""
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    assert lines[0] == "---", "%s has no front matter" % path
+    out = {}
+    for line in lines[1:]:
+        if line == "---":
+            return out
+        m = re.match(r"^([A-Za-z]+): *(\S.*)$", line)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    raise AssertionError("%s: front matter is not closed" % path)
+
+
+def compare_research(plugin, profile, budget):
+    """Assert that `profile` agrees with budget.py's tables, the agent files' front matter and budget.PRICES."""
     roles = profile["roles"]
     assert {r: v["budget_usd"] for r, v in roles.items()} == budget.DEFAULT, "budget_usd drifted from budget.DEFAULT"
     assert {r: v["time_min"] for r, v in roles.items()} == budget.TIME_DEFAULT, "time_min drifted from budget.TIME_DEFAULT"
     assert profile["prefix"] == "murmuration:" and profile["marker"] == "__statera__"
-    assert [r for r, v in roles.items() if v["handback_check"] == "report"] == ["explorer"]
+    assert [r for r, v in roles.items() if v["handback_check"] == "report"] == [budget_explorer(budget)], "handback_check drifted"
     assert (budget.OTHER_ROLE, budget.OTHER_TIME) == (2.0, 15.0), "the fallback for an unlisted role changed"
+    turns = profile["policy"]["worker.turn_limit"]["value"]
+    for role, v in roles.items():
+        fm = front_matter(os.path.join(plugin, "agents", role + ".md"))
+        assert fm["model"] == v["model"], "%s: model %s in the profile, %s in agents/%s.md" % (role, v["model"], fm["model"], role)
+        assert int(fm["maxTurns"]) == turns, "%s: maxTurns %s, worker.turn_limit %s" % (role, fm["maxTurns"], turns)
+    row = budget.PRICES["claude-sonnet-5-5"]
+    ratios = profile["policy"]["price_ratios"]["value"]
+    assert (ratios["rho"], ratios["alpha"]) == (row[2] / row[0], row[3] / row[0]), "price_ratios drifted from budget.PRICES"
+
+
+def budget_explorer(budget):
+    return budget.EXPLORER.split(":", 1)[1] if hasattr(budget, "EXPLORER") else "explorer"
+
+
+def research_profile_matches_budget_tables():
+    """The research plugin's profile equals the plugin's own tables, so drift fails before the extraction. A mutated copy must fail."""
+    import copy
+    plugin = os.path.normpath(os.path.join(HERE, "..", "..", "plugins", "murmuration"))
+    if not os.path.isdir(os.path.join(plugin, "scripts")):
+        return print("research_profile_matches_budget_tables: skipped (no plugins/murmuration beside core/)")
+    sys.path.insert(0, os.path.join(plugin, "scripts"))
+    import budget   # an import failure fails the selftest
+    profile, _ = load_profile(plugin)
+    compare_research(plugin, profile, budget)
+
+    def mutated(edit):
+        p = copy.deepcopy(profile)
+        edit(p)
+        try:
+            compare_research(plugin, p, budget)
+        except AssertionError:
+            return
+        raise AssertionError("a mutated profile still matched")
+    mutated(lambda p: p["roles"]["author"].update(model="opus"))
+    mutated(lambda p: p["roles"]["reproducer"].update(budget_usd=9.0))
+    mutated(lambda p: p["roles"]["reproducer"].update(time_min=1.0))
+    mutated(lambda p: p["roles"]["author"].update(handback_check="report"))
+    mutated(lambda p: p["policy"]["worker.turn_limit"].update(value=151))
+    mutated(lambda p: p["policy"]["price_ratios"]["value"].update(rho=0.5))
 
 
 def main(argv):

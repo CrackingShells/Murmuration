@@ -13,6 +13,7 @@
   "policy": {
     "lambda": {"value": 9, "source": "Eliott 2026-12-17; λ* ≈ 9 from w02-c9"},
     "restart_overhead_K": {"low": 3, "high": 20, "source": "probe bracket 3–20, unmeasured; synthesis row 1"},
+    "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "w02-c8 [MEASURED] agent-cost-theory synthesis"},
     "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "budget.py PRICES sonnet row (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
     "lead.continuity": {"value": "compact", "source": "today's behaviour: PreCompact keep-list and SessionStart compact brief; Eliott 2026-12-17"},
     "worker.turn_limit": {"value": 150, "source": "maxTurns in plugins/murmuration/agents/*.md, 2026-12-17"},

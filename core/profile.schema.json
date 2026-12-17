@@ -10,8 +10,8 @@
     "$schema": {"type": "string"},
     "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "prefix": {"type": "string", "pattern": "^[a-z][a-z0-9-]*:$"},
-    "marker": {"type": "string", "minLength": 1},
-    "roles": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Role"}},
+    "marker": {"type": "string", "pattern": "\\S"},
+    "roles": {"type": "object", "minProperties": 1, "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "additionalProperties": {"$ref": "#/$defs/Role"}},
     "resume_brief": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
     "policy": {"$ref": "#/$defs/Policy"}
   },
@@ -27,7 +27,7 @@
         "handback_check": {"type": "string", "enum": ["report", "none"]}
       }
     },
-    "Source": {"type": "string", "minLength": 1, "description": "A claim id or a person, a label and a date."},
+    "Source": {"type": "string", "pattern": "\\S", "description": "A claim id or a person, a label and a date."},
     "Policy": {
       "type": "object",
       "additionalProperties": false,
@@ -37,7 +37,7 @@
         "compaction_floor": {"$ref": "#/$defs/SourcedPair_main_subagent"},
         "price_ratios": {"$ref": "#/$defs/SourcedPair_rho_alpha"},
         "lead.continuity": {"$ref": "#/$defs/SourcedContinuity"},
-        "lead.handoff_at": {"$ref": "#/$defs/SourcedNumber"},
+        "lead.handoff_at": {"description": "A context size in tokens at which the lead writes its hand-off note; no unit field.", "$ref": "#/$defs/SourcedNumber"},
         "worker.turn_limit": {"$ref": "#/$defs/SourcedNumberOrNull"},
         "reviewers.per_leaf": {"$ref": "#/$defs/SourcedNumber"},
         "reviewers.on_tie": {"$ref": "#/$defs/SourcedNumber"},
