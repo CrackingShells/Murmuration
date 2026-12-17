@@ -82,6 +82,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import handback  # noqa: E402  (a sibling script: one place that finds the lab, the agent's name, and writes the log)
 
+BINARY = handback.BINARY   # a Windows fd is text mode unless told otherwise
+
 loads, dumps = handback.loads, handback.dumps   # `json`, `re`, `datetime`, `glob` load only on the paths that need them (w06-c9)
 
 PROFILE = handback.hook_profile()   # the plugin's profile.json: the agent prefix and the role tables below (research defaults when it cannot be read, logged once per lab)
@@ -613,7 +615,7 @@ def handoff_notice(event, root):
         if not os.path.exists(mark):
             try:
                 handback.harness_dir(root)
-                os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | handback.BINARY))
+                os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | BINARY))
                 handback.log_line(root, dict(event="handoff_misconfigured", session_id=sid, continuity=cont, missing="lead.handoff_at"))
             except OSError:
                 pass
@@ -628,7 +630,7 @@ def handoff_notice(event, root):
         return None
     try:
         handback.harness_dir(root)
-        os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | handback.BINARY))
+        os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | BINARY))
     except OSError:
         return None   # another call of this batch won the marker
     handback.log_line(root, dict(event="handoff", session_id=sid, context_tokens=used, handoff_at=at, continuity=cont))
@@ -1317,13 +1319,13 @@ def selftest():
         """Fire a main-thread PostToolBatch at a lab whose plugin profile has this policy; the notice text or None, then the harness log's handoff lines."""
         with tempfile.TemporaryDirectory() as lab, tempfile.TemporaryDirectory() as plug:
             pol = {"lead.continuity": {"value": cont, "source": "t"}, "lead.handoff_at": {"value": at, "source": "t"}}
-            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8").write(json.dumps({"name": "demo", "policy": pol}))
+            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n").write(json.dumps({"name": "demo", "policy": pol}))
             os.makedirs(os.path.join(lab, handback.hook_profile()["store"]))
             if over is not None:
                 os.makedirs(os.path.join(lab, ".murmuration"))
-                open(os.path.join(lab, ".murmuration", "policy.json"), "w", encoding="utf-8").write(over)
+                open(os.path.join(lab, ".murmuration", "policy.json"), "w", encoding="utf-8", newline="\n").write(over)
             tpath = os.path.join(lab, "main.jsonl")
-            open(tpath, "w", encoding="utf-8").write(rec_user("go") + rec_asst("a", 5, cr=ctx - 2) + (tail or ""))
+            open(tpath, "w", encoding="utf-8", newline="\n").write(rec_user("go") + rec_asst("a", 5, cr=ctx - 2) + (tail or ""))
             ev = dict(cwd=lab, hook_event_name="PostToolBatch", session_id=sid, transcript_path=tpath, tool_calls=[dict(tool_name="Bash")])
             old = os.environ.get("CLAUDE_PLUGIN_ROOT")
             os.environ["CLAUDE_PLUGIN_ROOT"] = plug

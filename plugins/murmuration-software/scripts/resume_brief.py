@@ -314,7 +314,7 @@ def selftest_software():
 
     def put(path, text, binary=False):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb" if binary else "w", **({} if binary else dict(encoding="utf-8", newline="\n"))) as fh:
+        with (open(path, "wb") if binary else open(path, "w", encoding="utf-8", newline="\n")) as fh:
             fh.write(text)
 
     def section(aid, name, kind, text):

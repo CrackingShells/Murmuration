@@ -20,6 +20,7 @@ import handback  # noqa: E402  (a sibling script: the hooks' JSON reader and wri
 
 FILE = "agents.jsonl"
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+BINARY = handback.BINARY   # a Windows fd is text mode unless told otherwise
 
 
 def entry(event):
@@ -48,7 +49,7 @@ def register(event):
     if not handback.within(top, os.path.realpath(harness)):
         return None
     try:
-        fd = os.open(os.path.join(harness, "%s.registered" % line["id"]), os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW | handback.BINARY)
+        fd = os.open(os.path.join(harness, "%s.registered" % line["id"]), os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW | BINARY)
         os.close(fd)
     except FileExistsError:
         return None   # a resumed agent: registered at its first start
@@ -59,7 +60,7 @@ def register(event):
     try:
         if os.path.islink(path) or (os.path.lexists(path) and os.path.dirname(os.path.realpath(path)) != os.path.realpath(os.path.dirname(path))):
             raise OSError("is a link")
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW | handback.BINARY)
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW | BINARY)
     except OSError:
         handback.log_line(root, dict(event="registry_refused", agent_id=line["id"], file=os.path.relpath(path, root), why="the registry file is a link or leaves the store"))   # once: the marker above is made once
         return None
@@ -70,8 +71,17 @@ def register(event):
     return text
 
 
+def _utf8_stdio():
+    """Hook JSON is UTF-8 on every OS, whatever the locale."""
+    for stream, extra in ((sys.stdin, {}), (sys.stdout, {"newline": "\n"}), (sys.stderr, {"newline": "\n"})):
+        try:
+            stream.reconfigure(encoding="utf-8", **extra)
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main():
-    handback._utf8_stdio()
+    _utf8_stdio()
     try:
         event = handback.loads(sys.stdin.buffer.read() or b"{}")
         if isinstance(event, dict):

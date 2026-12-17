@@ -1093,7 +1093,7 @@ def selftest():
             pass
         fails(validate, [1], match="list record")
         allbad = os.path.join(store, "allbad.jsonl")
-        open(allbad, "w").write("garbage\n[1]\n{\"kind\":\n")
+        open(allbad, "w", encoding="utf-8", newline="\n").write("garbage\n[1]\n{\"kind\":\n")
         assert read(allbad) == ([], 3), "a ledger of bad lines reads as no records and a count"
         for bad_rec in ({"kind": "bogus"}, {"kind": "close", "id": "x", "level": "L", "actual": {"usd": -1, "per_agent": []}}, {"kind": "merge", "child": "c", "leaves": [], "calls_per_leaf": 1},
                         {"kind": "merge", "child": "c", "leaves": ["a", "a"], "calls_per_leaf": 1}, {"kind": "restart", "session": "s", "brief_tokens": -1, "brief_files": 0, "K_calls": 1},
@@ -1112,13 +1112,13 @@ def selftest():
             store2 = os.path.join(tmp, "store2")
             os.makedirs(store2)
             target = os.path.join(tmp, "elsewhere.jsonl")
-            open(target, "w").write("keep\n")
+            open(target, "w", encoding="utf-8", newline="\n").write("keep\n")
             link = ledger_path(store2)
             os.symlink(target, link)
             fails(read, link, match="symlink")
             fails(append, link, {"kind": "merge", "child": "c", "leaves": ["a"], "calls_per_leaf": 3}, match="symlink")
             fails(predict_level, link, "L1", topo, policy, prices, match="symlink")
-            assert open(target).read() == "keep\n"
+            assert open(target, encoding="utf-8").read() == "keep\n"
             os.unlink(link)
             os.symlink(os.path.join(tmp, "absent_target.jsonl"), link)   # dangling
             fails(append, link, {"kind": "merge", "child": "c", "leaves": ["a"], "calls_per_leaf": 3}, match="symlink")
@@ -1190,7 +1190,7 @@ def selftest():
         tr = os.path.join(tmp, "t.jsonl")
 
         def write_tr(*items):
-            open(tr, "w").write("\n".join(transcript(*items)) + "\n")
+            open(tr, "w", encoding="utf-8", newline="\n").write("\n".join(transcript(*items)) + "\n")
         full = (("u", brief, human), ("a", "m1", tool("Read", file_path="/a")), ("a", "m1", tool("Grep", pattern="x")),   # one call, two records
                 ("a", "m2", text), ("a", "m3", tool("Bash", command="ls")), ("a", "m4", tool("Edit", file_path="/w/new.py")), ("a", "m5", tool("Bash", command="git commit -m x")))
         write_tr(*full)
@@ -1217,7 +1217,7 @@ def selftest():
                  ("a", "m3", tool("Write", file_path="/w/y.py")))
         assert len(calls_of(tr)) == 2 and k_calls(tr)["K"] == 1, "the compaction call is out, as the lab drops is_compaction"
         # the lab's own inputs and output: restart_overhead.py's segments for a few workers of its corpus, compaction workers among them
-        fx = json.load(open(os.path.join(HERE, "ledger_fixtures", "restart_overhead.json")))
+        fx = json.load(open(os.path.join(HERE, "ledger_fixtures", "restart_overhead.json"), encoding="utf-8"))
         same = total = 0
         for w in fx["workers"]:
             cs = [{"trigger": t, "tools": bool(u), "commit": bool(c), "files": set(f)} for t, u, c, f, comp in w["calls"] if not comp]
@@ -1269,14 +1269,14 @@ def selftest():
         os.makedirs(plug)
         prof = {"name": "t", "prefix": "t:", "marker": "__m__", "store": "__m__", "scratch": "__m__", "roles": {"w": {"budget_usd": 1, "time_min": 1, "model": "sonnet", "handback_check": "none"}},
                 "other_role": {"budget_usd": 1, "time_min": 1, "source": "s"}, "resume_brief": "none_such", "policy": policy}
-        json.dump(prof, open(os.path.join(plug, "profile.json"), "w"))
+        json.dump(prof, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n"))
         shutil.copy(os.path.join(HERE, "profile.schema.json") if os.path.exists(os.path.join(HERE, "profile.schema.json")) else os.path.join(HERE, "..", "profile.schema.json"), os.path.join(plug, "profile.schema.json"))
         env = dict(os.environ, CLAUDE_PLUGIN_ROOT=plug)
-        cp = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--lab", lab, "merge", "k", "a", "b", "--calls", "10"], env=env, capture_output=True, text=True)
+        cp = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--lab", lab, "merge", "k", "a", "b", "--calls", "10"], env=env, capture_output=True, text=True, encoding="utf-8")
         assert cp.returncode == 0, cp.stderr
-        cp = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--lab", lab, "show"], env=env, capture_output=True, text=True)
+        cp = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--lab", lab, "show"], env=env, capture_output=True, text=True, encoding="utf-8")
         assert cp.returncode == 0 and '"calls_per_leaf_merged": 5.0' in cp.stdout, cp.stdout + cp.stderr
-        cp = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--lab", lab, "review", "leaf", os.path.join(tmp, "absent")], env=env, capture_output=True, text=True)
+        cp = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--lab", lab, "review", "leaf", os.path.join(tmp, "absent")], env=env, capture_output=True, text=True, encoding="utf-8")
         assert cp.returncode == 1 and "Traceback" not in cp.stderr
     print("PASS ledger")
 

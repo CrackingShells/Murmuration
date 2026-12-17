@@ -633,7 +633,7 @@ def selftest():
             os.makedirs(os.path.join(lab, "out"))
             brief("b3", "report: out/r.md\n")
             assert ask("b3"), "an empty or absent file is not a report"
-            open(os.path.join(lab, "out", "r.md"), "w").write("done\n")
+            open(os.path.join(lab, "out", "r.md"), "w", encoding="utf-8", newline="\n").write("done\n")
             brief("b4", "report: out/r.md\n")
             assert ask("b4") is None, "the report is there"
             brief("b5", "Your name is builder-5.\nGo.")
@@ -648,7 +648,7 @@ def selftest():
             brief("b10", "report: out/none.md\n")
             assert ask("b10", agent_transcript_path=os.path.join(sub, "missing.jsonl")) is None, "an unreadable brief names nothing"
             outside = os.path.join(os.path.dirname(lab), "outside-%d.md" % os.getpid())
-            open(outside, "w", encoding="utf-8").write("not in the project\n")
+            open(outside, "w", encoding="utf-8", newline="\n").write("not in the project\n")
             try:
                 os.symlink(outside, os.path.join(lab, "out", "link.md"))
                 brief("b11", "report: out/link.md\n")
