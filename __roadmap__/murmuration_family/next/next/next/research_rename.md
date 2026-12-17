@@ -17,6 +17,7 @@
 1. `git mv plugins/murmuration plugins/murmuration-research`; rename in both manifests, `profile.json` (`name`, `prefix`), the repository marketplace, README and CONTRIBUTING. CI discovers plugins by `profile.json`, so the workflow should need no edit; if it does, that is an L2 defect to report.
 2. `profile.json` gains `prefix_aliases: ["murmuration:"]`; core `role_of` accepts aliases in Python and Rust (schema updated). The alias is documented as removed in the next minor release.
 3. Re-vendor and rerun every selftest.
+- Agent Plugins 1.0 hosts discover a plugin by its root `plugin.json`, which the research plugin lacks (found by mcp_server). Give the renamed plugin the same manifest set the software scaffold has, so its root `mcp.json` is found.
 **Deliverables**: `plugins/murmuration-research/` (moved), `core/profile.schema.json` (`prefix_aliases`), `core/python/budget.py` and `core/rust/src/budget.rs` (alias match), `.claude-plugin/marketplace.json`
 **Consistency Checks**: `python3 -I scripts/vendor_core.py --check && claude plugin validate plugins/murmuration-research` (expected: PASS)
 **Commit**: `feat(research)!: rename the plugin to murmuration-research and accept the old prefix`
