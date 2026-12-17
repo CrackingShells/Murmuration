@@ -11,16 +11,16 @@
   "rust/src/platform.rs": "38f329f5d004add70a6979aeea0c5d44372249f06084982fe3b518d86588257a",
   "rust/src/tables.rs": "18cf858030137929d7c82c74de7a13afff7dc10beb0cdf1d104162874c45893e",
   "rust/src/text.rs": "ed54324e884b9a35e877e6bcec9a6fe9fc37a9dd23a970a83d62d8df032c6d64",
-  "scripts/budget.py": "fce595fecc27dc98c29d240330bd63841d89329fa9a3b97ff5e1ca606ec44213",
+  "scripts/budget.py": "04aab2a9e3062624ca1e18d258047094feca4a92c7307b847ca1c7fb52d2b2fa",
   "scripts/build_manifest.py": "e2c34074240731e58d751ff8afcea54f0421e64e6d2ff7b018537361b0365207",
   "scripts/check_text_io.py": "7d4b24683031c85ac4e3e9bc51bf6d7f37fa1976534ea79818bf1b22b6c394d8",
-  "scripts/handback.py": "c6616fe3162aad0115102725f5d37da90a694f632d4198380c3e351f48a61b49",
-  "scripts/install_binary.py": "8416d613a8dda975fc677760da8ae54df41b33b1016d59a6ab8947158722b9d2",
+  "scripts/handback.py": "ed0be22ce3b61c5e199eb0fb0a25d1825638fedac374a811bb3f26c0a4c78176",
+  "scripts/install_binary.py": "d4289f9c1f65559c2d0c907229d19bdcbd3e7b27abf2ee35bcbbc7c19f1ad850",
   "scripts/profile.py": "6f02c3a7640f885b9634aee3a9446e5fc7cdd307368abbeb41c9428d1a820f3e",
   "scripts/profile.schema.json": "007a9398f12a26a2b9f23d2a8e78277012ebc835336abc881feddc584548fbc2",
-  "scripts/resume_brief.py": "0512a910ed9abd0144252a94de43a2c0ad3d0c99531c5fce6d60bc628fc53197",
+  "scripts/resume_brief.py": "d82ab338e4a0bfdd6c63eed2ac96960afe4261cfa1d1d16121a217496ed524b0",
   "scripts/run_hook.py": "61dee9dc2058151d6d071fe224cef3e2f8798df4250cf14a414f14c26107d66e",
-  "scripts/user_words.py": "214485c262bcdc9f7a5a6ae64e745aad9d02a54d604de77cbb22dc50a6e99638",
+  "scripts/user_words.py": "0d32e3e1754717737f53f8750b4d8f0ebbb53832b7f7db9c9dbf9d08e2f496c9",
   "skills/brief-contract/SKILL.md": "7f5ac86eea5d12b1c44c0ce5605a96a32ce479b75a090d73a1148ddc21d8c20f"
  }
 }

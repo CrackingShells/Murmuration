@@ -40,8 +40,11 @@ import re
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import handback  # noqa: E402  (a sibling script: the plugin's profile)
+
 NON_USER_PREFIXES = ("<cross-session-message ", "<task-notification>", "<agent-message from=")
-LAB_COMMAND = re.compile(r"^/(?:murmuration:)?lab(?:-status)?(?:\s|$)")
+LAB_COMMAND = re.compile(r"^/(?:%s:)?lab(?:-status)?(?:\s|$)" % re.escape(handback.hook_profile()["name"]))   # `/lab`, `/lab-status`, and the plugin-qualified `/<name>:lab`
 BARE_COMMAND = re.compile(r"^/[A-Za-z][\w:.-]*\s*$")
 # Blocks the platform puts before the typed text, cut only at the start of the prompt. The
 # `<system-reminder>` form is the exact one seen: `<system-reminder>\n...\n</system-reminder>`.

@@ -41,6 +41,14 @@ def load_manifest_tool(root):
     return mod
 
 
+def plugin_profile(root):
+    """The plugin's profile as the hooks read it (handback.hook_profile, loaded from the plugin's scripts): its `name` and `prefix`, research defaults when there is none."""
+    spec = importlib.util.spec_from_file_location("handback", os.path.join(root, "scripts", "handback.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.hook_profile()
+
+
 def sources_doubt(root, tool, manifest):
     """Why the Rust sources on disk are not the ones the manifest records, or None. Names the files; says so when only their line endings differ (a CRLF checkout)."""
     per, combined = tool.sources_hash(root)
@@ -141,6 +149,7 @@ def hook_selftest(root, binary):
     import re
     import tempfile
     brief = "Your name is reproducer-w09-1.\nBudget: USD 1.00\nTime: min 100\nGo.\n"
+    prefix = plugin_profile(root)["prefix"]
 
     def asst(rid, out):
         return json.dumps({"type": "assistant", "requestId": rid, "message": {"id": "m" + rid, "model": "claude-sonnet-5-5", "content": [{"type": "text", "text": "x"}],
@@ -159,12 +168,12 @@ def hook_selftest(root, binary):
             os.makedirs(lab + "/__statera__")
             os.makedirs(lab + "/s/subagents")
             tx = lab + "/s/subagents/agent-a1.jsonl"
-            ev = dict(agent_id="a1", agent_type="murmuration:reproducer", permission_mode="default")
-            steps = [("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="tu1", tool_input=dict(subagent_type="murmuration:reproducer", prompt=brief, name="reproducer-w09-1")), None),
+            ev = dict(agent_id="a1", agent_type=prefix + "reproducer", permission_mode="default")
+            steps = [("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="tu1", tool_input=dict(subagent_type=prefix + "reproducer", prompt=brief, name="reproducer-w09-1")), None),
                      ("budget", dict(ev, hook_event_name="SubagentStart"), None),
                      ("budget", dict(ev, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")]), json.dumps({"type": "user", "message": {"role": "user", "content": brief}}) + "\n" + asst("r1", 60000)),
                      ("budget", dict(ev, hook_event_name="PostToolUse", tool_name="Bash"), json.dumps({"type": "user", "message": {"role": "user", "content": brief}}) + "\n" + asst("r1", 160000)),
-                     ("handback", dict(hook_event_name="PreToolUse", tool_name="SubagentHandback", agent_id="e1", agent_type="murmuration:explorer", tool_input={"message": "m"}), None),
+                     ("handback", dict(hook_event_name="PreToolUse", tool_name="SubagentHandback", agent_id="e1", agent_type=prefix + "explorer", tool_input={"message": "m"}), None),
                      ("handback", dict(ev, hook_event_name="SubagentStop", last_assistant_message="self-test hand-back", agent_transcript_path=tx), None)]
             out = []
             for n, (which, event, transcript) in enumerate(steps):
@@ -459,10 +468,11 @@ def main():
         sys.stderr.write("murmuration install: cannot install the hook binary into %s (%s: %s); the budget and hand-back hooks will fail until this is fixed\n" % (data, type(exc).__name__, exc))
         return 1
     if state == "launcher":
+        label = plugin_profile(root)["name"]
         if WINDOWS:
-            note = "murmuration: the plugin's budget and hand-back hooks are off on Windows, because %s. There is no launcher there; the hooks fail without blocking until a binary installs. The binary comes from CI (the `build(bin)` commit of the plugin's repository)." % reason
+            note = "%s: the plugin's budget and hand-back hooks are off on Windows, because %s. There is no launcher there; the hooks fail without blocking until a binary installs. The binary comes from CI (the `build(bin)` commit of the plugin's repository)." % (label, reason)
         else:
-            note = "murmuration: the plugin's budget and hand-back hooks run as the Python scripts, not the Rust binary, because %s. Decisions are the Python scripts'. The binary comes from CI (the `build(bin)` commit of the plugin's repository); until a release carries one that matches these files, the Python scripts decide, which is correct and slower." % reason
+            note = "%s: the plugin's budget and hand-back hooks run as the Python scripts, not the Rust binary, because %s. Decisions are the Python scripts'. The binary comes from CI (the `build(bin)` commit of the plugin's repository); until a release carries one that matches these files, the Python scripts decide, which is correct and slower." % (label, reason)
         sys.stderr.write(note + "\n")
         sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
     return 0

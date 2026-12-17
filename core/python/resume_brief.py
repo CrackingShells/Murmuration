@@ -21,16 +21,15 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lab_status  # noqa: E402  (a sibling script, imported for the puzzle and wave readers)
+import handback  # noqa: E402  (a sibling script: the plugin's profile)
 import user_words  # noqa: E402  (a sibling script: one rule for which lab a hook event belongs to)
 
 project_root = user_words.project_root  # session's first cwd, else payload cwd, else CLAUDE_PROJECT_DIR; None outside a lab
 
 
-def brief(root):
-    """The brief for a project as text, or '' when the project is not a lab."""
-    if not root or not os.path.isdir(os.path.join(root, "__statera__")):
-        return ""
+def research_brief(root):
+    """The research lab's brief: the current wave note and the open puzzles. The plugin's own `lab_status` reads them (imported here: a plugin with another provider has none)."""
+    import lab_status
     out = ["# Lab brief (resumed session)", ""]
     wave = lab_status.current_wave(root)
     if wave:
@@ -51,6 +50,17 @@ def brief(root):
     out += ["! " + w for w in warnings]
     out += ["", "Claim labels and spend: run `/lab-status`."]
     return "\n".join(out)
+
+
+PROVIDERS = {"research": research_brief}   # the profile's `resume_brief` names one
+
+
+def brief(root):
+    """The brief for a project as text, or '' when the project is not a lab or the profile names no provider this file has."""
+    if not root or not os.path.isdir(os.path.join(root, "__statera__")):
+        return ""
+    provider = PROVIDERS.get(handback.hook_profile()["resume_brief"])
+    return provider(root) if provider else ""
 
 
 def selftest():
