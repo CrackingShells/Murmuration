@@ -326,29 +326,197 @@ fn has_str(v: Option<&Value>, s: &str) -> bool {
     matches!(v, Some(Value::Str(t)) if text::eq(t, s))
 }
 
-/// Reads a subagent transcript once. `Ok(None)` where Python returns `None` (unreadable file, a line that is not JSON).
-fn scan(path: &str) -> R<Option<Seen>> {
-    let Ok(bytes) = std::fs::read(path) else {
-        return Ok(None);
-    };
-    let mut content = String::from_utf8_lossy(&bytes).into_owned();
-    if content.contains('\r') {
-        content = content.replace("\r\n", "\n").replace('\r', "\n");
+/// Format of the saved resume point (`<agent>.scan.json` and `<agent>.scan.bin`); the figures of a closed request also depend on `scan_sig`.
+const SCAN_FORMAT: i64 = 1;
+/// A transcript under 64 KiB is read whole, and no resume point is kept for it: the read costs less than the file.
+const SCAN_MIN: u64 = 1 << 16;
+/// The last requests stay open (whole, with their content blocks): a streamed request spans a few records; a later record of a closed one means a cold read.
+const SCAN_KEEP: usize = 8;
+
+/// What the figures of a closed request depend on; the string `scan_sig` of budget.py gives.
+fn scan_sig() -> String {
+    let mut prices = Vec::new();
+    for m in ["claude-fable-5-1", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"] {
+        let p = row(m).unwrap_or([0.0; 5]);
+        prices.push(format!("{m}={:?},{:?},{:?},{:?},{:?}", p[0], p[1], p[2], p[3], p[4]));
     }
-    let mut reqs: Vec<Req> = Vec::new();
+    let l = LONG_HAIKU;
+    format!("{SCAN_FORMAT}|{CHARS_PER_TOKEN:?}|claude-opus-5-5|{}|{:?},{:?},{:?},{:?},{:?}", prices.join(";"), l[0], l[1], l[2], l[3], l[4])
+}
+
+/// Bytes of a closed request in the `.bin`: key hash with the live and unpriced bits, cost, recorded cost (little endian).
+const ROW: usize = 24;
+
+/// The closed requests of a transcript, in order.
+#[derive(Default)]
+struct Closed {
+    hashes: Vec<u64>,
+    costs: Vec<f64>,
+    recs: Vec<f64>,
+    live: i64,
+    unpriced: i64,
+}
+
+/// A resume point as it was saved.
+struct Saved {
+    off: u64,
+    dev: u64,
+    ino: u64,
+    brief: Option<Text>,
+    closed: Closed,
+    /// the open requests
+    tail: Vec<(Option<Text>, Req)>,
+    raises: Vec<Raise>,
+}
+
+/// Where a read of the transcript ended and what it has accumulated.
+struct Resume {
+    off: u64,
+    dev: u64,
+    ino: u64,
+    brief: Option<Text>,
+    nclosed: usize,
+    live: i64,
+    unpriced: i64,
+    /// the open requests
+    tail: Vec<(Option<Text>, Req)>,
+    raises: Vec<Raise>,
+    /// the rows of the requests this read closed, to write at row `base` of the `.bin`
+    rows: Vec<u8>,
+    base: usize,
+    /// bytes this read took from the file (not saved)
+    #[cfg_attr(not(test), allow(dead_code))]
+    read: u64,
+}
+
+enum Outcome {
+    /// the file cannot be read, or has a line that is not JSON
+    Unreadable,
+    /// the resume point does not fit the file
+    Cold,
+    Done(Seen, Resume),
+}
+
+/// The bytes of a request key as `key_hash` of budget.py encodes them: `0` for none, else `1` and the UTF-8 (a lone surrogate as three bytes).
+fn key_bytes(key: &Option<Text>) -> Vec<u8> {
+    let Some(t) = key else {
+        return vec![0];
+    };
+    let mut out = vec![1u8];
+    for &c in t {
+        // CAST: a code point is below 0x110000, each shifted part below 0x100
+        match c {
+            0..=0x7F => out.push(c as u8),
+            0x80..=0x7FF => out.extend([0xC0 | (c >> 6) as u8, 0x80 | (c & 0x3F) as u8]),
+            0x800..=0xFFFF => out.extend([0xE0 | (c >> 12) as u8, 0x80 | ((c >> 6) & 0x3F) as u8, 0x80 | (c & 0x3F) as u8]),
+            _ => out.extend([0xF0 | (c >> 18) as u8, 0x80 | ((c >> 12) & 0x3F) as u8, 0x80 | ((c >> 6) & 0x3F) as u8, 0x80 | (c & 0x3F) as u8]),
+        }
+    }
+    out
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = u32::MAX;
+    for &b in data {
+        c ^= u32::from(b);
+        for _ in 0..8 {
+            c = if c & 1 == 1 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in data {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+/// 64 bits for a request key: crc32 and adler32 of its bytes, the two low bits replaced by the live and unpriced flags. A clash costs a cold read, nothing else.
+fn key_hash(key: &Option<Text>, live: i64, unpriced: i64) -> u64 {
+    let raw = key_bytes(key);
+    // CAST: the flags are 0 or 1
+    ((u64::from(adler32(&raw)) << 32 | u64::from(crc32(&raw))) & !3) | live as u64 | (unpriced as u64) << 1
+}
+
+/// The figures of an open request: cost, recorded cost, live, unpriced.
+fn figures_of(r: &Req) -> R<(f64, f64, i64, i64)> {
+    let chars: usize = r.blocks.iter().map(Vec::len).sum();
+    let est = (chars as f64 / CHARS_PER_TOKEN) as i128;
+    let cost = usd_of(&r.model, r, r.out.max(est))?;
+    let recorded = usd_of(&r.model, r, r.out)?;
+    let synthetic = r.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>"));
+    let live = !synthetic || r.inp + r.out + r.cr + r.cw != 0;
+    let unpriced = live && row(&price_row(&r.model)?).is_none();
+    Ok((cost, recorded, i64::from(live), i64::from(unpriced)))
+}
+
+#[cfg(unix)]
+fn identity(m: &std::fs::Metadata) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    (m.dev(), m.ino())
+}
+
+#[cfg(not(unix))]
+fn identity(_: &std::fs::Metadata) -> (u64, u64) {
+    (0, 0)
+}
+
+/// Reads a subagent transcript from the resume point `prev`, or from its start. A last line without a newline is still being written and is left for the next read.
+#[allow(clippy::too_many_lines)]
+fn scan_from(path: &str, prev: Option<Saved>) -> R<Outcome> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut fh) = File::open(path) else {
+        return Ok(Outcome::Unreadable);
+    };
+    let Ok(meta) = fh.metadata() else {
+        return Ok(Outcome::Unreadable);
+    };
+    let (dev, ino) = identity(&meta);
+    let mut off: u64 = 0;
+    let mut data: Vec<u8> = Vec::new();
+    let (mut tail, mut brief, mut raises, mut closed) = (Vec::new(), None, Vec::new(), Closed::default());
+    if let Some(p) = prev {
+        off = p.off;
+        if meta.len() < off || (dev, ino) != (p.dev, p.ino) {
+            return Ok(Outcome::Cold);
+        }
+        if off > 0 {
+            let mut last = [0u8; 1];
+            if fh.seek(SeekFrom::Start(off - 1)).is_err() || fh.read_exact(&mut last).is_err() || last[0] != b'\n' {
+                return Ok(Outcome::Cold);
+            }
+        }
+        (tail, brief, raises, closed) = (p.tail, p.brief, p.raises, p.closed);
+    }
+    if fh.read_to_end(&mut data).is_err() {
+        return Ok(Outcome::Unreadable);
+    }
+    let read = data.len() as u64;
+    let shut: HashSet<u64> = closed.hashes.iter().copied().collect();
     let mut index: HashMap<Option<Text>, usize> = HashMap::new();
-    let mut brief: Option<Text> = None;
-    let mut raises: Vec<Raise> = Vec::new();
+    for (i, (k, _)) in tail.iter().enumerate() {
+        index.insert(k.clone(), i);
+    }
     macro_rules! parse {
         ($line:expr) => {
             match json::loads($line) {
                 Ok(v) => v,
                 Err(text::Fault::Recursion) => return Err(Stop::Silent),
-                Err(_) => return Ok(None),
+                Err(_) => return Ok(Outcome::Unreadable),
             }
         };
     }
-    for line in content.split_inclusive('\n') {
+    for chunk in data.split_inclusive(|&b| b == b'\n') {
+        if chunk.last() != Some(&b'\n') {
+            break;
+        }
+        off += chunk.len() as u64;
+        let line = String::from_utf8_lossy(chunk);
+        let line: &str = &line;
         if brief.is_none() && line.contains("\"user\"") {
             let rec = parse!(line);
             if has_str(getd(&rec, "type")?, "user") {
@@ -378,7 +546,7 @@ fn scan(path: &str) -> R<Option<Seen>> {
                             Some(Value::Str(t)) => hook::parse_iso(&path_text(t)?)?.map(|us| us as f64 / 1e6),
                             Some(_) => return Err(Stop::Delegate),
                         };
-                        raises.push(Raise { x: usd.filter(|&x| x > 0.0), t: mins.filter(|&x| x > 0.0), ts, n: reqs.len(), usd_at: Num::I0 });
+                        raises.push(Raise { x: usd.filter(|&x| x > 0.0), t: mins.filter(|&x| x > 0.0), ts, n: closed.hashes.len() + tail.len(), usd_at: Num::I0 });
                     }
                 }
             }
@@ -415,11 +583,18 @@ fn scan(path: &str) -> R<Option<Seen>> {
             }
         }
         let model = opt_text(msg.and_then(|m| m.get("model")))?.cloned();
-        let idx = *index.entry(key).or_insert_with(|| {
-            reqs.push(Req { model: model.clone(), ..Req::default() });
-            reqs.len() - 1
-        });
-        let old = &mut reqs[idx];
+        let idx = match index.get(&key) {
+            Some(&i) => i,
+            None => {
+                if !shut.is_empty() && (0..4).any(|f| shut.contains(&(key_hash(&key, 0, 0) | f))) {
+                    return Ok(Outcome::Cold); // a record of a request closed in the saved point: its content is gone
+                }
+                tail.push((key.clone(), Req { model: model.clone(), ..Req::default() }));
+                index.insert(key, tail.len() - 1);
+                tail.len() - 1
+            }
+        };
+        let old = &mut tail[idx].1;
         old.inp = old.inp.max(inp);
         old.out = old.out.max(out);
         old.cr = old.cr.max(cr);
@@ -442,29 +617,266 @@ fn scan(path: &str) -> R<Option<Seen>> {
             old.model = model;
         }
     }
-    let mut costs = Vec::with_capacity(reqs.len());
-    let mut recorded = Vec::with_capacity(reqs.len());
-    for r in &reqs {
-        let chars: usize = r.blocks.iter().map(Vec::len).sum();
-        let est = (chars as f64 / CHARS_PER_TOKEN) as i128;
-        costs.push(usd_of(&r.model, r, r.out.max(est))?);
-        recorded.push(usd_of(&r.model, r, r.out)?);
+    let mut figs = Vec::with_capacity(tail.len());
+    for (_, r) in &tail {
+        figs.push(figures_of(r)?);
     }
-    let mut live = 0;
-    let mut unpriced = 0;
-    for r in &reqs {
-        let synthetic = r.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>"));
-        if !synthetic || r.inp + r.out + r.cr + r.cw != 0 {
-            live += 1;
-            if row(&price_row(&r.model)?).is_none() {
-                unpriced += 1;
-            }
-        }
-    }
+    let mut costs = closed.costs.clone();
+    costs.extend(figs.iter().map(|f| f.0));
+    let mut recorded = closed.recs.clone();
+    recorded.extend(figs.iter().map(|f| f.1));
     for r in &mut raises {
         r.usd_at = sum(&costs[..r.n]);
     }
-    Ok(Some(Seen { brief: brief.unwrap_or_default(), usd: sum(&costs), usd_recorded: sum(&recorded), requests: live, unpriced, raises }))
+    let seen = Seen {
+        brief: brief.clone().unwrap_or_default(),
+        usd: sum(&costs),
+        usd_recorded: sum(&recorded),
+        requests: closed.live + figs.iter().map(|f| f.2).sum::<i64>(),
+        unpriced: closed.unpriced + figs.iter().map(|f| f.3).sum::<i64>(),
+        raises: raises.iter().map(|r| Raise { x: r.x, t: r.t, ts: r.ts, n: r.n, usd_at: r.usd_at }).collect(),
+    };
+    // the oldest leave the open requests: their figures go to the file
+    let leave = tail.len().saturating_sub(SCAN_KEEP);
+    let (mut rows, mut live, mut unpriced) = (Vec::with_capacity(leave * ROW), closed.live, closed.unpriced);
+    for ((k, _), f) in tail.iter().zip(&figs).take(leave) {
+        rows.extend(key_hash(k, f.2, f.3).to_le_bytes());
+        rows.extend(f.0.to_le_bytes());
+        rows.extend(f.1.to_le_bytes());
+        live += f.2;
+        unpriced += f.3;
+    }
+    tail.drain(..leave);
+    let base = closed.hashes.len();
+    let resume = Resume { off, dev, ino, brief, nclosed: base + leave, live, unpriced, tail, raises, rows, base, read };
+    Ok(Outcome::Done(seen, resume))
+}
+/// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at.
+fn scan_resume(path: &str, prev: Option<Saved>) -> R<Option<(Seen, Resume)>> {
+    let outcome = if prev.is_some() {
+        match scan_from(path, prev)? {
+            Outcome::Cold => scan_from(path, None)?,
+            o => o,
+        }
+    } else {
+        scan_from(path, None)?
+    };
+    Ok(match outcome {
+        Outcome::Done(s, r) => Some((s, r)),
+        _ => None,
+    })
+}
+
+/// Reads a subagent transcript once. `Ok(None)` where Python returns `None` (unreadable file, a line that is not JSON).
+fn scan(path: &str) -> R<Option<Seen>> {
+    Ok(scan_resume(path, None)?.map(|(s, _)| s))
+}
+
+fn scan_path(root: &str, aid: &str, ext: &str) -> R<PathBuf> {
+    Ok(harness_dir(root)?.join(format!("{aid}.scan.{ext}")))
+}
+
+fn vf(x: f64) -> Value {
+    Value::Float(x)
+}
+
+fn vi(x: impl ToString) -> Value {
+    Value::Int(x.to_string())
+}
+
+fn vo(o: Option<f64>) -> Value {
+    o.map_or(Value::Null, vf)
+}
+
+fn vt(t: &Option<Text>) -> Value {
+    t.clone().map_or(Value::Null, Value::Str)
+}
+
+fn obj(items: Vec<(&str, Value)>) -> Value {
+    Value::Obj(items.into_iter().map(|(k, v)| (text(k), v)).collect())
+}
+
+fn dump_resume(r: &Resume) -> String {
+    let tail: Vec<Value> = r
+        .tail
+        .iter()
+        .map(|(k, q)| {
+            let mut blocks: Vec<&Text> = q.blocks.iter().collect();
+            blocks.sort();
+            let e = obj(vec![
+                ("model", vt(&q.model)),
+                ("fast", Value::Bool(q.fast)),
+                ("blocks", Value::Arr(blocks.into_iter().map(|b| Value::Str(b.clone())).collect())),
+                ("in", vi(q.inp)),
+                ("out", vi(q.out)),
+                ("cr", vi(q.cr)),
+                ("cw", vi(q.cw)),
+                ("cw5", vi(q.cw5)),
+                ("cw1", vi(q.cw1)),
+            ]);
+            Value::Arr(vec![vt(k), e])
+        })
+        .collect();
+    let raises: Vec<Value> = r.raises.iter().map(|x| obj(vec![("x", vo(x.x)), ("t", vo(x.t)), ("ts", vo(x.ts)), ("n", vi(x.n))])).collect();
+    let body = obj(vec![
+        ("v", vi(SCAN_FORMAT)),
+        ("sig", Value::Str(text(&scan_sig()))),
+        ("off", vi(r.off)),
+        ("dev", vi(r.dev)),
+        ("ino", vi(r.ino)),
+        ("brief", vt(&r.brief)),
+        ("nclosed", vi(r.nclosed)),
+        ("live", vi(r.live)),
+        ("unpriced", vi(r.unpriced)),
+        ("tail", Value::Arr(tail)),
+        ("raises", Value::Arr(raises)),
+    ]);
+    let mut out = String::new();
+    json::dump(&body, &mut out);
+    out
+}
+
+fn num_u64(v: Option<&Value>) -> Option<u64> {
+    match v {
+        Some(Value::Int(s)) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+fn num_i128(v: Option<&Value>) -> Option<i128> {
+    match v {
+        Some(Value::Int(s)) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+fn num_f(v: Option<&Value>) -> Option<f64> {
+    match v {
+        Some(Value::Float(x)) if x.is_finite() => Some(*x),
+        Some(Value::Int(s)) => s.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+fn opt_f(v: Option<&Value>) -> Option<Option<f64>> {
+    match v {
+        Some(Value::Null) => Some(None),
+        other => num_f(other).map(Some),
+    }
+}
+
+fn opt_t(v: Option<&Value>) -> Option<Option<Text>> {
+    match v {
+        Some(Value::Null) => Some(None),
+        Some(Value::Str(t)) => Some(Some(t.clone())),
+        _ => None,
+    }
+}
+
+/// The saved resume point of this agent's transcript, or None (missing, unreadable, another format or price table).
+fn load_resume(root: &str, aid: &str) -> R<Option<Saved>> {
+    let Ok(bytes) = std::fs::read(scan_path(root, aid, "json")?) else {
+        return Ok(None);
+    };
+    let Ok(s) = String::from_utf8(bytes) else {
+        return Ok(None);
+    };
+    let Ok(d) = json::loads(&s) else {
+        return Ok(None);
+    };
+    let Some(n) = usize::try_from(num_u64(d.get("nclosed")).unwrap_or(u64::MAX)).ok().filter(|n| n.checked_mul(ROW).is_some()) else {
+        return Ok(None);
+    };
+    let Ok(mut fh) = File::open(scan_path(root, aid, "bin")?) else {
+        return Ok(None);
+    };
+    let mut rows = Vec::new();
+    if std::io::Read::read_to_end(&mut std::io::Read::take(&mut fh, (n * ROW) as u64), &mut rows).is_err() || rows.len() != n * ROW {
+        return Ok(None);
+    }
+    Ok(parse_resume(&d, &rows))
+}
+
+fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
+    if num_i128(d.get("v"))? != i128::from(SCAN_FORMAT) || !matches!(d.get("sig"), Some(Value::Str(t)) if text::string(t) == scan_sig()) {
+        return None;
+    }
+    let mut closed = Closed { live: i64::try_from(num_i128(d.get("live"))?).ok()?, unpriced: i64::try_from(num_i128(d.get("unpriced"))?).ok()?, ..Closed::default() };
+    for row in rows.chunks_exact(ROW) {
+        let (h, c, r) = (row.get(..8)?, row.get(8..16)?, row.get(16..)?);
+        closed.hashes.push(u64::from_le_bytes(h.try_into().ok()?));
+        closed.costs.push(f64::from_le_bytes(c.try_into().ok()?));
+        closed.recs.push(f64::from_le_bytes(r.try_into().ok()?));
+    }
+    let Some(Value::Arr(items)) = d.get("tail") else { return None };
+    let mut tail = Vec::with_capacity(items.len());
+    for it in items {
+        let Value::Arr(pair) = it else { return None };
+        let (k, e) = (pair.first()?, pair.get(1)?);
+        let Some(Value::Arr(bl)) = e.get("blocks") else { return None };
+        let mut blocks = HashSet::new();
+        for b in bl {
+            let Value::Str(t) = b else { return None };
+            blocks.insert(t.clone());
+        }
+        let Some(Value::Bool(fast)) = e.get("fast") else { return None };
+        let req = Req {
+            model: opt_t(e.get("model"))?,
+            fast: *fast,
+            blocks,
+            inp: num_i128(e.get("in"))?,
+            out: num_i128(e.get("out"))?,
+            cr: num_i128(e.get("cr"))?,
+            cw: num_i128(e.get("cw"))?,
+            cw5: num_i128(e.get("cw5"))?,
+            cw1: num_i128(e.get("cw1"))?,
+        };
+        tail.push((opt_t(Some(k))?, req));
+    }
+    let Some(Value::Arr(rs)) = d.get("raises") else { return None };
+    let mut raises = Vec::with_capacity(rs.len());
+    for r in rs {
+        raises.push(Raise { x: opt_f(r.get("x"))?, t: opt_f(r.get("t"))?, ts: opt_f(r.get("ts"))?, n: usize::try_from(num_u64(r.get("n"))?).ok()?, usd_at: Num::I0 });
+    }
+    if raises.iter().any(|r| r.n > closed.hashes.len() + tail.len()) {
+        return None;
+    }
+    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, brief: opt_t(d.get("brief"))?, closed, tail, raises })
+}
+
+/// Appends the rows of the requests just closed to the `.bin` (past what the `.json` named, which a crash may have left longer), then replaces the `.json`.
+fn save_resume(root: &str, aid: &str, r: &Resume) -> R<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    let bin = scan_path(root, aid, "bin")?;
+    let mut fh = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&bin)?;
+    fh.seek(SeekFrom::Start((r.base * ROW) as u64))?;
+    fh.write_all(&r.rows)?;
+    let end = fh.stream_position()?;
+    fh.set_len(end)?;
+    let path = scan_path(root, aid, "json")?;
+    let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
+    std::fs::write(&tmp, dump_resume(r))?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+/// `scan` of an agent's transcript that reads only what the file gained since the last call (the caller holds the agent's lock). A transcript under `min` bytes is read whole.
+fn scan_agent(root: &str, aid: &str, path: &str, min: u64) -> R<Option<Seen>> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Ok(None);
+    };
+    let prev = load_resume(root, aid)?;
+    if prev.is_none() && meta.len() < min {
+        return scan(path);
+    }
+    let prev_off = prev.as_ref().map(|p| p.off);
+    let Some((seen, resume)) = scan_resume(path, prev)? else {
+        return Ok(None);
+    };
+    if prev_off != Some(resume.off) {
+        let _ = save_resume(root, aid, &resume);
+    }
+    Ok(Some(seen))
 }
 
 // ---- state ----
@@ -1216,7 +1628,7 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> R<Opti
         Some(p) => {
             let ps = path_text(p)?;
             if std::path::Path::new(&ps).exists() {
-                scan(&ps)?
+                scan_agent(root, aid, &ps, SCAN_MIN)?
             } else {
                 None
             }
@@ -1465,5 +1877,97 @@ mod tests {
         assert_eq!(tokens(rec(10, "") + &filler.repeat(1200)), None, "a record beyond the tail is not read");
         assert_eq!(tokens(rec(10, "") + &filler.repeat(10) + &rec(20, "")), Some(22));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    fn asst(rid: &str, out: i64, chars: usize) -> String {
+        format!("{{\"type\": \"assistant\", \"requestId\": \"{rid}\", \"message\": {{\"id\": \"m{rid}\", \"model\": \"claude-sonnet-5-5\", \"content\": [{{\"type\": \"text\", \"text\": \"{}\"}}], \"usage\": {{\"input_tokens\": 2, \"output_tokens\": {out}, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0}}}}}}\n", "x".repeat(chars))
+    }
+
+    fn coord(text: &str) -> String {
+        format!("{{\"type\": \"user\", \"origin\": {{\"kind\": \"coordinator\"}}, \"timestamp\": \"2026-10-19T09:33:45.583Z\", \"message\": {{\"role\": \"user\", \"content\": \"{text}\"}}}}\n")
+    }
+
+    fn same(a: &Seen, b: &Seen, label: &str) {
+        assert_eq!((a.usd.f().to_bits(), a.usd_recorded.f().to_bits(), a.requests, a.unpriced, &a.brief), (b.usd.f().to_bits(), b.usd_recorded.f().to_bits(), b.requests, b.unpriced, &b.brief), "{label}");
+        assert_eq!(a.raises.len(), b.raises.len(), "{label}");
+        for (x, y) in a.raises.iter().zip(&b.raises) {
+            assert_eq!((x.x, x.t, x.ts, x.n, x.usd_at.f().to_bits()), (y.x, y.t, y.ts, y.n, y.usd_at.f().to_bits()), "{label}");
+        }
+    }
+
+    #[test]
+    fn a_transcript_read_in_pieces_gives_what_a_cold_read_gives_and_reads_only_the_new_bytes() {
+        let dir = std::env::temp_dir().join(format!("mf-scan-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("__instrumenta__")).unwrap();
+        let (root, f) = (dir.to_str().unwrap().to_string(), dir.join("t.jsonl"));
+        let fp = f.to_str().unwrap().to_string();
+        let (_guard, aid) = ((), "a1");
+        let append = |data: &str| {
+            use std::io::Write;
+            std::fs::OpenOptions::new().append(true).create(true).open(&f).unwrap().write_all(data.as_bytes()).unwrap();
+        };
+        let call = |label: &str| {
+            let got = scan_agent(&root, aid, &fp, 0).unwrap().unwrap();
+            same(&got, &scan(&fp).unwrap().unwrap(), label);
+            got
+        };
+        let next = || {
+            let prev = load_resume(&root, aid).unwrap();
+            let off = prev.as_ref().map(|p| p.off);
+            let (_, r) = scan_resume(&fp, prev).unwrap().unwrap();
+            (r.read, std::fs::metadata(&f).unwrap().len(), off)
+        };
+        let mut body = String::from("{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Budget: USD 1.00\"}}\n");
+        for i in 0..200 {
+            body += &asst(&format!("q{i}"), 100, 1000);
+        }
+        append(&body);
+        call("cold");
+        assert_eq!(next().0, 0, "nothing new: nothing read");
+        let partial = asst("q200", 10, 500);
+        append(&partial[..60]);
+        assert_eq!(call("a partial last line").requests, 200);
+        let (read, size, off) = next();
+        assert_eq!((read, off), (60, Some(size - 60)), "the partial line is read, not counted");
+        append(&partial[60..]);
+        call("the line completes");
+        append(&(asst("q201", 5, 300) + &coord("Budget: USD 2\\nGo.")));
+        call("first half of a request, then a raise");
+        append(&(asst("q201", 900, 300) + &asst("q202", 7, 0)));
+        let got = call("second half of the request");
+        assert_eq!(got.raises.len(), 1);
+        let one = asst("q203", 3, 0);
+        append(&one);
+        let (read, size, _) = next();
+        assert!(read == one.len() as u64 && size > 100_000, "one appended line: {read} of {size} bytes");
+        call("one more line");
+        append(&asst("q3", 1, 10));
+        call("an old request again: a cold read");
+        assert_eq!(next().2, Some(next().1));
+        // the file shrinks
+        std::fs::write(&f, asst("z", 5, 0)).unwrap();
+        assert_eq!(next().0, next().1, "shrunk: read whole");
+        call("shrunk");
+        // replaced by a longer file
+        let new = dir.join("new.jsonl");
+        std::fs::write(&new, asst("w", 5, 0).repeat(3) + &asst("v", 5, 0)).unwrap();
+        std::fs::rename(&new, &f).unwrap();
+        assert_eq!(next().0, next().1, "replaced: read whole");
+        call("replaced");
+        // the byte before the point is not a newline
+        let off = load_resume(&root, aid).unwrap().unwrap().off;
+        let mut bytes = std::fs::read(&f).unwrap();
+        bytes[usize::try_from(off).unwrap() - 1] = b' ';
+        std::fs::write(&f, bytes).unwrap();
+        assert_eq!(next().0, next().1, "no newline before the point: read whole");
+        call("not a newline");
+        // no state, and another format
+        std::fs::remove_file(scan_path(&root, aid, "json").unwrap()).unwrap();
+        assert!(load_resume(&root, aid).unwrap().is_none());
+        call("no state");
+        std::fs::write(scan_path(&root, aid, "json").unwrap(), "{\"v\": 0}").unwrap();
+        assert!(load_resume(&root, aid).unwrap().is_none());
+        call("an older format");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
