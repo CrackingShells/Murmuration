@@ -37,6 +37,7 @@ so a host without subagents reads the same file.
      second only when `lambda` exceeds the break-even value strictly; on a tie `reviewers.on_tie`
      decides. Implementer and reviewer talk directly.
    - Handle completions once per level, not per message: read each report and verdict together.
+   - Predict before dispatching and close after integrating: see "Predict, then close".
 5. **Verdicts.** `ACCEPT` goes to integration. `FIX` returns to the implementer. `DRIFT` and
    `OVER-DEFENCE` send the leaf back with the finding. `ESCALATE` and any spec defect a report
    names are yours: amend the spec or ask the person, then re-dispatch. Never ask an implementer
@@ -44,6 +45,29 @@ so a host without subagents reads the same file.
 6. **Integrate.** For each accepted leaf: rebase onto the integration tip, re-verify the gates,
    then `git merge --no-ff`. Never push unless asked.
 7. **Cleanup.** `/leaf done` each merged leaf (worktree, branch, target dir); `/leaf list` shows leftovers. Remove the scratch files and processes you created, per level.
+
+## Predict, then close
+
+Once per level, so that the cost model is checked against what the level really cost:
+
+1. Before dispatching, call `ledger_predict` with the planned topology: one session per leaf and role,
+   labelled by the leaf, roles as this plugin names them (`implementer`, `reviewer`, `scout`;
+   `calibrated_as` resolves them to a calibration). `prices` are USD per million tokens.
+2. Keep the level id and the returned `id` in the level's notes.
+3. After the level is integrated, call `ledger_close` with the level id.
+4. A drift notice means the actual spend left the predicted interval. Record it in the campaign
+   README's Gotchas and do not tune numbers: the model, its parameters and the policy values change
+   only through a measurement and a source.
+5. A session predicted through an unmeasured proxy (the record's `calibration` says `unmeasured`) is
+   a reason to measure that role, not to adjust the prediction.
+
+```json ledger_predict
+{"level": "L1", "topology": {"sessions": [{"role": "implementer", "label": "leaf-alpha", "n": 40}, {"role": "reviewer", "label": "review-alpha"}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
+```
+
+```json ledger_close
+{"level": "L1"}
+```
 
 ## Hand-off
 
