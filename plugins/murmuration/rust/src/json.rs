@@ -59,6 +59,8 @@ impl Value {
 struct Reader {
     s: Vec<char>,
     i: usize,
+    /// Reject what `profile.py` rejects: a duplicate key, `NaN`, `Infinity` and `-Infinity`.
+    strict: bool,
 }
 
 impl Reader {
@@ -207,6 +209,7 @@ impl Reader {
             'n' if self.lit("null") => Ok(Value::Null),
             't' if self.lit("true") => Ok(Value::Bool(true)),
             'f' if self.lit("false") => Ok(Value::Bool(false)),
+            'N' | 'I' | '-' if self.strict && (self.lit("NaN") || self.lit("Infinity") || self.lit("-Infinity")) => Err(Fault::JsonDecode),
             'N' if self.lit("NaN") => Ok(Value::Float(f64::NAN)),
             'I' if self.lit("Infinity") => Ok(Value::Float(f64::INFINITY)),
             '-' if self.lit("-Infinity") => Ok(Value::Float(f64::NEG_INFINITY)),
@@ -259,6 +262,9 @@ impl Reader {
             self.ws();
             let v = self.value(depth)?;
             if let Some(slot) = items.iter_mut().find(|(k, _)| *k == key) {
+                if self.strict {
+                    return Err(Fault::JsonDecode);
+                }
                 slot.1 = v;
             } else {
                 items.push((key, v));
@@ -281,7 +287,19 @@ impl Reader {
 /// # Errors
 /// Returns the [`Fault`] Python would raise: `JSONDecodeError` for malformed text, `RecursionError` for deep nesting, `ValueError` for a huge integer.
 pub(crate) fn loads(raw: &str) -> Result<Value, Fault> {
-    let mut r = Reader { s: raw.chars().collect(), i: 0 };
+    read(raw, false)
+}
+
+/// `loads` as `profile.py` reads a profile: a duplicate key, `NaN` and `Infinity` are errors.
+///
+/// # Errors
+/// As [`loads`], and `JSONDecodeError` for those three.
+pub(crate) fn loads_strict(raw: &str) -> Result<Value, Fault> {
+    read(raw, true)
+}
+
+fn read(raw: &str, strict: bool) -> Result<Value, Fault> {
+    let mut r = Reader { s: raw.chars().collect(), i: 0, strict };
     r.ws();
     let v = r.value(0)?;
     r.ws();

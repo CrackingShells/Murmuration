@@ -4,14 +4,17 @@
   "title": "Murmuration plugin profile",
   "description": "What differs between plugins of the family: names, roles and a sourced policy block. A project override (.murmuration/policy.json) is the Override def.",
   "type": "object",
-  "required": ["name", "prefix", "marker", "roles", "resume_brief", "policy"],
+  "required": ["name", "prefix", "marker", "store", "scratch", "roles", "other_role", "resume_brief", "policy"],
   "additionalProperties": false,
   "properties": {
     "$schema": {"type": "string"},
     "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "prefix": {"type": "string", "pattern": "^[a-z][a-z0-9-]*:$"},
-    "marker": {"type": "string", "pattern": "\\S"},
+    "marker": {"type": "string", "pattern": "\\S", "description": "The folder whose presence makes a directory a project of this plugin."},
+    "store": {"type": "string", "pattern": "\\S", "description": "The folder, under the project, where the hooks keep their records (log, hand-backs, state)."},
+    "scratch": {"type": "string", "pattern": "\\S", "description": "The folder, under the project, that the start note names as the agents' scratch space."},
     "roles": {"type": "object", "minProperties": 1, "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "additionalProperties": {"$ref": "#/$defs/Role"}},
+    "other_role": {"$ref": "#/$defs/OtherRole"},
     "resume_brief": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
     "policy": {"$ref": "#/$defs/Policy"}
   },
@@ -25,6 +28,17 @@
         "time_min": {"type": "number", "minimum": 0},
         "model": {"type": "string", "minLength": 1},
         "handback_check": {"type": "string", "enum": ["report", "none"]}
+      }
+    },
+    "OtherRole": {
+      "type": "object",
+      "required": ["budget_usd", "time_min", "source"],
+      "additionalProperties": false,
+      "description": "The budget and the time of an agent type of this plugin whose role the profile does not list.",
+      "properties": {
+        "budget_usd": {"type": "number", "minimum": 0},
+        "time_min": {"type": "number", "minimum": 0},
+        "source": {"$ref": "#/$defs/Source"}
       }
     },
     "Source": {"type": "string", "pattern": "\\S", "description": "A claim id or a person, a label and a date."},

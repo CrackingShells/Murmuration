@@ -6,8 +6,12 @@ Each scenario of PAYLOADS builds a temporary lab, fires hook events at it in ord
 process) and through the `testclock` build of the binary; the other hooks through Python only. What varies by run is fixed, not filtered: the clock (MURMURATION_NOW for the
 binary, the same value patched into `time.time` and `datetime.datetime.now` for Python), TZ=UTC, and the temporary lab's path, which becomes `<LAB>`.
 
-    python3 -I scripts/golden_hooks.py --check [--no-binary]   replay and compare byte for byte with core/tests/golden/*.json (exit 1 on any difference)
-    python3 -I scripts/golden_hooks.py --record [--no-binary]  rewrite the goldens; only the step that records them uses it, a changed golden is a regression
+    python3 -I scripts/golden_hooks.py --check [--no-binary]   replay and compare byte for byte with core/tests/golden/*.json (exit 1 on any difference); for the profile states, the
+                                                               binary must also equal the Python hooks; then run scripts/check_core_generic.py
+    python3 -I scripts/golden_hooks.py --record [--no-binary]  record the goldens that do not exist yet; a golden that exists is never rewritten (a changed golden is a regression)
+
+`profile_states.json` holds the scenarios of EXTRA: the hooks on every state of the plugin's profile (read, missing, corrupt, with a duplicate key, with a BOM, another plugin's, CLAUDE_PLUGIN_ROOT unset),
+a time-budget crossing, and malformed stdin. A scenario names its `plugin` root: None is plugins/murmuration, "unset" has no CLAUDE_PLUGIN_ROOT, a dict of files is a temporary plugin root (`<PLUG>`).
 
 The binary is built from core/rust (else plugins/murmuration/rust) with `--features testclock` into $CARGO_TARGET_DIR (default: $TMPDIR/mf-core).
 """
@@ -24,6 +28,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration")
 GOLDEN = os.path.join(REPO, "core", "tests", "golden")
 HOOKS = ("budget", "handback", "resume_brief", "user_words")
+STATES = "profile_states"
 BINARY_HOOKS = ("budget", "handback")
 T0 = 1781000000.0   # the clock of the first step; a step names its own offset
 
@@ -64,8 +69,18 @@ def step(hook, event, dt=0.0, write=None):
     return dict(hook=hook, event=event, dt=dt, write=write or {})
 
 
-def lab(files=None, steps=(), hook=None, name=None, labless=False):
-    return dict(hook=hook, files=dict(files or {}), steps=list(steps), labless=labless)
+def lab(files=None, steps=(), hook=None, name=None, labless=False, plugin=None, marker="__statera__"):
+    return dict(hook=hook, files=dict(files or {}), steps=list(steps), labless=labless, plugin=plugin, marker=marker)
+
+
+def raw(text):
+    """A step whose stdin is these bytes (hex), whatever they are."""
+    return {"__raw_hex__": text.hex()}
+
+
+SOFT = {"name": "soft", "prefix": "soft:", "marker": "__soft__", "store": "__soft_store__", "scratch": "__soft_scratch__", "resume_brief": "none",
+        "other_role": {"budget_usd": 0.5, "time_min": 4, "source": "golden"},
+        "roles": {"scribe": {"budget_usd": 4, "time_min": 12, "model": "sonnet", "handback_check": "report"}, "critic": {"budget_usd": 1, "time_min": 6, "model": "sonnet", "handback_check": "none"}}}
 
 
 def build():
@@ -224,7 +239,67 @@ def build():
     return out
 
 
+def extra():
+    """{scenario name: scenario}: the profile states, a time crossing, malformed stdin. Budget and hand-back only (both runners)."""
+    out = {}
+    research = open(os.path.join(PLUGIN, "profile.json"), encoding="utf-8").read()
+    brief = "Your name is explorer-w03-x.\nBudget: USD 50\nTime: min 2\n"
+    ex = worker("e1", "murmuration:explorer")
+    start = step("budget", dict(ex, hook_event_name="SubagentStart"), 0.0, {TX % "e1": rec_user(brief)})
+    pre = dict(ex, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input=dict(message="done"))
+    rd = dict(worker("r1", "murmuration:reproducer"), hook_event_name="SubagentStart")
+    ot = dict(worker("r2", "murmuration:depth-reviewer"), hook_event_name="SubagentStart")
+
+    def states(plugin, **kw):
+        return lab({}, [start, step("budget", rd, 1.0), step("budget", ot, 2.0), step("handback", pre, 3.0), step("handback", dict(pre, agent_id="e2", agent_type="murmuration:author"), 4.0),
+                        step("handback", dict(ex, hook_event_name="SubagentStop", last_assistant_message="x"), 5.0), step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), 6.0)], plugin=plugin, **kw)
+    out["profile_missing"] = states({})
+    out["profile_is_a_folder"] = states({"profile.json/x": ""})
+    out["profile_corrupt"] = states({"profile.json": "{not json"})
+    out["profile_empty"] = states({"profile.json": ""})
+    out["profile_duplicate_key"] = states({"profile.json": research.replace('"name": "murmuration"', '"name": "murmuration", "name": "x"', 1)})
+    out["profile_nan"] = states({"profile.json": research.replace('"budget_usd": 3.0', '"budget_usd": NaN', 1)})
+    out["profile_without_other_role"] = states({"profile.json": research.replace('"other_role"', '"other"', 1)})
+    out["profile_bom"] = states({"profile.json": "\ufeff" + research})
+    out["profile_read"] = states({"profile.json": research})
+    out["profile_unset"] = states("unset")
+    soft = json.dumps(SOFT)
+    sx = lambda aid, role="scribe": dict(worker(aid, "soft:" + role), hook_event_name="SubagentStart")
+    spre = dict(hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input=dict(message="done"), transcript_path="{LAB}/s.jsonl")
+    steps = [step("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="tu", tool_input=dict(subagent_type="soft:scribe", name="scribe-w01-a", prompt="Your name is scribe-w01-a.\nGo.\n")), 0.0),
+             step("budget", dict(hook_event_name="PostToolUse", tool_name="Agent", tool_use_id="tu", tool_input=dict(subagent_type="soft:scribe", name="scribe-w01-a"), tool_response=dict(agentId="s1")), 0.5),
+             step("budget", sx("s1"), 1.0, {TX % "s1": rec_user("Your name is scribe-w01-a.\nGo.\n") + usd_asst("a", 0.01)}),
+             step("budget", sx("s2", "critic"), 2.0), step("budget", sx("s3", "nobody"), 3.0), step("budget", dict(worker("s4", "murmuration:explorer"), hook_event_name="SubagentStart"), 4.0),
+             step("handback", dict(spre, agent_id="s1", agent_type="soft:scribe"), 5.0), step("handback", dict(spre, agent_id="s2", agent_type="soft:critic"), 6.0),
+             step("handback", dict(spre, agent_id="s5", agent_type="murmuration:explorer"), 7.0),
+             step("handback", dict(worker("s1", "soft:scribe"), hook_event_name="SubagentStop", last_assistant_message="soft hand-back"), 8.0),
+             step("budget", dict(worker("s1", "soft:scribe"), hook_event_name="SubagentStop"), 9.0)]
+    out["profile_other_plugin"] = lab({}, steps, plugin={"profile.json": soft}, marker="__soft__")
+    out["profile_other_plugin_no_lab"] = lab({}, steps[:4], plugin={"profile.json": soft}, marker="__soft__", labless=True)
+    out["profile_other_plugin_in_a_research_lab"] = lab({}, steps[:4], plugin={"profile.json": soft})   # a `__statera__` folder is not this plugin's marker
+
+    # the time budget alone crosses: 2 minutes, a few cents spent
+    cheap = rec_user(brief) + usd_asst("a", 0.01)
+    batch = dict(ex, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")])
+    steps = [start]
+    for dt in (30.0, 61.0, 91.0, 106.0, 113.0, 119.0, 130.0, 181.0, 200.0, 260.0, 310.0, 400.0):
+        steps += [step("budget", batch, dt, {TX % "e1": cheap}), step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), dt + 0.1)]
+    steps.append(step("budget", dict(ex, hook_event_name="SubagentStop", agent_transcript_path="{LAB}/" + TX % "e1"), 420.0))
+    out["time_budget_crossing"] = lab({}, steps)
+
+    # malformed stdin
+    bad = ["not json", "", "   ", "[]", "null", "7", '"str"', "{", '{"hook_event_name": 5}', '{"hook_event_name": "SubagentStart", "agent_id": 7, "agent_type": "murmuration:author"}',
+           '{"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": "x"}', '{"hook_event_name": "SubagentStop", "agent_id": "a1", "agent_type": "murmuration:explorer", "last_assistant_message": 5}',
+           "\ufeff{}", '{"a": NaN}', '{"hook_event_name": "SessionStart", "x": 1} trailing']
+    for hook in ("budget", "handback"):
+        steps = [step(hook, t, float(i)) for i, t in enumerate(bad)] + [step(hook, raw(b"\xff\xfe{}"), 20.0), step(hook, raw(b"\xef\xbb\xbf{}"), 21.0), step(hook, raw(b'{"x": "\xed\xa0\x80"}'), 22.0)]
+        out["malformed_stdin_" + hook] = lab({}, steps)
+    return out
+
+
 PAYLOADS = build()
+EXTRA = extra()
+GROUPS = dict(PAYLOADS, **{STATES: EXTRA})
 
 
 # ---- running ----
@@ -247,13 +322,13 @@ def put(lab_path, files):
             fh.write(fill(content, lab_path).encode("utf-8", "surrogatepass"))
 
 
-def snapshot(lab_path):
+def snapshot(lab_path, plug=None):
     found = {}
     for folder, _, names in os.walk(lab_path):
         for n in names:
             p = os.path.join(folder, n)
             rel = os.path.relpath(p, lab_path).replace(os.sep, "/")
-            found[rel] = open(p, "rb").read().decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>")
+            found[rel] = open(p, "rb").read().decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>").replace(plug or "\0", "<PLUG>")
     return dict(sorted(found.items()))
 
 
@@ -263,14 +338,16 @@ def child_env(extra):
     return env
 
 
-def fire(runner, hook, lab_path, raw, now, exe):
-    env = child_env(dict(MURMURATION_NOW=repr(now), CLAUDE_PLUGIN_ROOT=PLUGIN, MURMURATION_DELEGATE_SHIM=os.path.abspath(__file__)))
+def fire(runner, hook, lab_path, raw, now, exe, plug=None):
+    env = child_env(dict(MURMURATION_NOW=repr(now), CLAUDE_PLUGIN_ROOT=plug or PLUGIN, MURMURATION_DELEGATE_SHIM=os.path.abspath(__file__)))
+    if plug == "unset":
+        del env["CLAUDE_PLUGIN_ROOT"]
     if runner == "binary":
         cmd = [exe, hook]
     else:
         cmd = [sys.executable, "-S", "-I", os.path.abspath(__file__), os.path.join(PLUGIN, "scripts"), hook]
     done = subprocess.run(cmd, input=raw, capture_output=True, env=env, cwd=lab_path)
-    norm = lambda b: b.decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>")
+    norm = lambda b: b.decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>").replace(plug if plug not in (None, "unset") else "\0", "<PLUG>")
     return dict(rc=done.returncode, stdout=norm(done.stdout), stderr=norm(done.stderr))
 
 
@@ -280,15 +357,24 @@ def run_scenario(runner, scenario, exe):
         lab_path = os.path.join(root, "lab")
         os.makedirs(lab_path)
         if not scenario["labless"]:
-            os.makedirs(os.path.join(lab_path, "__statera__"))
+            os.makedirs(os.path.join(lab_path, scenario.get("marker", "__statera__")))
         put(lab_path, scenario["files"])
+        plug = scenario.get("plugin")
+        if isinstance(plug, dict):
+            put(os.path.join(root, "plug"), plug)   # a plugin root: only what the scenario gives it
+            os.makedirs(os.path.join(root, "plug"), exist_ok=True)
+            plug = os.path.join(root, "plug")
         t, steps = T0, []
         for st in scenario["steps"]:
             put(lab_path, st["write"])
             event = st["event"]
-            raw = event if isinstance(event, str) else json.dumps(fill(dict(cwd="{LAB}", **event) if "cwd" not in event else event, lab_path), ensure_ascii=True)
-            steps.append(dict(hook=st["hook"], **fire(runner, st["hook"], lab_path, raw.encode("utf-8"), T0 + st["dt"], exe)))
-        return dict(steps=steps, files=snapshot(lab_path))
+            if isinstance(event, dict) and "__raw_hex__" in event:
+                data = bytes.fromhex(event["__raw_hex__"])
+            else:
+                text = event if isinstance(event, str) else json.dumps(fill(dict(cwd="{LAB}", **event) if "cwd" not in event else event, lab_path), ensure_ascii=True)
+                data = text.encode("utf-8")
+            steps.append(dict(hook=st["hook"], **fire(runner, st["hook"], lab_path, data, T0 + st["dt"], exe, plug)))
+        return dict(steps=steps, files=snapshot(lab_path, plug if plug != "unset" else None))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -308,9 +394,9 @@ def cargo_binary():
 def collect(with_binary):
     exe = cargo_binary() if with_binary else None
     result = {}
-    for hook in HOOKS:
+    for hook, scenarios in GROUPS.items():
         runs = {}
-        for name, scenario in PAYLOADS[hook].items():
+        for name, scenario in scenarios.items():
             used = {st["hook"] for st in scenario["steps"]}
             runners = ["python"] + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
             runs[name] = {r: run_scenario(r, scenario, exe) for r in runners}
@@ -330,6 +416,9 @@ def record(with_binary):
     os.makedirs(GOLDEN, exist_ok=True)
     got = collect(with_binary)
     for hook, runs in got.items():
+        if os.path.exists(golden_path(hook)):
+            print("kept %s: a recorded golden is never rewritten" % golden_path(hook))
+            continue
         with open(golden_path(hook), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(dump(runs))
         print("recorded %s: %d scenarios" % (golden_path(hook), len(runs)))
@@ -347,10 +436,15 @@ def check(with_binary):
                     bad.append("%s/%s/%s: %s" % (hook, name, runner, first_difference(then, now)))
         missing = set(want) - set(runs)
         bad += ["%s/%s: golden without a scenario" % (hook, m) for m in sorted(missing)]
+    for name, by_runner in got[STATES].items():   # the binary and the Python hooks are one behaviour: on every profile state they print and write the same
+        if "binary" in by_runner and dump(by_runner["binary"]) != dump(by_runner["python"]):
+            bad.append("%s/%s: binary and python differ: %s" % (STATES, name, first_difference(by_runner["python"], by_runner["binary"])))
     for line in bad:
         print("FAIL", line)
     print("FAIL" if bad else "PASS", "golden_hooks", len(bad), "differences")
-    return 1 if bad else 0
+    done = subprocess.run([sys.executable, "-I", os.path.join(REPO, "scripts", "check_core_generic.py")], capture_output=True, text=True, encoding="utf-8")
+    print(done.stdout.rstrip())
+    return 1 if bad or done.returncode else 0
 
 
 def first_difference(a, b, path=""):

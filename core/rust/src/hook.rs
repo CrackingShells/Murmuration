@@ -309,7 +309,6 @@ pub(crate) fn getd<'a>(v: &'a Value, key: &str) -> R<Option<&'a Value>> {
 
 // ---- the lab ----
 
-pub(crate) const STORE: &str = "__statera__";
 pub(crate) const LOG: &str = "harness.jsonl";
 pub(crate) const HARNESS: &str = ".harness";
 
@@ -403,7 +402,7 @@ fn nt_abspath(p: &str, cwd: &str) -> String {
     }
 }
 
-/// The nearest folder, from the event's cwd upward and then `CLAUDE_PROJECT_DIR`, that holds a `__statera__/` (`handback.lab_root`).
+/// The nearest folder, from the event's cwd upward and then `CLAUDE_PROJECT_DIR`, that holds the profile's `marker` folder (`handback.lab_root`).
 ///
 /// The paths are Python's `os.path` of the host: on Windows, `ntpath` (backslashes, drives), so that the root, which the start note names, is the string the Python script has.
 pub(crate) fn lab_root(cwd: Option<&Text>) -> R<Option<String>> {
@@ -424,7 +423,8 @@ pub(crate) fn lab_root(cwd: Option<&Text>) -> R<Option<String>> {
         chain.push(p.clone());
     }
     chain.push(std::env::var("CLAUDE_PROJECT_DIR").unwrap_or_default());
-    let root = chain.into_iter().find(|c| !c.is_empty() && Path::new(c).join(STORE).is_dir());
+    let marker = &crate::profile::get().marker;
+    let root = chain.into_iter().find(|c| !c.is_empty() && Path::new(c).join(marker).is_dir());
     if let Some(r) = &root {
         crate::profile::note(r);
     }
@@ -493,14 +493,33 @@ pub(crate) fn log_line(root: &str, record: &Rec) -> R<()> {
     let mut r = record.clone();
     r.set("t", J::S(iso_local(now(), true)));
     let line = format!("{}\n", r.dump_sorted());
-    let mut f = std::fs::OpenOptions::new().append(true).create(true).open(Path::new(root).join(STORE).join(LOG))?;
+    let mut f = std::fs::OpenOptions::new().append(true).create(true).open(store_dir(root)?.join(LOG))?;
     f.write_all(line.as_bytes())?;
     Ok(())
 }
 
+/// The lab's store folder (the profile's `store`), made when it is not there yet (`handback.store_dir`).
+pub(crate) fn store_dir(root: &str) -> R<PathBuf> {
+    let path = Path::new(root).join(&crate::profile::get().store);
+    if !path.is_dir() {
+        std::fs::create_dir_all(&path)?;
+    }
+    Ok(path)
+}
+
+/// `os.path.abspath` of the host (`ntpath` on Windows).
+pub(crate) fn abspath(p: &str) -> R<String> {
+    if crate::platform::OS == crate::platform::Os::Windows {
+        let here = std::env::current_dir().map_err(|_| Stop::Silent)?;
+        Ok(nt_abspath(p, &here.to_string_lossy()))
+    } else {
+        py_abspath(p)
+    }
+}
+
 /// The folder of per-agent state files, created with a `.gitignore` that ignores everything in it (`handback.harness_dir`).
 pub(crate) fn harness_dir(root: &str) -> R<PathBuf> {
-    let path = Path::new(root).join(STORE).join(HARNESS);
+    let path = store_dir(root)?.join(HARNESS);
     if !path.is_dir() {
         std::fs::create_dir_all(&path)?;
         std::fs::write(path.join(".gitignore"), "*\n")?;

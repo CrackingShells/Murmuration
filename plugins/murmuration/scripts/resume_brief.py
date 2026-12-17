@@ -2,13 +2,11 @@
 """Hand a resumed or compacted session what it needs to pick the work back up.
 
 Runs as a SessionStart hook (matcher `resume|compact`). In an initialized lab project (one with a
-`__statera__/` folder, found from the session's first recorded `cwd`, else the payload `cwd`, else
-CLAUDE_PROJECT_DIR: see `user_words.project_root`) it prints, on stdout, the current wave note and the open puzzles; the
+profile `marker` folder, found from the session's first recorded `cwd`, else the payload `cwd`, else
+CLAUDE_PROJECT_DIR: see `user_words.project_root`) it prints, on stdout, the brief of the profile's provider; the
 platform adds that output to the session's context. Anywhere else it prints nothing.
 
-The current wave note is the highest-numbered `__statera__/wave-NN.md` without a `closed:` date,
-else the latest. Open puzzles are those raised in `__scrupuli__/` that no closed wave note has
-disposed of.
+What it prints is the profile's `resume_brief` provider (see PROVIDERS); `research_brief` is the research plugin's.
 
 The script never fails the session: it always exits 0.
 
@@ -28,7 +26,7 @@ project_root = user_words.project_root  # session's first cwd, else payload cwd,
 
 
 def research_brief(root):
-    """The research lab's brief: the current wave note and the open puzzles. The plugin's own `lab_status` reads them (imported here: a plugin with another provider has none)."""
+    """The research lab's brief: the current wave note (the highest-numbered `__statera__/wave-NN.md` without a `closed:` date, else the latest) and the open puzzles (raised in `__scrupuli__/`, not disposed of by a closed wave note). The plugin's own `lab_status` reads them (imported here: a plugin with another provider has none)."""
     import lab_status
     out = ["# Lab brief (resumed session)", ""]
     wave = lab_status.current_wave(root)
@@ -57,7 +55,7 @@ PROVIDERS = {"research": research_brief}   # the profile's `resume_brief` names 
 
 def brief(root):
     """The brief for a project as text, or '' when the project is not a lab or the profile names no provider this file has."""
-    if not root or not os.path.isdir(os.path.join(root, "__statera__")):
+    if not root or not os.path.isdir(os.path.join(root, handback.hook_profile()["marker"])):
         return ""
     provider = PROVIDERS.get(handback.hook_profile()["resume_brief"])
     return provider(root) if provider else ""
@@ -66,6 +64,8 @@ def brief(root):
 def selftest():
     import subprocess
     import tempfile
+
+    handback.pin_selftest_profile()
 
     with tempfile.TemporaryDirectory() as tmp:
         def run(extra_env=None):

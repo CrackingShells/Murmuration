@@ -1,6 +1,6 @@
 //! `budget`: the port of `scripts/budget.py` (notes at 50, 75, 87.5, 93.75 and 100+ percent, the 150 percent block, dispatch records, raises).
 //!
-//! Same stdout, same exit code (0), same lines in `__statera__/harness.jsonl`, same state files. An event or a file whose shape the port does not model returns
+//! Same stdout, same exit code (0), same lines in `<store>/harness.jsonl`, same state files. An event or a file whose shape the port does not model returns
 //! `Stop::Delegate` before anything is written; the caller then runs the Python script.
 
 use crate::hook::{self, getd, harness_dir, log_line, now, opt_text, path_text, round, sum, truthy_text, Num, Rec, Stop, J, R};
@@ -669,10 +669,10 @@ fn quote_path(p: &str) -> String {
     o
 }
 
-/// `__instrumenta__` under the root, joined with the root's own separator so that a Windows root gets no `/`.
-fn instrumenta_path(root: &str) -> String {
+/// The profile's `scratch` folder under the root, joined with the root's own separator so that a Windows root gets no `/`.
+fn scratch_path(root: &str) -> String {
     let sep = if root.contains('\\') { '\\' } else { '/' };
-    format!("{}{sep}__instrumenta__", root.trim_end_matches(['/', '\\']))
+    format!("{}{sep}{}", root.trim_end_matches(['/', '\\']), profile::get().scratch)
 }
 
 fn start_note(b: f64, t: f64, source: &str, root: &str) -> String {
@@ -690,7 +690,7 @@ From 100% you choose: if one or two more steps finish the result, finish it; oth
 The principal investigator holds the money and decides whether to resume you with more. \
 Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, \
 then `search` with `paths: [\"{dir}\"]` (absolute: a relative path searches the main checkout) and `limit: 5`.",
-        dir = quote_path(&instrumenta_path(root))
+        dir = quote_path(&scratch_path(root))
     )
 }
 

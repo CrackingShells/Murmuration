@@ -52,7 +52,7 @@ def read_json(path):
     def no_constant(name):
         raise ValueError("%s is not allowed" % name)
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:   # a BOM is dropped, as the hooks drop it
             return json.load(fh, object_pairs_hook=no_dups, parse_constant=no_constant)
     except OSError as e:
         raise ProfileError("cannot read %s: %s" % (path, e.strerror or e))
@@ -185,7 +185,8 @@ def selftest():
 
     def src(**kw):
         return dict(kw, source="selftest 2026-12-17")
-    profile = {"name": "demo", "prefix": "demo:", "marker": "__demo__", "resume_brief": "research",
+    profile = {"name": "demo", "prefix": "demo:", "marker": "__demo__", "store": "__demo__", "scratch": "__tmp__", "resume_brief": "research",
+               "other_role": src(budget_usd=1.0, time_min=5),
                "roles": {"worker": {"budget_usd": 2.0, "time_min": 15, "model": "sonnet", "handback_check": "none"}},
                "policy": {"lambda": src(value=9), "restart_overhead_K": src(low=3, high=20),
                           "lead.continuity": src(value="handoff"), "worker.turn_limit": src(value=None)}}
@@ -307,9 +308,10 @@ def compare_research(plugin, profile, budget):
     roles = profile["roles"]
     assert {r: v["budget_usd"] for r, v in roles.items()} == budget.DEFAULT, "budget_usd drifted from budget.DEFAULT"
     assert {r: v["time_min"] for r, v in roles.items()} == budget.TIME_DEFAULT, "time_min drifted from budget.TIME_DEFAULT"
-    assert profile["prefix"] == "murmuration:" and profile["marker"] == "__statera__"
+    assert (profile["prefix"], profile["marker"], profile["store"], profile["scratch"]) == ("murmuration:", "__statera__", "__statera__", "__instrumenta__")
     assert [r for r, v in roles.items() if v["handback_check"] == "report"] == [budget_explorer(budget)], "handback_check drifted"
-    assert (budget.OTHER_ROLE, budget.OTHER_TIME) == (2.0, 15.0), "the fallback for an unlisted role changed"
+    assert (profile["other_role"]["budget_usd"], profile["other_role"]["time_min"]) == (2.0, 15.0), "the fallback for an unlisted role changed"
+    assert (budget.OTHER_ROLE, budget.OTHER_TIME) == (2.0, 15.0), "budget.py does not read other_role"
     turns = profile["policy"]["worker.turn_limit"]["value"]
     for role, v in roles.items():
         fm = front_matter(os.path.join(plugin, "agents", role + ".md"))

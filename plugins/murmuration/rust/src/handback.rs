@@ -252,7 +252,7 @@ fn handle(ev: &Ev, root: &str) -> R<()> {
         Some(w) => format!("wave-{w}-{name_s}.md"),
         None => format!("{name_s}.md"),
     };
-    let path = Path::new(root).join(hook::STORE).join("handbacks").join(&file);
+    let path = Path::new(root).join(&profile::get().store).join("handbacks").join(&file);
     let clock = hook::now();
     let now_us = hook::micros(clock);
     let old = std::fs::read(&path).unwrap_or_default();

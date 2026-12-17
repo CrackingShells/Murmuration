@@ -80,13 +80,27 @@ def dest_path(root, rel):
     return os.path.join(root, *rel.split("/"))
 
 
+def blocked(root, rel):
+    """The first folder on the way to `rel` that is a file, or None."""
+    path = root
+    for part in rel.split("/")[:-1]:
+        path = os.path.join(path, part)
+        if os.path.exists(path) and not os.path.isdir(path):
+            return os.path.relpath(path, root).replace(os.sep, "/")
+    return None
+
+
 def vendor():
     given, problems, plan = provided(), [], []
     for name, root in plugins():
         listed = read_manifest(root)
         for rel, src in given.items():
             dest = dest_path(root, rel)
-            if os.path.exists(dest) and rel not in listed and sha256(dest) != sha256(src):
+            if os.path.isdir(dest):
+                problems.append("%s: %s is a directory where the vendored file goes: move it away" % (name, rel))
+            elif blocked(root, rel):
+                problems.append("%s: %s cannot be written: %s is a file, not a folder" % (name, rel, blocked(root, rel)))
+            elif os.path.exists(dest) and rel not in listed and sha256(dest) != sha256(src):
                 problems.append("%s: %s exists, is not vendored and differs from core: refusing to overwrite a plugin-specific file" % (name, rel))
         plan.append((name, root, listed))
     if problems:
@@ -128,7 +142,9 @@ def check():
                 bad.append("%s: %s is not in the manifest" % (name, rel))
             elif listed[rel] != want:
                 bad.append("%s: %s: the manifest is behind core (run vendor_core.py)" % (name, rel))
-            if not os.path.isfile(dest):
+            if os.path.isdir(dest):
+                bad.append("%s: %s is a directory where the vendored file goes" % (name, rel))
+            elif not os.path.isfile(dest):
                 bad.append("%s: %s is missing" % (name, rel))
             elif sha256(dest) != want:
                 bad.append("%s: %s differs from core" % (name, rel))

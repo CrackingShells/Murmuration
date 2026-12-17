@@ -46,7 +46,15 @@ def plugin_profile(root):
     spec = importlib.util.spec_from_file_location("handback", os.path.join(root, "scripts", "handback.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.hook_profile()
+    saved = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    os.environ["CLAUDE_PLUGIN_ROOT"] = root   # the hooks read the profile of the plugin they run in
+    try:
+        return mod.hook_profile()
+    finally:
+        if saved is None:
+            del os.environ["CLAUDE_PLUGIN_ROOT"]
+        else:
+            os.environ["CLAUDE_PLUGIN_ROOT"] = saved
 
 
 def sources_doubt(root, tool, manifest):
@@ -149,7 +157,8 @@ def hook_selftest(root, binary):
     import re
     import tempfile
     brief = "Your name is reproducer-w09-1.\nBudget: USD 1.00\nTime: min 100\nGo.\n"
-    prefix = plugin_profile(root)["prefix"]
+    prof = plugin_profile(root)
+    prefix, marker, store = prof["prefix"], prof["marker"], prof["store"]
 
     def asst(rid, out):
         return json.dumps({"type": "assistant", "requestId": rid, "message": {"id": "m" + rid, "model": "claude-sonnet-5-5", "content": [{"type": "text", "text": "x"}],
@@ -165,7 +174,8 @@ def hook_selftest(root, binary):
     for who in ("python", "binary"):
         with tempfile.TemporaryDirectory() as lab:
             lab = os.path.realpath(lab)
-            os.makedirs(lab + "/__statera__")
+            os.makedirs(lab + "/" + marker, exist_ok=True)
+            os.makedirs(lab + "/" + store, exist_ok=True)
             os.makedirs(lab + "/s/subagents")
             tx = lab + "/s/subagents/agent-a1.jsonl"
             ev = dict(agent_id="a1", agent_type=prefix + "reproducer", permission_mode="default")
@@ -186,8 +196,8 @@ def hook_selftest(root, binary):
                 except (OSError, subprocess.SubprocessError) as exc:
                     return "step %d (%s: %s)" % (n + 1, which, type(exc).__name__)
             try:
-                log = [json.loads(x)["event"] for x in open(lab + "/__statera__/harness.jsonl", encoding="utf-8")]
-                shake = [re.sub(rb"\| \d{4}-[0-9T:+-]+ \|", b"|T|", open(os.path.join(dp, f), "rb").read()) for dp, _, fs in os.walk(lab + "/__statera__/handbacks") for f in fs]
+                log = [json.loads(x)["event"] for x in open(lab + "/" + store + "/harness.jsonl", encoding="utf-8")]
+                shake = [re.sub(rb"\| \d{4}-[0-9T:+-]+ \|", b"|T|", open(os.path.join(dp, f), "rb").read()) for dp, _, fs in os.walk(lab + "/" + store + "/handbacks") for f in fs]
             except (OSError, ValueError, KeyError, TypeError):
                 log, shake = None, None   # a program that wrote nothing, or something that is not a record, differs from the Python scripts
             results.append((out, log, shake))
