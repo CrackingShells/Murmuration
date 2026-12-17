@@ -344,7 +344,8 @@ fn scan_sig() -> String {
     format!("{SCAN_FORMAT}|{CHARS_PER_TOKEN:?}|claude-opus-5-5|{}|{:?},{:?},{:?},{:?},{:?}", prices.join(";"), l[0], l[1], l[2], l[3], l[4])
 }
 
-/// The bytes before the offset that must be as they were: a transcript rewritten in place (same inode) is read again.
+/// The bytes before the offset that must be as they were. The host only appends to a transcript; a rewrite in
+/// place (same inode) is caught when it touches these bytes, and not before them.
 const SCAN_WINDOW: usize = 4096;
 /// Bytes of a closed request in the `.bin`: key hash with the live and unpriced bits, cost, recorded cost (little endian).
 const ROW: usize = 24;

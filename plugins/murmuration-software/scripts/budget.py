@@ -171,7 +171,7 @@ class _Cold(Exception):
 SCAN_FORMAT = 2
 SCAN_MIN = 1 << 16   # a transcript under 64 KiB is read whole, and no resume point is kept for it: the read costs less than the file
 SCAN_KEEP = 8        # the last requests stay open (whole, with their content blocks): a streamed request spans a few records
-SCAN_WINDOW = 4096   # the bytes before the offset that must be as they were: a transcript rewritten in place (same inode) is read again
+SCAN_WINDOW = 4096   # the bytes before the offset that must be as they were. The host only appends to a transcript; a rewrite in place (same inode) is caught when it touches these bytes, and not before them
 ROW = 24             # bytes of a closed request in `<agent>.scan.bin`: key hash with the live and unpriced bits, cost, recorded cost (little endian)
 
 
