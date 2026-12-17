@@ -990,6 +990,169 @@ fn claim_pending(root: &str, kind: Option<&Text>, now: f64) -> R<(Option<Value>,
     Ok((rec, !figures_same, candidates))
 }
 
+// ---- the lead's hand-off notice (`handoff_notice` in budget.py) ----
+
+const HANDOFF_TAIL: u64 = 1 << 20;
+const HANDOFF_NOTICE: &str = "Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.";
+
+/// The JSON file at `path` as `profile.py` reads it (BOM dropped, a duplicate key or NaN refused), or nothing.
+fn read_policy_file(path: &std::path::Path) -> Option<Value> {
+    let raw = std::fs::read(path).ok()?;
+    let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw);
+    json::loads_strict(std::str::from_utf8(raw).ok()?).ok()
+}
+
+/// A `handoff_at` value that is a finite number above zero (an integer within 64 bits): its float.
+fn handoff_figure(v: Option<&Value>) -> Option<f64> {
+    let x = match v? {
+        Value::Int(s) => {
+            s.parse::<i64>().ok()?;
+            s.parse::<f64>().ok()?
+        }
+        Value::Float(f) => *f,
+        _ => return None,
+    };
+    (x > 0.0 && x.is_finite()).then_some(x)
+}
+
+/// (continuity, handoff_at) of the merged policy, as `lead_policy` in budget.py: profile, then the override's `policy`, then its `plugins.<name>.policy`; a later valid entry wins.
+fn lead_policy(root: &str) -> (Option<&'static str>, Option<Value>) {
+    let Some(plug) = std::env::var("CLAUDE_PLUGIN_ROOT").ok().filter(|p| !p.is_empty()) else {
+        return (None, None);
+    };
+    let Some(prof @ Value::Obj(_)) = read_policy_file(&PathBuf::from(plug).join("profile.json")) else {
+        return (None, None);
+    };
+    let mut layers: Vec<Option<Value>> = vec![prof.get("policy").cloned()];
+    if let Some(over @ Value::Obj(_)) = read_policy_file(&PathBuf::from(root).join(".murmuration").join("policy.json")) {
+        let mine = match (over.get("plugins"), prof.get("name")) {
+            (Some(plugins @ Value::Obj(_)), Some(Value::Str(name))) => plugins.get(&text::string(name)).and_then(|m| m.get("policy")).cloned(),
+            _ => None,
+        };
+        layers.extend([over.get("policy").cloned(), mine]);
+    }
+    let (mut cont, mut at): (Option<&'static str>, Option<Value>) = (None, None);
+    for layer in layers.iter().flatten() {
+        if !matches!(layer, Value::Obj(_)) {
+            continue;
+        }
+        match layer.get("lead.continuity").and_then(|e| e.get("value")) {
+            Some(Value::Str(t)) if text::eq(t, "handoff") => cont = Some("handoff"),
+            Some(Value::Str(t)) if text::eq(t, "compact") => cont = Some("compact"),
+            _ => {}
+        }
+        let v = layer.get("lead.handoff_at").and_then(|e| e.get("value"));
+        if handoff_figure(v).is_some() {
+            at = v.cloned();
+        }
+    }
+    (cont, at)
+}
+
+/// The main thread's latest context size (`context_tokens` in budget.py); `Err` for what Python lets propagate (a recursion error), which silences the hook.
+fn context_tokens(path: &str) -> R<Option<i128>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = File::open(path) else {
+        return Ok(None);
+    };
+    let Ok(size) = f.metadata().map(|m| m.len()) else {
+        return Ok(None);
+    };
+    let start = size.saturating_sub(HANDOFF_TAIL);
+    let mut data = Vec::new();
+    if f.seek(SeekFrom::Start(start)).is_err() || f.read_to_end(&mut data).is_err() {
+        return Ok(None);
+    }
+    if start > 0 {
+        data = data.iter().position(|b| *b == b'\n').map_or_else(Vec::new, |i| data[i + 1..].to_vec());
+    }
+    for line in data.split(|b| *b == b'\n').rev() {
+        if !line.windows(7).any(|w| w == b"\"usage\"") {
+            continue;
+        }
+        let rec = match json::loads(&String::from_utf8_lossy(line)) {
+            Ok(v) => v,
+            Err(text::Fault::Recursion) => return Err(Stop::Silent),
+            Err(_) => continue,
+        };
+        let msg = rec.get("message");
+        let use_ = msg.and_then(|m| m.get("usage"));
+        if !matches!(rec, Value::Obj(_)) || !has_str(rec.get("type"), "assistant") || rec.get("isSidechain").is_some_and(Value::truthy) || !matches!(use_, Some(Value::Obj(_)))
+            || has_str(msg.and_then(|m| m.get("model")), "<synthetic>")
+        {
+            continue;
+        }
+        let total: i128 = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+            .iter()
+            .map(|k| match use_.and_then(|u| u.get(k)) {
+                Some(Value::Int(s)) => s.parse::<i128>().unwrap_or(0),
+                _ => 0,
+            })
+            .sum();
+        if total > 0 {
+            return Ok(Some(total));
+        }
+    }
+    Ok(None)
+}
+
+/// Main thread, PostToolBatch: the hand-off notice, once per session (`handoff_notice` in budget.py).
+fn handoff_notice(v: &Value, root: &str) -> R<Option<String>> {
+    let Some(Value::Str(sid)) = v.get("session_id") else {
+        return Ok(None);
+    };
+    let sid = text::string(sid);
+    if !safe_id(&sid) {
+        return Ok(None);
+    }
+    let (cont, at) = lead_policy(root);
+    if cont == Some("handoff") && at.is_none() {
+        // hand-off asked for with no threshold: say so once per session, in the log, rather than stay silent
+        let mark = PathBuf::from(root).join(&profile::get().store).join(hook::HARNESS).join(format!("handoff-misconfigured-{sid}.done"));
+        if !mark.exists() && harness_dir(root).is_ok() && std::fs::OpenOptions::new().write(true).create_new(true).open(&mark).is_ok() {
+            let mut r = Rec::default();
+            r.set("event", J::S("handoff_misconfigured".to_string())).set("session_id", J::S(sid)).set("continuity", J::S("handoff".to_string())).set("missing", J::S("lead.handoff_at".to_string()));
+            let _ = log_line(root, &r);
+        }
+        return Ok(None);
+    }
+    let Some(Value::Str(tp)) = v.get("transcript_path") else {
+        return Ok(None);
+    };
+    let (Some("handoff"), Some(at)) = (cont, at) else {
+        return Ok(None);
+    };
+    if tp.is_empty() {
+        return Ok(None);
+    }
+    let mark = PathBuf::from(root).join(&profile::get().store).join(hook::HARNESS).join(format!("handoff-{sid}.done"));
+    if mark.exists() {
+        return Ok(None);
+    }
+    let Some(used) = context_tokens(&path_text(tp)?)? else {
+        return Ok(None);
+    };
+    let limit = handoff_figure(Some(&at)).unwrap_or(f64::INFINITY);
+    #[allow(clippy::cast_precision_loss)]
+    if (used as f64) < limit {
+        return Ok(None);
+    }
+    harness_dir(root)?;
+    if std::fs::OpenOptions::new().write(true).create_new(true).open(&mark).is_err() {
+        return Ok(None);   // another call of this batch won the marker
+    }
+    let mut r = Rec::default();
+    r.set("event", J::S("handoff".to_string())).set("session_id", J::S(sid)).set("context_tokens", J::I(i64::try_from(used).unwrap_or(i64::MAX)));
+    r.set("handoff_at", match &at {
+        Value::Int(s) => J::I(s.parse().unwrap_or(0)),
+        Value::Float(f) => J::F(*f),
+        _ => J::Null,
+    });
+    r.set("continuity", J::S("handoff".to_string()));
+    log_line(root, &r)?;
+    Ok(Some(reply("PostToolBatch", HANDOFF_NOTICE)))
+}
+
 // ---- the hook ----
 
 /// The hook's stdout (with its newline) or nothing. Writes state and log lines as a side effect.
@@ -1006,6 +1169,11 @@ pub(crate) fn run(v: &Value) -> R<Option<String>> {
         }
         if ev.kind.as_deref() == Some("PostToolUse") && matches!(ev.tool_name.as_deref(), Some("Agent" | "Task")) && ev.agent_id.is_none() {
             return bind(&ev, root, now).map(|_| None);
+        }
+    }
+    if let Some(root) = &root {
+        if ev.kind.as_deref() == Some("PostToolBatch") && ev.agent_id.is_none() {
+            return handoff_notice(v, root).map(|o| o.map(|s| s + "\n"));
         }
     }
     let role = match (&ev.agent_type, &ev.agent_id) {
@@ -1279,5 +1447,20 @@ mod tests {
         for (root, quoted) in [(r"C:\lab", r#""C:\\lab\\__instrumenta__""#), (r"C:\", r#""C:\\__instrumenta__""#), ("/a/lab", r#""/a/lab/__instrumenta__""#), ("/", r#""/__instrumenta__""#), (r"C:\lab\", r#""C:\\lab\\__instrumenta__""#), ("/a/lab/", r#""/a/lab/__instrumenta__""#)] {
             assert!(start_note(3.0, 20.0, "brief", root).contains(quoted), "root {root}");
         }
+    }
+
+    #[test]
+    fn context_size_is_the_last_lead_record_within_the_tail() {
+        let rec = |cr: i64, extra: &str| format!("{{{extra}\"type\": \"assistant\", \"message\": {{\"model\": \"m\", \"usage\": {{\"input_tokens\": 2, \"cache_read_input_tokens\": {cr}}}}}}}\n");
+        let filler = format!("{{\"type\": \"user\", \"message\": \"{}\"}}\n", "x".repeat(1000));
+        let path = std::env::temp_dir().join(format!("mf-ctx-{}.jsonl", std::process::id()));
+        let tokens = |body: String| {
+            std::fs::write(&path, body).unwrap();
+            context_tokens(path.to_str().unwrap()).unwrap()
+        };
+        assert_eq!(tokens(rec(10, "") + &rec(99, "\"isSidechain\": true, ")), Some(12));
+        assert_eq!(tokens(rec(10, "") + &filler.repeat(1200)), None, "a record beyond the tail is not read");
+        assert_eq!(tokens(rec(10, "") + &filler.repeat(10) + &rec(20, "")), Some(22));
+        std::fs::remove_file(&path).unwrap();
     }
 }

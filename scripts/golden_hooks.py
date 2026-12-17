@@ -30,8 +30,9 @@ PLUGIN = os.path.join(REPO, "plugins", "murmuration")
 GOLDEN = os.path.join(REPO, "core", "tests", "golden")
 HOOKS = ("budget", "handback", "resume_brief", "user_words", "git_guard", "registry", "leaf_report")
 STATES = "profile_states"
+HANDOFF = "handoff"
 BINARY_HOOKS = ("budget", "handback", "git_guard", "registry")
-EQUAL = (STATES, "git_guard", "registry", "leaf_report")   # the groups on which the binary must equal the Python hooks
+EQUAL = (STATES, HANDOFF, "git_guard", "registry", "leaf_report")   # the groups on which the binary must equal the Python hooks
 T0 = 1781000000.0   # the clock of the first step; a step names its own offset
 
 
@@ -379,12 +380,54 @@ def extra():
     return out
 
 
+def handoff():
+    """{scenario name: scenario}: the lead's hand-off notice (budget hook, main thread, PostToolBatch): the threshold, the compact mode, the project override, the transcript's records."""
+    out = {}
+    pol = lambda cont="handoff", at=1000, **kw: dict(SOFT, policy={"lead.continuity": {"value": cont, "source": "golden"}, "lead.handoff_at": {"value": at, "source": "golden"}}, **kw)
+    plug = lambda **kw: {"profile.json": json.dumps(pol(**kw))}
+    entry = lambda v: {"value": v, "source": "golden"}
+    tx = lambda ctx: {"s.jsonl": rec_user("go") + rec_asst("r1", 10, cr=ctx - 2)}
+    batch = dict(hook_event_name="PostToolBatch", session_id="sess1", transcript_path="{LAB}/s.jsonl", tool_calls=[dict(tool_name="Bash")])
+    ladder = lambda ctxs, ev=batch: [step("budget", ev, float(i), tx(c)) for i, c in enumerate(ctxs)]
+    mk = lambda steps, plugin=None, files=None: lab(files or {}, steps, plugin=plugin if plugin is not None else plug(), marker="__soft__")
+    over = lambda body: {".murmuration/policy.json": json.dumps(body)}
+    out["below_at_above_and_once"] = mk(ladder([999, 1000, 1000, 5000]))
+    out["a_second_session_has_its_own_notice"] = mk(ladder([2000]) + [step("budget", dict(batch, session_id="sess2"), 1.0, tx(3000)), step("budget", dict(batch, session_id="sess2"), 2.0)])
+    out["compact_mode_is_silent"] = mk(ladder([999, 5000, 90000]), plug(cont="compact"))
+    out["a_float_threshold"] = mk(ladder([1499, 1500]), plug(at=1500.0))
+    out["override_raises_the_threshold"] = mk(ladder([2000, 5000]), files=over({"policy": {"lead.handoff_at": entry(5000)}}))
+    out["override_plugin_layer_wins"] = mk(ladder([1500]), files=over({"policy": {"lead.handoff_at": entry(5000)}, "plugins": {"soft": {"policy": {"lead.handoff_at": entry(1500)}}, "other": {"policy": {"lead.handoff_at": entry(1)}}}}))
+    out["override_switches_the_mode_off"] = mk(ladder([5000]), files=over({"policy": {"lead.continuity": entry("compact")}}))
+    out["override_switches_the_mode_on"] = mk(ladder([5000]), plug(cont="compact"), over({"plugins": {"soft": {"policy": {"lead.continuity": entry("handoff")}}}}))
+    out["override_invalid_entries_are_skipped"] = mk(ladder([1000]), files=over({"policy": {"lead.handoff_at": entry(-5), "lead.continuity": entry("never")}, "plugins": {"soft": {"policy": {"lead.handoff_at": entry("big")}}}}))
+    out["override_malformed_is_ignored"] = mk(ladder([1000]), files={".murmuration/policy.json": "{not json"})
+    out["override_with_a_duplicate_key_is_ignored"] = mk(ladder([1000]), files={".murmuration/policy.json": '{"policy": {"lead.handoff_at": {"value": 9, "source": "x"}}, "policy": {}}'})
+    nothr = {"profile.json": json.dumps(dict(SOFT, policy={"lead.continuity": entry("handoff")}))}
+    out["handoff_without_a_threshold_is_logged_once"] = mk(ladder([5000, 6000]) + [step("budget", dict(batch, session_id="sess2"), 2.0, tx(5000))], nothr)
+    out["handoff_without_a_threshold_needs_a_safe_session"] = mk([step("budget", dict(batch, session_id="../x"), 0.0, tx(5000)), step("budget", {k: v for k, v in batch.items() if k != "session_id"}, 1.0), step("budget", dict(batch, agent_id="w1", agent_type="soft:scribe"), 2.0)], nothr)
+    out["a_threshold_in_the_override_ends_the_misconfiguration"] = mk(ladder([4000]), nothr, over({"policy": {"lead.handoff_at": entry(3000)}}))
+    out["compact_without_a_threshold_is_silent"] = mk(ladder([5000]), {"profile.json": json.dumps(dict(SOFT, policy={"lead.continuity": entry("compact")}))})
+    out["no_policy_in_the_profile"] = mk(ladder([5000]), {"profile.json": json.dumps(SOFT)})
+    out["an_unreadable_profile"] = mk(ladder([5000]), {"profile.json": "{not json"})
+    out["profile_unset"] = mk(ladder([5000]), "unset")
+    out["sidechain_synthetic_and_zero_records_do_not_count"] = mk([step("budget", batch, 0.0, {"s.jsonl": rec_user("go") + rec_asst("r1", 10, cr=498) + rec_asst("r2", 10, cr=99998).replace('{"type": "assistant"', '{"isSidechain": true, "type": "assistant"')
+                                                       + rec_asst("r3", 10, cr=99998, model="<synthetic>") + rec_asst("r4", 0, inp=0)}), step("budget", batch, 1.0, {"s.jsonl": rec_user("go") + rec_asst("r1", 10, cr=498, cw=500)})])
+    out["no_usage_in_the_transcript"] = mk([step("budget", batch, 0.0, {"s.jsonl": rec_user("go") + "not json\n" + '{"usage": 5}\n'}), step("budget", batch, 1.0)])
+    out["no_session_or_an_unsafe_one"] = mk([step("budget", {k: v for k, v in batch.items() if k != "session_id"}, 0.0, tx(5000)), step("budget", dict(batch, session_id="../x"), 1.0), step("budget", dict(batch, session_id=7), 2.0),
+                                           step("budget", dict(batch, transcript_path=""), 3.0), step("budget", dict(batch, transcript_path="{LAB}/none.jsonl"), 4.0)])
+    out["a_worker_batch_is_not_the_lead"] = mk([step("budget", dict(batch, agent_id="w1", agent_type="soft:scribe"), 0.0, tx(5000))])
+    out["other_events_do_not_fire"] = mk([step("budget", dict(batch, hook_event_name=k), float(i), tx(5000)) for i, k in enumerate(("PostToolUse", "SessionStart", "SubagentStop"))])
+    out["a_project_without_the_marker"] = lab({}, ladder([5000]), plugin=plug(), marker="__soft__", labless=True)
+    out["research_compact_is_silent_and_leaves_nothing"] = lab({}, ladder([5000]))
+    return out
+
+
 PAYLOADS = build()
 PAYLOADS["git_guard"].update(git_guard_scenarios())
 for _hook, _scenarios in family_scenarios().items():
     PAYLOADS[_hook].update(_scenarios)
 EXTRA = extra()
-GROUPS = dict(PAYLOADS, **{STATES: EXTRA})
+GROUPS = dict(PAYLOADS, **{STATES: EXTRA, HANDOFF: handoff()})
 
 
 # ---- running ----

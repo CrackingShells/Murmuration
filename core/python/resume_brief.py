@@ -132,6 +132,19 @@ def read_registry(root, store):
     return out
 
 
+def registry_partial(root, store):
+    """(KB read, KB in the file) when `read_registry` sees only the tail of `<store>/agents.jsonl`, else None. A statement derived from a partial read must say so."""
+    try:
+        size = os.path.getsize(os.path.join(root, store, "agents.jsonl"))
+    except OSError:
+        return None
+    return (REGISTRY_TAIL >> 10, -(-size // 1024)) if size > REGISTRY_TAIL else None
+
+
+def partial_text(partial):
+    return "registry read partially (last %d KB of %d KB); open reviews may be missing" % partial
+
+
 def has_verdict(root, rec):
     """True when the agent's hand-back file holds a section of its id whose text parses as a verdict (verdict.parse_verdict)."""
     import verdict
@@ -150,11 +163,29 @@ def has_verdict(root, rec):
     return False
 
 
+def latest_note(root, store):
+    """The newest hand-off note under `<store>/handoffs/` (project-relative, `/`-separated), or None. Names are `<UTC stamp>.md` or `<stamp>-<n>.md` for a second note in the same second."""
+    import re
+    folder = os.path.join(root, store, "handoffs")
+    try:
+        names = [n for n in os.listdir(folder) if re.fullmatch(r"\d{8}T\d{6}Z(-\d+)?\.md", n) and os.path.isfile(os.path.join(folder, n))]
+    except OSError:
+        return None
+    if not names:
+        return None
+    key = lambda n: (n[:16], int(n[17:-3] or 1))
+    return "%s/handoffs/%s" % (store, max(names, key=key))
+
+
 def software_brief(root):
     """The software lab's brief, at most BRIEF_LINES lines: the status of each roadmap campaign (leaves by status, the ones in progress), the open reviews (registered agents of a role whose name has `review` in it, with no verdict in their hand-back), and the last registered agents. A roadmap tool that cannot run is one line."""
     profile = handback.hook_profile()
     status, why = roadmap_status(root, profile["marker"])
-    out = ["# Software brief (resumed session)", "", "## Roadmap"]
+    out = ["# Software brief (resumed session)", ""]
+    note = latest_note(root, profile["store"])
+    if note:
+        out.append("Latest hand-off note: %s" % note)
+    out += ["Decisions are recorded in the roadmap's READMEs (deviations and amendments)%s." % (" and in the latest hand-off note" if note else ""), "", "## Roadmap"]
     if status is None:
         out.append("status unavailable: %s" % why)
     for camp, info in (status or {}).items():
@@ -168,7 +199,10 @@ def software_brief(root):
         out.append("no campaign under `%s`" % profile["marker"])
     agents = read_registry(root, profile["store"])
     reviews = [a for a in agents if "review" in str(a.get("role", "")) and not has_verdict(root, a)]
-    out += ["", "## Open reviews (%d)" % len(reviews)]
+    partial = registry_partial(root, profile["store"])
+    out += ["", "## Open reviews (%d%s)" % (len(reviews), " in the part read" if partial else "")]
+    if partial:
+        out.append("! " + partial_text(partial))
     out += ["- %s (%s)%s" % (a.get("name"), a.get("id"), " on %s" % a["leaf"] if a.get("leaf") else "") for a in reviews[-6:]]
     if len(reviews) > 6:
         out.append("... and %d older" % (len(reviews) - 6))
@@ -176,6 +210,8 @@ def software_brief(root):
     out += ["- %s [%s]%s %s" % (a.get("name"), a.get("role"), " " + a["leaf"] if a.get("leaf") else "", a.get("ts") or "") for a in agents[-REGISTRY_SHOWN:]]
     if not agents:
         out.append("none registered")
+    if partial:
+        out.append("! the agents above are the last of a registry that was read partially")
     out = [x if len(x) <= 200 else x[:197] + "..." for x in out]
     if len(out) > BRIEF_LINES:
         out = out[:BRIEF_LINES - 1] + ["... (%d more lines cut)" % (len(out) - BRIEF_LINES + 1)]
@@ -312,6 +348,11 @@ def selftest_software():
                 assert "## Open reviews (2)" in out and "- reviewer-2 (a3)" in out and "- reviewer-3 (a4)" in out and "reviewer-1 (a2)" not in out, out
                 assert "## Agents (last 4 of 4" in out and "- implementer-1 [implementer] %s/camp/next/b.md 2026-12-17T10:00:00+09:00" % marker in out, out
                 assert len(lines) <= BRIEF_LINES and out.index("## Roadmap") < out.index("## Open reviews") < out.index("## Agents"), out
+                assert "Latest hand-off note" not in out and "Decisions are recorded in the roadmap's READMEs (deviations and amendments)." in out, out
+                for n in ("20261217T090000Z.md", "20261217T090000Z-2.md", "20261217T085959Z-9.md", "notes.md", "99999999T999999Z.txt"):   # the newest is the second note of one second; names off the pattern do not count
+                    put(os.path.join(lab, store, "handoffs", n), "# note\n")
+                out = software_brief(lab)
+                assert "Latest hand-off note: %s/handoffs/20261217T090000Z-2.md" % store in out and "and in the latest hand-off note." in out and len(out.split("\n")) <= BRIEF_LINES, out
                 for k in range(60):   # a long registry and many in-progress leaves: capped
                     reg.append(dict(id="n%d" % k, name="scout-%d" % k, role="scout", leaf="x" * 400, ts="t"))
                     put(os.path.join(camp, "many", "m%d.md" % k), "status: in progress\n")
@@ -321,6 +362,13 @@ def selftest_software():
                 with open(tool, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write("#!/usr/bin/env bash\nexit 3\n")
                 assert "status unavailable: the roadmap tool failed" in software_brief(lab), "a failing tool is one line"
+                lab2 = os.path.join(tmp, "lab2")   # the registry's first line is an open reviewer, then 84 KB of implementers: the tail read must not say "none"
+                put(os.path.join(lab2, marker, "camp", "README.md"), "# campaign\n")
+                rows = [dict(id="early", name="reviewer-early", role="reviewer", leaf=None, ts="t")] + [dict(id="i%d" % k, name="implementer-%d" % k, role="implementer", leaf=None, ts="t") for k in range(1000)]
+                put(os.path.join(lab2, store, "agents.jsonl"), "\n".join(json.dumps(r) for r in rows) + "\n")
+                assert registry_partial(lab2, store) is not None and registry_partial(lab, store) is None
+                out = software_brief(lab2)
+                assert "## Open reviews (0 in the part read)" in out and "! registry read partially (last 64 KB of " in out and "open reviews may be missing" in out and "reviewer-early" not in out, out
             globals()["roadmap_tool"] = lambda: os.path.join(tmp, "missing.sh")
             out = software_brief(lab)
             assert "status unavailable: the roadmap tool is not in this plugin" in out and "## Agents" in out, out
