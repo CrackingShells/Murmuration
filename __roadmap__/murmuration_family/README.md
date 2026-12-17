@@ -38,7 +38,7 @@ Both plugins install and run from this repository, share one vendored core, and 
 ```mermaid
 graph TD
     next[Core, cost model, software roles]:::planned
-    profile_contract[Profile contract and policy block]:::inprogress
+    profile_contract[Profile contract and policy block]:::done
     harness_reach_probe[Harness reach probe]:::done
     brief_contract[Brief contract skill]:::done
     classDef done       fill:#166534,color:#bbf7d0
@@ -52,7 +52,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `next/` | 📁 Directory | ⬜ Planned |
-| `profile_contract.md` | 📄 Leaf Task | 🔄 In Progress |
+| `profile_contract.md` | 📄 Leaf Task | ✅ Done |
 | `harness_reach_probe.md` | 📄 Leaf Task | ✅ Done |
 | `brief_contract.md` | 📄 Leaf Task | ✅ Done |
 
