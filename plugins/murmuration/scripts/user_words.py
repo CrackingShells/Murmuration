@@ -2,8 +2,8 @@
 """Keep the user's own words, verbatim, in a lab project.
 
 Runs as a UserPromptSubmit hook. It reads the hook JSON from stdin and, when the project is an
-initialized lab (it has a `__statera__/` folder), appends the prompt to
-`__statera__/user_words.md` under a dated heading. The lab is found from the session's first
+initialized lab (it has the profile's `marker` folder), appends the prompt to
+`<store>/user_words.md` under a dated heading. The lab is found from the session's first
 recorded `cwd` (head of the transcript), else the payload `cwd`, else CLAUDE_PROJECT_DIR; see
 `project_root`.
 
@@ -40,8 +40,11 @@ import re
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import handback  # noqa: E402  (a sibling script: the plugin's profile)
+
 NON_USER_PREFIXES = ("<cross-session-message ", "<task-notification>", "<agent-message from=")
-LAB_COMMAND = re.compile(r"^/(?:murmuration:)?lab(?:-status)?(?:\s|$)")
+LAB_COMMAND = re.compile(r"^/(?:%s:)?lab(?:-status)?(?:\s|$)" % re.escape(handback.hook_profile()["name"]))   # `/lab`, `/lab-status`, and the plugin-qualified `/<name>:lab`
 BARE_COMMAND = re.compile(r"^/[A-Za-z][\w:.-]*\s*$")
 # Blocks the platform puts before the typed text, cut only at the start of the prompt. The
 # `<system-reminder>` form is the exact one seen: `<system-reminder>\n...\n</system-reminder>`.
@@ -57,7 +60,6 @@ TRAILING_MENTIONS = re.compile(
     r'(?<![^\n])<system-reminder>\n<session-mentions>\[\["[^"\n]*","[^"\n]*"\](?:,\["[^"\n]*","[^"\n]*"\])*\]'
     r"</session-mentions>\n(?:(?!</?system-reminder>).)*?\n</system-reminder>\s*\Z", re.S)
 PASTED = re.compile(r'<pasted_content id="([^"]*)">\n?(.*?)\n?</pasted_content id="\1">', re.S)
-STORE = "__statera__"
 FILE_NAME = "user_words.md"
 HEAD_LINES = 200  # how much of a transcript session_cwd() may read
 HEAD_BYTES = 1 << 20
@@ -235,14 +237,14 @@ def session_cwd(transcript_path):
 
 
 def lab_above(start):
-    """The nearest directory at or above `start` with a `__statera__/` folder, or None.
+    """The nearest directory at or above `start` with the profile's `marker` folder, or None.
 
     The walk stops at the first directory that has a `.git` entry (a folder, or the file of a linked
     worktree), after testing that directory itself: it never leaves the repository `start` is in.
     """
     here = os.path.abspath(start)
     while True:
-        if os.path.isdir(os.path.join(here, STORE)):
+        if os.path.isdir(os.path.join(here, handback.hook_profile()["marker"])):
             return here
         parent = os.path.dirname(here)
         if os.path.exists(os.path.join(here, ".git")) or parent == here:
@@ -270,7 +272,7 @@ def project_root(event):
     if root:
         return root
     fixed = os.environ.get("CLAUDE_PROJECT_DIR")
-    if fixed and os.path.isdir(os.path.join(fixed, STORE)):
+    if fixed and os.path.isdir(os.path.join(fixed, handback.hook_profile()["marker"])):
         return fixed
     return None
 
@@ -281,7 +283,7 @@ def append_words(root, text, when=None):
     Creates the file with a short header if it does not exist. Returns the file path.
     """
     when = when or datetime.datetime.now()
-    folder = os.path.join(root, STORE)
+    folder = os.path.join(root, handback.hook_profile()["store"])
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, FILE_NAME)
     entry = "\n## %s\n\n%s\n" % (when.strftime("%Y-%m-%d %H:%M"), text.rstrip("\n"))
@@ -294,7 +296,7 @@ def append_words(root, text, when=None):
 def last_entry(root):
     """The text of the newest entry in the project's user_words.md, or None."""
     try:
-        with open(os.path.join(root, STORE, FILE_NAME), encoding="utf-8") as fh:
+        with open(os.path.join(root, handback.hook_profile()["store"], FILE_NAME), encoding="utf-8") as fh:
             blocks = re.split(r"^## \d{4}-\d{2}-\d{2} \d{2}:\d{2}\n", fh.read(), flags=re.M)
     except OSError:
         return None
@@ -327,6 +329,7 @@ def selftest_origin():
     import subprocess
     import tempfile
     import threading
+    STORE = handback.pin_selftest_profile()
 
     pid = "11111111-2222-3333-4444-555555555555"
 
@@ -429,6 +432,7 @@ def selftest_lab_root():
     """The E0 cases: which lab a prompt lands in, given the session's first cwd, the payload cwd and CLAUDE_PROJECT_DIR."""
     import subprocess
     import tempfile
+    STORE = handback.pin_selftest_profile()
 
     def mkdir(*parts, lab=False, git=None):
         path = os.path.join(*parts)
@@ -541,6 +545,7 @@ def selftest_lab_root():
 def selftest():
     import subprocess
     import tempfile
+    STORE = handback.pin_selftest_profile()
 
     assert is_genuine("what is the best split?")
     assert not is_genuine('<cross-session-message from="x">hi</cross-session-message>')

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Give each Murmuration worker a budget in USD and in minutes and send it plain notes that get denser towards the limit and go on past it.
+"""Give each worker of a Murmuration plugin a budget in USD and in minutes and send it plain notes that get denser towards the limit and go on past it.
 
 Runs as a hook on SubagentStart, PreToolUse(Agent), PostToolBatch, PostToolUse and SubagentStop. It reads the hook JSON from
-stdin. It does nothing outside an initialized lab (a folder with `__statera__/`), for the main thread (except the dispatch
-record below), and for any agent whose type is not `murmuration:<role>`.
+stdin. It does nothing outside an initialized lab (a folder with `<store>/`), for the main thread (except the dispatch
+record below), and for any agent whose type is not `<prefix><role>` (the profile's `prefix` and `roles`).
 
   SubagentStart  `additionalContext`: the two budgets (USD B, minutes T) and the contract, in the same plain tone as the notes: a note
                  arrives at 50, 75, 87.5 and 93.75 percent of the larger of the two fractions and at every check from 100 percent;
@@ -28,9 +28,9 @@ record below), and for any agent whose type is not `murmuration:<role>`.
   SubagentStop   one `end` line in the log, and the run's active time is closed.
 
 The fractions. USD / B and active minutes / T. Active minutes are the minutes between SubagentStart and SubagentStop of each run, summed:
-the idle gap between a hand-back and the resume does not count. B is in USD. Default by role: explorer 3.0, author 3.0, reproducer 2.0,
-proof-adversary 2.0 (any other murmuration role 2.0). T is in minutes: explorer 20, author 20, reproducer 15, proof-adversary 15 (other
-roles 15). A line of exactly the form `Budget: USD <number>`, and one of the form `Time: min <number>`, in the agent's first user message
+the idle gap between a hand-back and the resume does not count. B is in USD and T in minutes: the defaults per role are the profile's
+`roles.<role>.budget_usd` and `time_min` (research: explorer 3.0 and 20, author 3.0 and 20, reproducer 2.0 and 15, proof-adversary 2.0 and 15; any other role of the plugin
+2.0 and 15). A line of exactly the form `Budget: USD <number>`, and one of the form `Time: min <number>`, in the agent's first user message
 (its brief) replace the defaults. The floor is no budget under USD 0.30 and no time under 3 minutes: with about USD 0.03 to 0.04 for the first
 request of a worker, a smaller budget is used up before any note can come (w02-c8). A figure below it is logged, not changed.
 
@@ -48,9 +48,9 @@ lower bound there (the log's `used_recorded`). The thresholds use the larger of 
 (`CHARS_PER_TOKEN`); the log's `used` is that figure and `basis` says so. The price table is the one `lab_status.py` uses
 (https://platform.claude.com/docs/en/about-claude/pricing, fetched 2026-10-19); the selftest checks that the two agree.
 
-State per agent: `__statera__/.harness/<agent_id>.json` (git-ignored by a `.gitignore` inside the folder), updated under a file lock and
+State per agent: `<store>/.harness/<agent_id>.json` (git-ignored by a `.gitignore` inside the folder), updated under a file lock and
 replaced atomically. Log, one JSON line per `start`, `warn`, `raise`, `note`, `stop`, `halt`, `end`, `named` and `deny` (the deny is written by
-`handback.py`): `__statera__/harness.jsonl`. `frac` is USD / B, `t_frac` is minutes / T, `which` names the budget that decided.
+`handback.py`): `<store>/harness.jsonl`. `frac` is USD / B, `t_frac` is minutes / T, `which` names the budget that decided.
 
 Names (w08-c5). A SubagentStart event carries `agent_id`, `agent_type` and the session's fields (`session_id`, `transcript_path`, `cwd`, `prompt_id`, `scratchpad_dir`) and nothing that
 is particular to one dispatch, so a start is paired with a dispatch record only by arrival order. The answer of the Agent tool (PostToolUse, `tool_response.agentId`) does tie them:
@@ -84,11 +84,13 @@ import handback  # noqa: E402  (a sibling script: one place that finds the lab, 
 
 loads, dumps = handback.loads, handback.dumps   # `json`, `re`, `datetime`, `glob` load only on the paths that need them (w06-c9)
 
-DEFAULT = {"explorer": 3.0, "author": 3.0, "reproducer": 2.0, "proof-adversary": 2.0}
-OTHER_ROLE = 2.0
+PROFILE = handback.hook_profile()   # the plugin's profile.json: the agent prefix and the role tables below (research defaults when it cannot be read, logged once per lab)
+PREFIX = PROFILE["prefix"]
+DEFAULT = {role: v[0] for role, v in PROFILE["roles"].items()}
+OTHER_ROLE = PROFILE["other"][0]   # the budget of a role the profile does not list (profile `other_role`)
 # Starting values chosen from a few observed worker run times, not tuned: put `Time: min <n>` in a brief to set one.
-TIME_DEFAULT = {"explorer": 20.0, "author": 20.0, "reproducer": 15.0, "proof-adversary": 15.0}   # minutes
-OTHER_TIME = 15.0
+TIME_DEFAULT = {role: v[1] for role, v in PROFILE["roles"].items()}   # minutes
+OTHER_TIME = PROFILE["other"][1]
 FLOOR_USD, FLOOR_MIN = 0.30, 3.0
 TIME_LINE = handback.Lazy(r"^Time: min (\d+(?:\.\d+)?)[ \t]*$", "M")
 BRIEF_LINE = handback.Lazy(r"^Budget: USD (\d+(?:\.\d+)?)[ \t]*$", "M")
@@ -230,9 +232,9 @@ def transcript_of(event):
 
 
 def role_of(event):
-    """`explorer` for `murmuration:explorer`; None for the main thread and for every other agent type."""
+    """`explorer` for `<prefix>explorer`; None for the main thread and for every other agent type."""
     kind = event.get("agent_type") or ""
-    return kind.split(":", 1)[1] if kind.startswith("murmuration:") and event.get("agent_id") else None
+    return kind[len(PREFIX):] if kind.startswith(PREFIX) and event.get("agent_id") else None
 
 
 def budget_for(role, brief):
@@ -282,9 +284,9 @@ def quote_path(path):
     return "".join(out)
 
 
-def instrumenta_path(root):
-    """`__instrumenta__` under the root, joined with the root's own separator so that a Windows root gets no `/`."""
-    return root.rstrip("/\\") + ("\\" if "\\" in root else "/") + "__instrumenta__"
+def scratch_path(root):
+    """The profile's `scratch` folder under the root, joined with the root's own separator so that a Windows root gets no `/`."""
+    return root.rstrip("/\\") + ("\\" if "\\" in root else "/") + handback.hook_profile()["scratch"]
 
 
 def start_note(B, T, source, root):
@@ -298,7 +300,7 @@ def start_note(B, T, source, root):
         "From 100%% you choose: if one or two more steps finish the result, finish it; otherwise hand back what you have, what is missing, and what more budget would buy. "
         "The principal investigator holds the money and decides whether to resume you with more. "
         "Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, "
-        "then `search` with `paths: [\"%s\"]` (absolute: a relative path searches the main checkout) and `limit: 5`." % (where, quote_path(instrumenta_path(root))))
+        "then `search` with `paths: [\"%s\"]` (absolute: a relative path searches the main checkout) and `limit: 5`." % (where, quote_path(scratch_path(root))))
 
 
 def state_path(root, aid):
@@ -424,7 +426,7 @@ def bind(event, root, now):
     the record is its own and leaves the records in play (the starts to come cannot be its), and one `named` line says who the agent is."""
     tin, resp = event.get("tool_input") or {}, event.get("tool_response")
     kind, aid = str(tin.get("subagent_type") or ""), resp.get("agentId") if isinstance(resp, dict) else None
-    if not kind.startswith("murmuration:") or not isinstance(aid, str) or not safe_id(aid) or not event.get("tool_use_id"):
+    if not kind.startswith(PREFIX) or not isinstance(aid, str) or not safe_id(aid) or not event.get("tool_use_id"):
         return None
     import glob
     started = os.path.exists(state_path(root, aid))
@@ -450,10 +452,10 @@ def dispatch(event, root, now):
     """PreToolUse on the Agent tool: keep the brief's figures for the SubagentStart that follows; log a figure below the floor."""
     tin = event.get("tool_input") or {}
     kind = str(tin.get("subagent_type") or "")
-    if not kind.startswith("murmuration:"):
+    if not kind.startswith(PREFIX):
         return None
     import re
-    role, prompt = kind.split(":", 1)[1], tin.get("prompt") or ""
+    role, prompt = kind[len(PREFIX):], tin.get("prompt") or ""
     B, b_set = budget_for(role, prompt)
     T, t_set = time_for(role, prompt)
     name = dispatch_name(tin, prompt, kind)
@@ -636,6 +638,8 @@ def selftest():
     import subprocess
     import tempfile
     import threading
+
+    handback.pin_selftest_profile()
 
     sys.path.insert(0, HERE)
     import lab_status
@@ -1111,6 +1115,62 @@ def selftest():
                 "    try:\n        h.loads(bad)\n    except ValueError:\n        continue\n    raise SystemExit('accepted %%r' %% bad)\nprint('ok')") % (mask, HERE)
         done = subprocess.run([sys.executable, "-S", "-I", "-c", code], capture_output=True, text=True, encoding="utf-8")
         assert done.stdout.strip() == "ok", (mask, done.stdout, done.stderr[-300:])
+    # 9. the profile (core/python/handback.py hook_profile): the lean reader agrees with profile.load_profile on the plugin's own profile; every state that is not a readable profile runs on the
+    # research defaults and logs one `profile` line per lab (the binary has the same cases: scripts/golden_hooks.py runs both on each and compares)
+    plug = os.path.dirname(HERE)
+    if os.path.isfile(os.path.join(plug, "profile.json")) and os.path.isfile(os.path.join(HERE, "profile.py")):
+        import profile as profile_module
+        full, _ = profile_module.load_profile(plug)
+        saved = os.environ["CLAUDE_PLUGIN_ROOT"]
+        os.environ["CLAUDE_PLUGIN_ROOT"] = plug
+        del handback._PROFILE[:]
+        try:
+            lean = handback.hook_profile()
+        finally:
+            os.environ["CLAUDE_PLUGIN_ROOT"] = saved
+            del handback._PROFILE[:]
+        assert lean["problem"] is None and {k: lean[k] for k in ("name", "prefix", "marker", "store", "scratch")} == {k: full[k] for k in ("name", "prefix", "marker", "store", "scratch")}, "the hooks' reader and profile.load_profile disagree"
+        assert lean["roles"] == {r: (v["budget_usd"], v["time_min"], v["handback_check"]) for r, v in full["roles"].items()} and lean["other"] == (full["other_role"]["budget_usd"], full["other_role"]["time_min"])
+    good = json.dumps(dict(name="x", prefix="x:", marker="__m__", store="__m__", scratch="__s__", other_role=dict(budget_usd=1, time_min=2), roles=dict(a=dict(budget_usd=1, time_min=2, handback_check="none"))))
+    dup = good.replace('"name": "x"', '"name": "x", "name": "y"')
+    cases = (("unset", None, "unset"), ("missing", None, "missing"), ("corrupt", "{not json", "unreadable"), ("duplicate key", dup, "unreadable"), ("NaN", good.replace("1, ", "NaN, ", 1), "unreadable"),
+             ("a role with no budget", good.replace('"budget_usd": 1, "time_min": 2, "handback_check"', '"budget_usd": 0, "time_min": 2, "handback_check"'), "unreadable"),
+             ("no other_role", good.replace('"other_role"', '"other"'), "unreadable"))
+    for label, broken, status in cases:
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as bare:
+            if broken is not None:
+                open(os.path.join(bare, "profile.json"), "w", encoding="utf-8", newline="\n").write(broken)
+            os.makedirs(os.path.join(tmp, "__statera__"))
+            env = dict(os.environ, CLAUDE_PLUGIN_ROOT=bare)
+            env.pop("CLAUDE_PROJECT_DIR", None)
+            if status == "unset":
+                del env["CLAUDE_PLUGIN_ROOT"]
+            outs = []
+            for aid, role in (("p1", "reproducer"), ("p2", "explorer")):
+                proc = subprocess.run([sys.executable, os.path.abspath(__file__)], env=env, capture_output=True, text=True, encoding="utf-8", cwd=tmp,
+                                      input=json.dumps(dict(cwd=tmp, hook_event_name="SubagentStart", agent_id=aid, agent_type="murmuration:" + role, transcript_path=os.path.join(tmp, "s.jsonl"))))
+                assert proc.returncode == 0 and not proc.stderr, (label, proc.returncode, proc.stderr)
+                outs.append(json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"])
+            assert "USD 2.00 and 15 minutes (the defaults" in outs[0] and "USD 3.00 and 20 minutes (the defaults" in outs[1], (label, outs)
+            lines = [json.loads(x) for x in open(os.path.join(tmp, "__statera__", "harness.jsonl"), encoding="utf-8")]
+            assert [x["event"] for x in lines] == ["profile", "start", "start"] and lines[0]["status"] == status and lines[0]["using"] == "research defaults", (label, lines)
+            tried = os.path.join(os.path.realpath(tmp) if status == "unset" else bare, "profile.json")
+            assert os.path.realpath(lines[0]["path"]) == os.path.realpath(tried) and os.path.isabs(lines[0]["path"]), (label, lines[0]["path"], tried)
+            assert (lines[0]["cause"] == "CLAUDE_PLUGIN_ROOT unset") == (status == "unset"), (label, lines[0])
+            pre = dict(cwd=tmp, hook_event_name="PreToolUse", tool_name="SubagentHandback", agent_id="p3", agent_type="murmuration:explorer", tool_input={"message": "m"})
+            proc = subprocess.run([sys.executable, os.path.join(HERE, "handback.py")], env=env, capture_output=True, text=True, encoding="utf-8", cwd=tmp, input=json.dumps(pre))
+            assert json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny", (label, "the report check runs on the research defaults")
+            assert [json.loads(x)["event"] for x in open(os.path.join(tmp, "__statera__", "harness.jsonl"), encoding="utf-8")].count("profile") == 1, (label, "logged once")
+    # a profile with a BOM, and one that is not research: read, not a problem (the lab is found by `marker`, the files go to `store`)
+    for label, body in (("BOM", "\ufeff" + good), ("other plugin", good)):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as bare:
+            open(os.path.join(bare, "profile.json"), "wb").write(body.encode("utf-8"))
+            os.makedirs(os.path.join(tmp, "__m__"))
+            env = dict(os.environ, CLAUDE_PLUGIN_ROOT=bare)
+            proc = subprocess.run([sys.executable, os.path.abspath(__file__)], env=env, capture_output=True, text=True, encoding="utf-8", cwd=tmp,
+                                  input=json.dumps(dict(cwd=tmp, hook_event_name="SubagentStart", agent_id="q1", agent_type="x:a", transcript_path=os.path.join(tmp, "s.jsonl"))))
+            assert proc.returncode == 0 and "USD 1.00 and 2 minutes" in proc.stdout, (label, proc.stdout, proc.stderr)
+            assert [json.loads(x)["event"] for x in open(os.path.join(tmp, "__m__", "harness.jsonl"), encoding="utf-8")] == ["start"], label
     print("PASS budget")
 
 

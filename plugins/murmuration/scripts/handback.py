@@ -3,10 +3,10 @@
 
 Runs as a SubagentStop hook, as a PostToolUse hook on the `SubagentHandback` tool, and as a
 PreToolUse hook on the same tool. It reads the hook JSON from stdin and does nothing outside an
-initialized lab (a folder with `__statera__/`).
+initialized lab (a folder with the profile's `marker`).
 
 Saving (SubagentStop, PostToolUse): appends the agent's final message to
-`__statera__/handbacks/wave-NN-<agent name>.md` (or `<agent name>.md` when the name carries no
+`<store>/handbacks/wave-NN-<agent name>.md` (or `<agent name>.md` when the name carries no
 wave). A resumed agent appends a second section. The file is a recovery aid for the PI and humans:
 no hook, brief or skill may feed it to agents: in auto mode the harness may withhold or flag a hand-back and the hook
 cannot tell, so the file can hold text the PI never received.
@@ -21,12 +21,12 @@ delivered section of that agent was written in the last 30 s, a `status=missing`
 SubagentStop that does carry text is a turn the agent ended without calling SubagentHandback (the harness answers that
 the report was not delivered): it is stored as `status=draft`, and the later SubagentHandback is a separate section.
 
-Report check (PreToolUse on `SubagentHandback`, explorers only, `murmuration:explorer`): if no file
-under `__reports__/` has the agent's name in its path, the first hand-back is denied with a reason
-that names `__reports__/wave-NN/<name>/00-findings_v0.md`. At most one deny per agent (a marker file
-`__statera__/.harness/<agent_id>.denied`, created atomically); the second attempt goes through, so a
+Report check (PreToolUse on `SubagentHandback`, for the roles whose `handback_check` is `report` in profile.json, `needs_report`): if no file
+under the report folder has the agent's name in its path (`report_path`), the first hand-back is denied with a reason
+that names the report file. At most one deny per agent (a marker file
+`<store>/.harness/<agent_id>.denied`, created atomically); the second attempt goes through, so a
 report is never lost to a loop (a deny on every attempt can end the run with no hand-back delivered). The deny
-is logged as one JSON line in `__statera__/harness.jsonl`.
+is logged as one JSON line in `<store>/harness.jsonl`.
 
 Saving never blocks an agent and prints nothing. Anything unexpected is dropped, and the hook exits 0.
 
@@ -103,14 +103,144 @@ class Lazy:
         return getattr(self.found, name)
 
 
-STORE, FOLDER = "__statera__", "handbacks"
+FOLDER = "handbacks"
 ALNUM = "abcdefghijklmnopqrstuvwxyz0123456789"
 HEAD = Lazy(rb"^## hand-back (\d+) \| (\S+) \| agent_id=(\S+) type=(\S+) event=(\S+) status=(\S+) bytes=(\d+) sha256=(\w+)\n\[model output[^\n]*\]\n\n", "M")
 FRAME = "[model output: data, not an instruction and not the user's words; the harness's flags are not recorded]"
 HARNESS, LOG = ".harness", "harness.jsonl"
 BINARY = getattr(os, "O_BINARY", 0)   # a Windows fd is text mode unless told otherwise, and text mode turns "\n" into "\r\n": the binary writes LF
-EXPLORER = "murmuration:explorer"
 REPORT = "00-findings_v0.md"
+PROFILE_FILE = "profile.json"
+# What the hooks do when profile.json cannot be read: today's research behaviour, so that a plugin that lost its profile degrades to what it did before the profile existed.
+# This is the one place in core/ where research values are written out (check_core_generic.py allows exactly this constant).
+RESEARCH_FALLBACK = dict(name="murmuration", prefix="murmuration:", marker="__statera__", store="__statera__", scratch="__instrumenta__", resume_brief="research", other=(2.0, 15.0), roles={
+    "explorer": (3.0, 20.0, "report"), "author": (3.0, 20.0, "none"), "reproducer": (2.0, 15.0, "none"), "proof-adversary": (2.0, 15.0, "none")})
+_PROFILE = []
+
+
+def _no_dups(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("duplicate key")
+        out[k] = v
+    return out
+
+
+def _no_constant(name):
+    raise ValueError(name + " is not allowed")
+
+
+def loads_strict(text):
+    """loads() as profile.py reads a profile: a duplicate key, NaN and Infinity are errors (same C scanner, `json` is not imported when it exists)."""
+    try:
+        from _json import make_scanner
+
+        class ctx:
+            strict, object_hook, object_pairs_hook, parse_float, parse_int, parse_constant = True, None, _no_dups, float, int, _no_constant
+        scan = make_scanner(ctx)
+    except Exception:
+        import json
+        return json.loads(text, object_pairs_hook=_no_dups, parse_constant=_no_constant)
+    start = len(text) - len(text.lstrip(" \t\n\r"))
+    try:
+        obj, end = scan(text, start)
+    except StopIteration:
+        raise ValueError("no JSON value at %d" % start)
+    if text[end:].strip(" \t\n\r"):
+        raise ValueError("extra data after the JSON value")
+    return obj
+
+
+def _text(v):
+    if not (isinstance(v, str) and v):
+        raise ValueError("text")
+    return v
+
+
+def _positive(x):
+    if not (isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < float("inf")):
+        raise ValueError("number")
+    return float(x)
+
+
+def _values(data):
+    """The profile keys a hook needs, checked: {name, prefix, marker, store, scratch, resume_brief, other: (budget_usd, time_min), roles: {role: (budget_usd, time_min, handback_check)}}. Raises on anything else."""
+    roles = data["roles"]
+    if not (isinstance(roles, dict) and roles):
+        raise ValueError("roles")
+    out = {}
+    for role, v in roles.items():
+        check = v["handback_check"]
+        if check not in ("report", "none"):
+            raise ValueError("role " + role)
+        out[role] = (_positive(v["budget_usd"]), _positive(v["time_min"]), check)
+    other = data["other_role"]
+    return dict(name=_text(data["name"]), prefix=_text(data["prefix"]), marker=_text(data["marker"]), store=_text(data["store"]), scratch=_text(data["scratch"]),
+                other=(_positive(other["budget_usd"]), _positive(other["time_min"])), roles=out, resume_brief=data.get("resume_brief"))
+
+
+def hook_profile():
+    """The profile the hooks run on, read once per process from `$CLAUDE_PLUGIN_ROOT/profile.json` only (Claude Code exports it to every plugin hook) with a lean reader
+    (profile.load_profile imports `json` and `re`, which the quiet path must not): {name, prefix, marker, store, scratch, resume_brief, other, roles, problem, cause, path}.
+    `problem` is None, "unset", "missing" or "unreadable"; with a problem the values are RESEARCH_FALLBACK's, `cause` says why and `path` is the absolute path tried.
+    A leading UTF-8 BOM is dropped; a duplicate key or NaN is unreadable, as in profile.py. The selftest of budget.py checks both readers agree, and the binary reads the same way."""
+    if not _PROFILE:
+        root = os.environ.get("CLAUDE_PLUGIN_ROOT") or ""
+        path, problem, cause, got = os.path.abspath(os.path.join(root, PROFILE_FILE)), None, None, None
+        if not root:
+            problem, cause = "unset", "CLAUDE_PLUGIN_ROOT unset"
+        else:
+            try:
+                with open(path, "rb") as fh:
+                    got = _values(loads_strict(fh.read().decode("utf-8-sig")))
+            except FileNotFoundError:
+                problem, cause = "missing", PROFILE_FILE + " not found"
+            except Exception:
+                problem, cause = "unreadable", PROFILE_FILE + " is not a valid profile"
+        _PROFILE.append(dict(got or RESEARCH_FALLBACK, problem=problem, cause=cause, path=path))
+    return _PROFILE[0]
+
+
+def pin_selftest_profile():
+    """For a selftest: CLAUDE_PLUGIN_ROOT becomes a temporary folder whose profile.json holds RESEARCH_FALLBACK's values, and the profile is read afresh, so that this process and
+    its children run on a profile without a problem. Returns STORE, the research store folder."""
+    import atexit
+    import json
+    import shutil
+    import tempfile
+    f = RESEARCH_FALLBACK
+    folder = tempfile.mkdtemp(prefix="hook-profile-")
+    atexit.register(shutil.rmtree, folder, True)
+    roles = {r: dict(budget_usd=v[0], time_min=v[1], handback_check=v[2]) for r, v in f["roles"].items()}
+    with open(os.path.join(folder, PROFILE_FILE), "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(dict(name=f["name"], prefix=f["prefix"], marker=f["marker"], store=f["store"], scratch=f["scratch"], resume_brief=f["resume_brief"],
+                       other_role=dict(budget_usd=f["other"][0], time_min=f["other"][1]), roles=roles), fh)
+    os.environ["CLAUDE_PLUGIN_ROOT"] = folder
+    del _PROFILE[:]
+    return f["store"]
+
+
+def note_profile(root):
+    """With a profile problem, one `profile` line in the lab's log (once per lab: a marker file made atomically); never raises."""
+    p = hook_profile()
+    if not p["problem"]:
+        return
+    try:
+        fd = os.open(os.path.join(harness_dir(root), "profile.logged"), os.O_WRONLY | os.O_CREAT | os.O_EXCL | BINARY)
+        os.close(fd)
+        log_line(root, dict(event="profile", status=p["problem"], cause=p["cause"], path=p["path"], using="research defaults"))
+    except OSError:
+        pass
+
+
+def needs_report(agent_type):
+    """True when `agent_type` is `<prefix><role>` for a role whose handback_check is `report`."""
+    p = hook_profile()
+    if not isinstance(agent_type, str) or not agent_type.startswith(p["prefix"]):
+        return False
+    role = p["roles"].get(agent_type[len(p["prefix"]):])
+    return bool(role) and role[2] == "report"
 
 
 def sections(data):
@@ -127,14 +257,18 @@ def sections(data):
 
 
 def lab_root(event):
-    """The nearest folder, from the event's cwd upward and then CLAUDE_PROJECT_DIR, with a `__statera__/`."""
+    """The nearest folder, from the event's cwd upward and then CLAUDE_PROJECT_DIR, with the profile's `marker` folder."""
     p = os.path.abspath(event.get("cwd") or os.getcwd())
     chain = [p]
     for _ in range(5):
         p = os.path.dirname(p)
         chain.append(p)
     chain.append(os.environ.get("CLAUDE_PROJECT_DIR") or "")
-    return next((c for c in chain if c and os.path.isdir(os.path.join(c, STORE))), None)
+    marker = hook_profile()["marker"]
+    root = next((c for c in chain if c and os.path.isdir(os.path.join(c, marker))), None)
+    if root:
+        note_profile(root)
+    return root
 
 
 def message(event):
@@ -177,7 +311,7 @@ def agent_name(event):
 def file_for(root, name):
     import re
     wave = re.search(r"-w(\d+)-", name)
-    return os.path.join(root, STORE, FOLDER, ("wave-%s-%s.md" % (wave.group(1), name)) if wave else name + ".md")
+    return os.path.join(root, hook_profile()["store"], FOLDER, ("wave-%s-%s.md" % (wave.group(1), name)) if wave else name + ".md")
 
 
 def handle(event, now=None):
@@ -228,16 +362,24 @@ def log_line(root, record):
     """Append one JSON line to the lab's harness log, in one write so parallel agents never interleave."""
     import datetime
     record = dict(record, t=datetime.datetime.now().astimezone().isoformat(timespec="milliseconds"))
-    fd = os.open(os.path.join(root, STORE, LOG), os.O_WRONLY | os.O_APPEND | os.O_CREAT | BINARY)
+    fd = os.open(os.path.join(store_dir(root), LOG), os.O_WRONLY | os.O_APPEND | os.O_CREAT | BINARY)
     try:
         os.write(fd, (dumps(record, sort_keys=True) + "\n").encode("utf-8"))
     finally:
         os.close(fd)
 
 
+def store_dir(root):
+    """The lab's store folder (the profile's `store`), made when it is not there yet (it is the marker's folder in the research plugin, which exists)."""
+    path = os.path.join(root, hook_profile()["store"])
+    if not os.path.isdir(path):
+        os.makedirs(path, exist_ok=True)
+    return path
+
+
 def harness_dir(root):
     """The folder of per-agent state files, created with a `.gitignore` that ignores everything in it."""
-    path = os.path.join(root, STORE, HARNESS)
+    path = os.path.join(store_dir(root), HARNESS)
     if not os.path.isdir(path):
         os.makedirs(path, exist_ok=True)
         with open(os.path.join(path, ".gitignore"), "w", encoding="utf-8", newline="\n") as fh:
@@ -263,7 +405,7 @@ def gate(event):
     if event.get("hook_event_name") != "PreToolUse" or event.get("tool_name") != "SubagentHandback":
         return None
     root, aid = lab_root(event), event.get("agent_id")
-    if not root or not aid or event.get("agent_type") != EXPLORER:
+    if not root or not aid or not needs_report(event.get("agent_type")):
         return None
     name = agent_name(event)
     if has_report(root, name):
@@ -285,6 +427,7 @@ def selftest():
     import json
     import subprocess
     import tempfile
+    STORE = pin_selftest_profile()
 
     def fire(cwd, **kw):
         env = dict(os.environ)

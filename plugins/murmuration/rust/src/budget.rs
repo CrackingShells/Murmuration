@@ -1,10 +1,11 @@
-//! `murmuration budget`: the port of `scripts/budget.py` (notes at 50, 75, 87.5, 93.75 and 100+ percent, the 150 percent block, dispatch records, raises).
+//! `budget`: the port of `scripts/budget.py` (notes at 50, 75, 87.5, 93.75 and 100+ percent, the 150 percent block, dispatch records, raises).
 //!
-//! Same stdout, same exit code (0), same lines in `__statera__/harness.jsonl`, same state files. An event or a file whose shape the port does not model returns
+//! Same stdout, same exit code (0), same lines in `<store>/harness.jsonl`, same state files. An event or a file whose shape the port does not model returns
 //! `Stop::Delegate` before anything is written; the caller then runs the Python script.
 
 use crate::hook::{self, getd, harness_dir, log_line, now, opt_text, path_text, round, sum, truthy_text, Num, Rec, Stop, J, R};
 use crate::json::{self, Value};
+use crate::profile;
 use crate::text::{self, text, Text};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -30,20 +31,6 @@ fn row(name: &str) -> Option<[f64; 5]> {
         "claude-fable-5-1" => Some([10.0, 50.0, 0.25, 12.5, 20.0]),
         "claude-haiku-5-5" => Some([0.10, 0.50, 0.01, 0.125, 0.20]),
         _ => None,
-    }
-}
-
-fn default_usd(role: &str) -> f64 {
-    match role {
-        "explorer" | "author" => 3.0,
-        _ => 2.0,
-    }
-}
-
-fn default_min(role: &str) -> f64 {
-    match role {
-        "explorer" | "author" => 20.0,
-        _ => 15.0,
     }
 }
 
@@ -160,11 +147,11 @@ fn figure(brief: &[u32], prefix: &str, default: f64) -> R<(f64, bool)> {
 }
 
 fn budget_for(role: &str, brief: &[u32]) -> R<(f64, bool)> {
-    figure(brief, "Budget: USD ", default_usd(role))
+    figure(brief, "Budget: USD ", profile::get().usd(role))
 }
 
 fn time_for(role: &str, brief: &[u32]) -> R<(f64, bool)> {
-    figure(brief, "Time: min ", default_min(role))
+    figure(brief, "Time: min ", profile::get().minutes(role))
 }
 
 // ---- the transcript ----
@@ -682,10 +669,10 @@ fn quote_path(p: &str) -> String {
     o
 }
 
-/// `__instrumenta__` under the root, joined with the root's own separator so that a Windows root gets no `/`.
-fn instrumenta_path(root: &str) -> String {
+/// The profile's `scratch` folder under the root, joined with the root's own separator so that a Windows root gets no `/`.
+fn scratch_path(root: &str) -> String {
     let sep = if root.contains('\\') { '\\' } else { '/' };
-    format!("{}{sep}__instrumenta__", root.trim_end_matches(['/', '\\']))
+    format!("{}{sep}{}", root.trim_end_matches(['/', '\\']), profile::get().scratch)
 }
 
 fn start_note(b: f64, t: f64, source: &str, root: &str) -> String {
@@ -703,7 +690,7 @@ From 100% you choose: if one or two more steps finish the result, finish it; oth
 The principal investigator holds the money and decides whether to resume you with more. \
 Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, \
 then `search` with `paths: [\"{dir}\"]` (absolute: a relative path searches the main checkout) and `limit: 5`.",
-        dir = quote_path(&instrumenta_path(root))
+        dir = quote_path(&scratch_path(root))
     )
 }
 
@@ -795,7 +782,7 @@ fn bind(ev: &Ev, root: &str, _now: f64) -> R<Option<String>> {
     let (Some(aid), Some(tuid)) = (&ev.answer_agent, &ev.tool_use_id) else {
         return Ok(None);
     };
-    if !text::starts(&kind, "murmuration:") || tuid.is_empty() {
+    if !text::starts(&kind, &profile::get().prefix) || tuid.is_empty() {
         return Ok(None);
     }
     let aid = path_text(aid)?;
@@ -850,10 +837,11 @@ fn dispatch(ev: &Ev, root: &str, now: f64) -> R<Option<String>> {
         Some(t) => t.clone(),
         None => Vec::new(),
     };
-    if !text::starts(&kind, "murmuration:") {
+    let prof = profile::get();
+    if !text::starts(&kind, &prof.prefix) {
         return Ok(None);
     }
-    let role = text::string(&kind[12..]);
+    let role = text::string(&kind[prof.prefix_len..]);
     let prompt = truthy_text(tin.get("prompt"))?.cloned().unwrap_or_default();
     let (b, b_set) = budget_for(&role, &prompt)?;
     let (t, t_set) = time_for(&role, &prompt)?;
@@ -1021,7 +1009,7 @@ pub(crate) fn run(v: &Value) -> R<Option<String>> {
         }
     }
     let role = match (&ev.agent_type, &ev.agent_id) {
-        (Some(t), Some(_)) if text::starts(t, "murmuration:") && t.len() > 12 => text::string(&t[12..]),
+        (Some(t), Some(_)) if text::starts(t, &profile::get().prefix) && t.len() > profile::get().prefix_len => text::string(&t[profile::get().prefix_len..]),
         _ => return Ok(None),
     };
     let Some(root) = root else {

@@ -120,7 +120,7 @@ def src(claim, report, method="fixture"):
     return {"claim": claim, "report": report, "method": method}
 
 
-W2 = "__reports__/wave-02/"
+W2 = "agent-cost-theory/__reports__/wave-02/"
 BE_SRC = src("w02-c9", W2 + "author-w02-1/breakeven_c9.csv")
 LEDGER_SRC = [src("w02-c10", W2 + "reproducer-w02-4/null_checks.csv"), src("w02-c10", W2 + "reproducer-w02-4/rq2_results.csv")]
 
@@ -194,7 +194,7 @@ def child_type(q, policy):
     corpus residue is positive; margin = that residue (a fraction of cost); break_even None (no parameter). `contested` is always true."""
     c = fixture()["ledger"]["child_type_session_vs_subagent"]
     res = c["replay_residue_zero_added_first_context"]
-    return result("subagent" if min(res.values()) > 0 else "session", None, min(res.values()), LEDGER_SRC + [src("w02-c10", "__statera__/synthesis.md row 5")],
+    return result("subagent" if min(res.values()) > 0 else "session", None, min(res.values()), LEDGER_SRC + [src("w02-c10", "agent-cost-theory/__statera__/synthesis.md row 5")],
                   contested=True, replay_residue=res, simulator_text_only=c["simulator_text_only_difference"]["value"],
                   sweep_by_borrowed_first_context=c["sweep_by_borrowed_first_context"])
 
@@ -220,7 +220,7 @@ def compaction_threshold_row(q, policy):
     tstar = compaction_threshold(cf["F"], cf["delta"], cf["rho"], cf["alpha"], cf["o"], cf["S"], cf["q"])
     low = T < fx["realised_compaction_threshold"]["value"]
     choice = "do_not_lower" if low and min(extra.values()) > 0 else "keep"
-    return result(choice, None, min(extra.values()) if low else None, LEDGER_SRC + [src(None, "__reports__/wave-01/explorer-w01-e/00-findings_v0.md", "closed_form")],
+    return result(choice, None, min(extra.values()) if low else None, LEDGER_SRC + [src(None, "agent-cost-theory/__reports__/wave-01/explorer-w01-e/00-findings_v0.md", "closed_form")],
                   T=T, extra_cost_vs_T218k=extra, realised=fx["realised_compaction_threshold"]["value"], closed_form_T_star=tstar,
                   closed_form_T_star_lab_range=fx["closed_form_check"]["T_star_range_k"], flags=flags)
 

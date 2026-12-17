@@ -70,7 +70,7 @@ GITATTRIBUTES_FILE = ".gitattributes"
 GITATTRIBUTES_MARK = "# Murmuration lab: line endings"
 GITATTRIBUTES_BLOCK = (GITATTRIBUTES_MARK + "\n"
                        + "".join("%s/** text=auto eol=lf\n" % store for store in STORES + ["__reports__"])
-                       + "%s/%s -text\n" % (user_words.STORE, user_words.FILE_NAME)  # after its store's line, so it wins: a typed `\r\n` stays
+                       + "%s/%s -text\n" % (STORES[0], user_words.FILE_NAME)  # after its store's line, so it wins: a typed `\r\n` stays
                        + "".join("%s text eol=lf\n" % name for name in (IGNORE_FILE, GITATTRIBUTES_FILE)))
 INDEX_TIMEOUT = 90
 

@@ -86,13 +86,21 @@ def tier_rule():
 
 # ---- Step 2: closed forms and decisions ------------------------------------------------------------------------------
 
-ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+def plugin_root():
+    """The plugin whose profile the selftest reads: CLAUDE_PLUGIN_ROOT if set; else, vendored, the plugin holding scripts/cost_model;
+    else, in core/python/cost_model, the research plugin of the repository."""
+    if os.environ.get("CLAUDE_PLUGIN_ROOT"):
+        return os.environ["CLAUDE_PLUGIN_ROOT"]
+    vendored = os.path.normpath(os.path.join(HERE, "..", ".."))
+    if os.path.isfile(os.path.join(vendored, "profile.json")):
+        return vendored
+    return os.path.normpath(os.path.join(HERE, "..", "..", "..", "plugins", "murmuration"))
 
 
 def merged_policy(**over):
     """The default profile's policy (core/python/profile.py), with `over` entries replaced by {value, source}."""
     import profile as profmod   # core/python/profile.py: sys.path[0] is core/python, ahead of the stdlib module of the same name
-    prof, _ = profmod.load_profile(os.path.join(ROOT, "plugins", "murmuration"))
+    prof, _ = profmod.load_profile(plugin_root())
     pol = dict(prof["policy"])
     for k, v in over.items():
         pol[k.replace("__", ".")] = {"value": v, "source": "selftest"}

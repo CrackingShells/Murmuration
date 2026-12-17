@@ -1,0 +1,83 @@
+{
+ "no_lab": {
+  "python": {
+   "files": {},
+   "steps": [
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "waves_and_puzzles": {
+  "python": {
+   "files": {
+    "__scrupuli__/wave-01-explorer.md": "",
+    "__scrupuli__/wave-02-explorer-w02-a.md": "1. numbered prose, no heading\n",
+    "__statera__/wave-01.md": "# Wave 01\n\nopened: 2026-01-01\n\nWAVE ONE BODY\n\nclosed: 2026-01-05\n\n| S-w01-explorer-2 | parked: cosmetic |\n",
+    "__statera__/wave-02.md": "# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n",
+    "sub/dir/.keep": "",
+    "t.jsonl": "{\"type\": \"user\", \"cwd\": \"<LAB>\"}\n"
+   },
+   "steps": [
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\nNo wave note yet in `__statera__/`.\n\n## Open puzzles (0)\nnone\n\nClaim labels and spend: run `/lab-status`.\n"
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\nNo wave note yet in `__statera__/`.\n\n## Open puzzles (0)\nnone\n\nClaim labels and spend: run `/lab-status`.\n"
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\n## Current wave note: __statera__/wave-02.md\n\n# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n\n## Open puzzles (2)\nEach needs a disposition (followed or parked, with a reason) in a wave note at close.\n- S-w01-explorer-1 (__scrupuli__/wave-01-explorer.md): odd rows\n- S-w01-explorer-2 (__scrupuli__/wave-01-explorer.md): odd figure\n\nClaim labels and spend: run `/lab-status`.\n"
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\n## Current wave note: __statera__/wave-02.md\n\n# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n\n## Open puzzles (1)\nEach needs a disposition (followed or parked, with a reason) in a wave note at close.\n- S-w01-explorer-1 (__scrupuli__/wave-01-explorer.md): odd rows\n\nClaim labels and spend: run `/lab-status`.\n"
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\n## Current wave note: __statera__/wave-02.md\n\n# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n\n## Open puzzles (2)\nEach needs a disposition (followed or parked, with a reason) in a wave note at close.\n- S-w01-explorer-1 (__scrupuli__/wave-01-explorer.md): odd rows\n- S-w02-explorer-w02-a-1 (__scrupuli__/wave-02-explorer-w02-a.md): second explorer long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long l...\n! __scrupuli__/wave-02-explorer-w02-a.md: heading '## Puzzle without an id' is not a puzzle id (form S-wNN-<agent name>-<n>, characters a-z 0-9 -); the puzzle under it is not tracked\n\nClaim labels and spend: run `/lab-status`.\n"
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\n## Current wave note: __statera__/wave-02.md\n\n# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n\n## Open puzzles (0)\nnone among the puzzles that could be read: see the warnings below\n! __scrupuli__/wave-02-explorer-w02-a.md: has text but no `## S-wNN-<agent name>-<n>` heading, so no puzzle in it is tracked\n! a closed wave note disposes of S-w01-explorer-2, which no file in __scrupuli__/ raises\n\nClaim labels and spend: run `/lab-status`.\n"
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\n## Current wave note: __statera__/wave-02.md\n\n# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n\n## Open puzzles (0)\nnone among the puzzles that could be read: see the warnings below\n! __scrupuli__/wave-02-explorer-w02-a.md: has text but no `## S-wNN-<agent name>-<n>` heading, so no puzzle in it is tracked\n! a closed wave note disposes of S-w01-explorer-2, which no file in __scrupuli__/ raises\n\nClaim labels and spend: run `/lab-status`.\n"
+    },
+    {
+     "hook": "resume_brief",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "# Lab brief (resumed session)\n\n## Current wave note: __statera__/wave-02.md\n\n# Wave 02\n\nopened: 2026-01-06\n\nWAVE TWO BODY\n\n## Open puzzles (0)\nnone among the puzzles that could be read: see the warnings below\n! __scrupuli__/wave-02-explorer-w02-a.md: has text but no `## S-wNN-<agent name>-<n>` heading, so no puzzle in it is tracked\n! a closed wave note disposes of S-w01-explorer-2, which no file in __scrupuli__/ raises\n\nClaim labels and spend: run `/lab-status`.\n"
+    }
+   ]
+  }
+ }
+}

@@ -52,7 +52,7 @@ def read_json(path):
     def no_constant(name):
         raise ValueError("%s is not allowed" % name)
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:   # a BOM is dropped, as the hooks drop it
             return json.load(fh, object_pairs_hook=no_dups, parse_constant=no_constant)
     except OSError as e:
         raise ProfileError("cannot read %s: %s" % (path, e.strerror or e))
@@ -185,7 +185,8 @@ def selftest():
 
     def src(**kw):
         return dict(kw, source="selftest 2026-12-17")
-    profile = {"name": "demo", "prefix": "demo:", "marker": "__demo__", "resume_brief": "research",
+    profile = {"name": "demo", "prefix": "demo:", "marker": "__demo__", "store": "__demo__", "scratch": "__tmp__", "resume_brief": "research",
+               "other_role": src(budget_usd=1.0, time_min=5),
                "roles": {"worker": {"budget_usd": 2.0, "time_min": 15, "model": "sonnet", "handback_check": "none"}},
                "policy": {"lambda": src(value=9), "restart_overhead_K": src(low=3, high=20),
                           "lead.continuity": src(value="handoff"), "worker.turn_limit": src(value=None)}}
@@ -204,7 +205,7 @@ def selftest():
         plug, proj = os.path.join(tmp, "plug"), os.path.join(tmp, "proj")
         os.makedirs(plug)
         os.makedirs(os.path.join(proj, ".murmuration"))
-        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8"))
+        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n"))
         got, over = load_profile(plug, proj)   # no override file: normal
         assert got == profile and over == {}, (got, over)
         assert load_profile(plug)[1] == {} and load_profile(plug, None)[0] == profile
@@ -219,7 +220,7 @@ def selftest():
         ov = {"policy": {"lambda": src(value=5), "restart_overhead_K": src(low=1, high=2)},
               "plugins": {"demo": {"policy": {"lambda": {"value": 7, "source": "plugin layer"}, "lead.handoff_at": src(value=900000)}},
                           "other": {"policy": {"lambda": src(value=1)}}}}
-        json.dump(ov, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8"))
+        json.dump(ov, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n"))
         got, over = load_profile(plug, proj)
         assert got["policy"]["lambda"]["value"] == 7, "per-plugin wins over top-level"
         assert got["policy"]["restart_overhead_K"]["low"] == 1, "top-level wins over the profile"
@@ -231,14 +232,14 @@ def selftest():
         for bad, text in [({"policy": {"lamda": src(value=1)}}, "unknown key 'lamda'"),
                           ({"plugins": {"demo": {"policy": {"lambda": {"value": 1}}}}}, "missing 'source'"),
                           ({"polcy": {}}, "unknown key 'polcy'"), ({"plugins": {"demo": {"policy": {"x": 1}}}}, "unknown key 'x'")]:
-            json.dump(bad, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8"))
+            json.dump(bad, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n"))
             try:
                 load_profile(plug, proj)
             except ProfileError as e:
                 assert text in str(e) and "policy.json" in str(e), (text, str(e))
             else:
                 raise AssertionError("accepted %s" % text)
-        open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8").write("{not json")
+        open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n").write("{not json")
         try:
             load_profile(plug, proj)
         except ProfileError as e:
@@ -264,11 +265,11 @@ def selftest():
         plug, proj = os.path.join(tmp, "plug"), os.path.join(tmp, "proj")
         os.makedirs(plug)
         os.makedirs(os.path.join(proj, ".murmuration"))
-        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8"))
+        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n"))
         for text, want in [("[]", "expected object"), ("null", "expected object"), ('{"policy": []}', "expected object"),
                            ('{"policy": {"lambda": {"value": NaN, "source": "s"}}}', "NaN is not allowed"),
                            ('{"policy": {}, "policy": {}}', "duplicate key 'policy'")]:
-            open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8").write(text)
+            open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n").write(text)
             try:
                 load_profile(plug, proj)
             except ProfileError as e:
@@ -276,7 +277,7 @@ def selftest():
             else:
                 raise AssertionError("accepted %s" % text)
         for text in ("[]", "null", '{"name": "a", "name": "b"}'):
-            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8").write(text)
+            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n").write(text)
             try:
                 load_profile(plug)
             except ProfileError as e:
@@ -307,9 +308,10 @@ def compare_research(plugin, profile, budget):
     roles = profile["roles"]
     assert {r: v["budget_usd"] for r, v in roles.items()} == budget.DEFAULT, "budget_usd drifted from budget.DEFAULT"
     assert {r: v["time_min"] for r, v in roles.items()} == budget.TIME_DEFAULT, "time_min drifted from budget.TIME_DEFAULT"
-    assert profile["prefix"] == "murmuration:" and profile["marker"] == "__statera__"
+    assert (profile["prefix"], profile["marker"], profile["store"], profile["scratch"]) == ("murmuration:", "__statera__", "__statera__", "__instrumenta__")
     assert [r for r, v in roles.items() if v["handback_check"] == "report"] == [budget_explorer(budget)], "handback_check drifted"
-    assert (budget.OTHER_ROLE, budget.OTHER_TIME) == (2.0, 15.0), "the fallback for an unlisted role changed"
+    assert (profile["other_role"]["budget_usd"], profile["other_role"]["time_min"]) == (2.0, 15.0), "the fallback for an unlisted role changed"
+    assert (budget.OTHER_ROLE, budget.OTHER_TIME) == (2.0, 15.0), "budget.py does not read other_role"
     turns = profile["policy"]["worker.turn_limit"]["value"]
     for role, v in roles.items():
         fm = front_matter(os.path.join(plugin, "agents", role + ".md"))
@@ -351,7 +353,17 @@ def research_profile_matches_budget_tables():
     mutated(lambda p: p["policy"]["price_ratios"]["value"].update(rho=0.5))
 
 
+def _utf8_stdio():
+    """Reports are UTF-8 on every OS, whatever the locale (check_text_io.py requires it of every script that ships)."""
+    for stream, extra in ((sys.stdin, {}), (sys.stdout, {"newline": "\n"}), (sys.stderr, {"newline": "\n"})):
+        try:
+            stream.reconfigure(encoding="utf-8", **extra)
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv):
+    _utf8_stdio()
     if argv[1:] == ["--selftest"]:
         return selftest()
     if len(argv) not in (2, 3):
