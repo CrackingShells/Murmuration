@@ -6,7 +6,7 @@
 A software team for coding agents: a lead who designs, writes the roadmap and integrates; implementers
 who build one roadmap leaf each in its own worktree; a reviewer per leaf; a scout for design-time
 retrieval. The procedure is the `build-loop` skill; policy numbers are in `profile.json`, each with its
-source. The plugin shares its hooks, cost model and skills with the research plugin (`murmuration`)
+source. The plugin shares its hooks, cost model and skills with the research plugin (`murmuration-research`)
 through the repository's `core/`, vendored into `scripts/`, `rust/` and `skills/`
 (`python3 -I scripts/vendor_core.py`; `.core-manifest.json` lists what is vendored).
 
