@@ -204,7 +204,7 @@ def selftest():
         plug, proj = os.path.join(tmp, "plug"), os.path.join(tmp, "proj")
         os.makedirs(plug)
         os.makedirs(os.path.join(proj, ".murmuration"))
-        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8"))
+        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n"))
         got, over = load_profile(plug, proj)   # no override file: normal
         assert got == profile and over == {}, (got, over)
         assert load_profile(plug)[1] == {} and load_profile(plug, None)[0] == profile
@@ -219,7 +219,7 @@ def selftest():
         ov = {"policy": {"lambda": src(value=5), "restart_overhead_K": src(low=1, high=2)},
               "plugins": {"demo": {"policy": {"lambda": {"value": 7, "source": "plugin layer"}, "lead.handoff_at": src(value=900000)}},
                           "other": {"policy": {"lambda": src(value=1)}}}}
-        json.dump(ov, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8"))
+        json.dump(ov, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n"))
         got, over = load_profile(plug, proj)
         assert got["policy"]["lambda"]["value"] == 7, "per-plugin wins over top-level"
         assert got["policy"]["restart_overhead_K"]["low"] == 1, "top-level wins over the profile"
@@ -231,14 +231,14 @@ def selftest():
         for bad, text in [({"policy": {"lamda": src(value=1)}}, "unknown key 'lamda'"),
                           ({"plugins": {"demo": {"policy": {"lambda": {"value": 1}}}}}, "missing 'source'"),
                           ({"polcy": {}}, "unknown key 'polcy'"), ({"plugins": {"demo": {"policy": {"x": 1}}}}, "unknown key 'x'")]:
-            json.dump(bad, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8"))
+            json.dump(bad, open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n"))
             try:
                 load_profile(plug, proj)
             except ProfileError as e:
                 assert text in str(e) and "policy.json" in str(e), (text, str(e))
             else:
                 raise AssertionError("accepted %s" % text)
-        open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8").write("{not json")
+        open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n").write("{not json")
         try:
             load_profile(plug, proj)
         except ProfileError as e:
@@ -264,11 +264,11 @@ def selftest():
         plug, proj = os.path.join(tmp, "plug"), os.path.join(tmp, "proj")
         os.makedirs(plug)
         os.makedirs(os.path.join(proj, ".murmuration"))
-        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8"))
+        json.dump(profile, open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n"))
         for text, want in [("[]", "expected object"), ("null", "expected object"), ('{"policy": []}', "expected object"),
                            ('{"policy": {"lambda": {"value": NaN, "source": "s"}}}', "NaN is not allowed"),
                            ('{"policy": {}, "policy": {}}', "duplicate key 'policy'")]:
-            open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8").write(text)
+            open(os.path.join(proj, OVERRIDE_PATH), "w", encoding="utf-8", newline="\n").write(text)
             try:
                 load_profile(plug, proj)
             except ProfileError as e:
@@ -276,7 +276,7 @@ def selftest():
             else:
                 raise AssertionError("accepted %s" % text)
         for text in ("[]", "null", '{"name": "a", "name": "b"}'):
-            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8").write(text)
+            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n").write(text)
             try:
                 load_profile(plug)
             except ProfileError as e:
@@ -351,7 +351,17 @@ def research_profile_matches_budget_tables():
     mutated(lambda p: p["policy"]["price_ratios"]["value"].update(rho=0.5))
 
 
+def _utf8_stdio():
+    """Reports are UTF-8 on every OS, whatever the locale (check_text_io.py requires it of every script that ships)."""
+    for stream, extra in ((sys.stdin, {}), (sys.stdout, {"newline": "\n"}), (sys.stderr, {"newline": "\n"})):
+        try:
+            stream.reconfigure(encoding="utf-8", **extra)
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv):
+    _utf8_stdio()
     if argv[1:] == ["--selftest"]:
         return selftest()
     if len(argv) not in (2, 3):

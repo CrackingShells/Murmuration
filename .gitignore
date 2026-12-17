@@ -26,3 +26,4 @@ probes/out/
 # local development marketplace (the published entry lives in Nest)
 .claude-plugin/marketplace.json
 plugins/murmuration/rust/target/
+core/rust/target/
