@@ -10,7 +10,7 @@ Errors: -32700 text that is not JSON, -32600 not a valid request (a batch too: n
 -32603 a defect of ours. A tool that fails, and arguments that do not fit its schema, come back as a result with `isError: true` (the model can read those).
 A notification is never answered. A request before `initialize` gets -32600, except `ping`.
 
-The server is read-only: it opens no file for writing and creates no folder. It never exits on bad input: a line it cannot use gets an error and the next line is read.
+The server is read-only except for the two ledger tools, `ledger_predict` and `ledger_close`, each of which appends records to the lab's ledger (and, for a drift notice, files it where the profile says): every other tool opens no file for writing and creates no folder. It never exits on bad input: a line it cannot use gets an error and the next line is read.
 Bounds: a line over MAX_MESSAGE bytes is skipped to its newline and answered with -32600; a tool result over MAX_RESULT bytes is a tool error; a file a tool reads has its own cap.
 stdout carries protocol messages only: at start fd 1 is moved to stderr for everything else (a stray print, a child process), and the protocol keeps a private copy.
 
@@ -40,7 +40,7 @@ TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TOOL_KEYS = ("name", "title", "description", "inputSchema", "annotations")
 SCHEMA_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items", "enum", "minimum", "maximum", "minLength", "maxLength",
                    "minItems", "maxItems", "pattern", "description", "title", "default"}
-INSTRUCTIONS = "Read-only tools of this plugin: spend per agent, the merged policy with the sources of the project's overrides, and the cost model's prediction for a topology."
+INSTRUCTIONS = "Tools of this plugin: spend per agent and the last cost prediction against its actuals, the merged policy with the sources of the project's overrides, the cost model's prediction for a topology, and the prediction ledger (`ledger_predict` before a level, `ledger_close` after it: the only tools that write, one appended line each)."
 
 PARSE, INVALID, NOT_FOUND, PARAMS, INTERNAL = -32700, -32600, -32601, -32602, -32603
 
@@ -580,7 +580,7 @@ def selftest():
         ok(by[90]["error"]["code"] == INVALID and by[91]["result"] == {}, "before initialize: tools/list is -32600, ping answers")
         ok(by[1]["result"]["protocolVersion"] == "2025-06-18" and by[1]["result"]["serverInfo"]["name"] == "demo" and "tools" in by[1]["result"]["capabilities"], "initialize negotiates and names the server by the profile")
         names = sorted(t["name"] for t in by[2]["result"]["tools"])
-        ok(names == ["cost_predict", "policy_show", "status"], "tools/list names %s" % names)
+        ok(names == ["cost_predict", "ledger_close", "ledger_predict", "policy_show", "status"], "tools/list names %s" % names)
         ok(all(t["inputSchema"]["type"] == "object" and t["description"] for t in by[2]["result"]["tools"]), "each listed tool has a description and an object schema")
         st = by[3]["result"]["structuredContent"]
         ok(by[3]["result"]["content"][0]["type"] == "text" and not by[3]["result"].get("isError"), "tools/call status answers")
@@ -612,6 +612,31 @@ def selftest():
         ok(not r4[1]["result"].get("isError") and r4[1]["result"]["structuredContent"]["agents"] == [] and r4[1]["result"]["structuredContent"]["lab_root"] is None, "status without a lab lists no agents")
         # the server wrote nothing
         ok(tree() == before, "no file or folder was created or changed by any session")
+        # the ledger: predict a level, let the spend state show agents, close it inside and outside the interval; a second close is refused; status shows the last pair
+        proj3 = os.path.join(tmp, "proj3")
+        os.makedirs(os.path.join(proj3, "__demo__"))
+        env3 = dict(env, CLAUDE_PROJECT_DIR=proj3)
+        topo3 = {"sessions": [{"role": "general-purpose", "n": 40, "label": "worker"}]}
+        lp = lambda level: [hello, up, call(2, "ledger_predict", level=level, topology=topo3, prices=prices)]   # noqa: E731
+        r6, _, _ = session(lp("A") + [call(3, "ledger_predict", level="A", topology=topo3, prices=prices), call(4, "ledger_close", level="nope")], env=env3)
+        rp = r6[1]["result"]["structuredContent"]
+        ok(rp["recorded"] and rp["model"].startswith("phase_a_v0+sha256:") and rp["interval"][0] < rp["interval"][1] and r6[2]["result"]["isError"] and "already predicted" in r6[2]["result"]["content"][0]["text"]
+           and r6[3]["result"]["isError"], "ledger_predict records the model's prediction once per level; a second predict and a close with no prediction are tool errors")
+        lo3, hi3 = rp["compared"]["interval"]
+        r7, _, _ = session([hello, up, call(2, "status")], env=env3)
+        st3 = r7[1]["result"]["structuredContent"]["ledger"]["last"]
+        ok(st3["level"] == "A" and st3["closed"] is False and st3["predicted_usd"] == rp["predicted_usd"], "status shows the open prediction")
+        put(os.path.join(proj3, "__demo__", "harness.jsonl"), "\n".join([json.dumps({"event": "start", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "t": "2099-01-01T00:00:00+00:00"}),
+                                                                      json.dumps({"event": "end", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "used": hi3 * 3, "t": "2099-01-01T00:01:00+00:00"}), ""]))
+        r8, _, _ = session([hello, up, call(2, "ledger_close", level="A"), call(3, "ledger_close", level="A"), call(4, "status")], env=env3)
+        rc = r8[1]["result"]["structuredContent"]
+        ok(rc["closed"] and rc["inside"] is False and rc["drift"]["side"] == "above" and rc["drift"]["channel"] in ("ledger", "puzzle") and rc["per_agent"][0]["agent_id"] == "w1" and not rc["missing_agents"] and rc["errors"] == [],
+           "ledger_close takes the actual from the spend state and raises a drift notice above the interval")
+        ok(r8[2]["result"]["isError"] and "already closed" in r8[2]["result"]["content"][0]["text"], "a level closes once")
+        last3 = r8[3]["result"]["structuredContent"]["ledger"]["last"]
+        ok(last3["closed"] and last3["inside"] is False and last3["actual_usd"] == round(hi3 * 3, 6) and last3["drift"], "status shows the last prediction against its actuals and the drift")
+        ok(len(open(os.path.join(proj3, "__demo__", "ledger.jsonl"), encoding="utf-8").read().splitlines()) == 2, "the ledger holds one predict and one close line")
+
         # a failed start: no profile
         r5 = subprocess.run([sys.executable, "-I", os.path.abspath(__file__)], input=b"", capture_output=True, env=dict(env, CLAUDE_PLUGIN_ROOT=os.path.join(tmp, "nowhere")), timeout=60)
         ok(r5.returncode == 2 and r5.stdout == b"" and b"profile.json" in r5.stderr, "a missing profile stops the server at start with exit 2, a message on stderr and nothing on stdout")
@@ -626,14 +651,14 @@ def selftest():
         put(os.path.join(copy_dir, "boom.py"), 'TOOL = {"name": "boom", "description": "Raises.", "inputSchema": {"type": "object"}}\ndef call(a, c):\n    raise KeyError("secret detail")\n')
         put(os.path.join(copy_dir, "zz_dup.py"), 'TOOL = {"name": "echo", "description": "second", "inputSchema": {"type": "object"}}\ndef call(a, c):\n    return {}\n')
         found = discover_tools(copy_dir)
-        ok(sorted(found) == ["boom", "cost_predict", "echo", "policy_show", "status"], "a module dropped in a temp copy adds a tool; broken, unsupported-schema and duplicate-name modules are skipped (%s)" % sorted(found))
+        ok(sorted(found) == ["boom", "cost_predict", "echo", "ledger_close", "ledger_predict", "policy_show", "status"], "a module dropped in a temp copy adds a tool; broken, unsupported-schema and duplicate-name modules are skipped (%s)" % sorted(found))
         ok(sorted(discover_tools()) == names, "the shipped folder is unchanged by that")
         rin = io.BytesIO(hello + up + call(2, "echo", text="hi") + call(3, "echo", text="x" * 30) + call(4, "boom") + req(5, "tools/list"))
         rout = io.BytesIO()
         serve(rin, rout, Context(plug, None, proj), found)
         got = [json.loads(x) for x in rout.getvalue().split(b"\n") if x]
         ok(got[1]["result"]["structuredContent"] == {"text": "hi", "server": "demo"} and got[2]["result"]["isError"] and got[3]["result"]["isError"] and "secret" not in json.dumps(got[3])
-           and len(got[4]["result"]["tools"]) == 5, "the dropped-in tool answers, validates its input, and a tool that raises is an isError result that leaks no detail")
+           and len(got[4]["result"]["tools"]) == 7, "the dropped-in tool answers, validates its input, and a tool that raises is an isError result that leaks no detail")
         # reads are bounded: one helper, regular files only, linear duplicate-key check
         t0 = time.time()
         ok(len(profile_mod.read_json(big)) == 70000 and time.time() - t0 < 1.0, "a 70,000-key file under the cap is read and checked for duplicates within a second (%.2f s)" % (time.time() - t0))
