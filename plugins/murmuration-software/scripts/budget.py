@@ -1058,7 +1058,7 @@ def selftest():
                 return scan(f)
 
             def step(data, label, mode="ab"):
-                with open(f, mode) as fh:
+                with (open(f, "ab") if mode == "ab" else open(f, "wb")) as fh:
                     fh.write(data.encode("utf-8"))
                 got = scan_agent(tmp, "a1", f)
                 assert got == cold(), (label, got, cold())
@@ -1111,7 +1111,7 @@ def selftest():
             assert read_next()[0] == os.path.getsize(f) and scan_agent(tmp, "a1", f) == cold()
             os.unlink(scan_path(tmp, "a1"))   # no state
             assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1")
-            with open(scan_path(tmp, "a1"), "w", encoding="utf-8") as fh:   # an older format
+            with open(scan_path(tmp, "a1"), "w", encoding="utf-8", newline="\n") as fh:   # an older format
                 fh.write('{"v": 0}')
             assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold()
             # a transcript rewritten in place (same inode, same size, then grown) is read again, and the cold read is saved
@@ -1138,7 +1138,7 @@ def selftest():
                                 ("tailcrc", lambda d: d.update(tailcrc=d["tailcrc"] ^ 1)), ("bincrc", lambda d: d.update(bincrc=d["bincrc"] ^ 1)), ("dev", lambda d: d.update(dev=None))]:
                 d = json.loads(good)
                 edit(d)
-                open(scan_path(tmp, "a1"), "w", encoding="utf-8").write(json.dumps(d))
+                open(scan_path(tmp, "a1"), "w", encoding="utf-8", newline="\n").write(json.dumps(d))
                 assert (scan_load(tmp, "a1") is None) == (label != "tailcrc"), label   # the window is checked against the file, not at load
                 assert scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1") and read_next()[0] == 0, label
             # a .bin zeroed at the same length is not trusted
