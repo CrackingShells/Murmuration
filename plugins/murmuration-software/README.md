@@ -1,7 +1,8 @@
 # Murmuration Software (plugin)
 
 > [!WARNING]
-> Work in progress (the family's level 2). Agents, budgets and hooks are verified on Claude Code only.
+> Work in progress. Verified on Claude Code with scripted hook payloads (`scripts/e2e_family.py`); no live
+> project has run it yet.
 
 A software team for coding agents: a lead who designs, writes the roadmap and integrates; implementers
 who build one roadmap leaf each in its own worktree; a reviewer per leaf; a scout for design-time
@@ -9,6 +10,28 @@ retrieval. The procedure is the `build-loop` skill; policy numbers are in `profi
 source. The plugin shares its hooks, cost model and skills with the research plugin (`murmuration-research`)
 through the repository's `core/`, vendored into `scripts/`, `rust/` and `skills/`
 (`python3 -I scripts/vendor_core.py`; `.core-manifest.json` lists what is vendored).
+
+## Install and start
+
+The plugin is not listed in Nest yet. From a clone of this repository, load it for a session:
+
+```bash
+claude --plugin-dir Murmuration/plugins/murmuration-software
+```
+
+In the project's root folder:
+
+1. Create `__roadmap__/`. The hooks act only in a project that has it; elsewhere they do nothing.
+2. Start the lead: `claude --agent murmuration-software:lead`, or add `"agent": "murmuration-software:lead"`
+   to `.claude/settings.local.json` so every session there opens as the lead. Give it the request in your
+   own words; it reads the `build-loop` skill, designs, writes the roadmap and dispatches.
+3. Records go to `__instrumenta__/`: `agents.jsonl` (every agent started), `leaves.jsonl` (worktrees),
+   `harness.jsonl` (budget notes, hand-offs, restarts), `handoffs/` (the lead's notes) and the prediction ledger.
+4. To change a policy value (λ, the hand-off size, `lead.continuity`, a role's calibration) for this
+   project only, put it in `.murmuration/policy.json`; the `policy_show` MCP tool lists every value, its
+   source and whether the project overrides it.
+
+## Roles
 
 | Role | Model | Budget | Does |
 |:--|:--|:--|:--|
@@ -65,7 +88,7 @@ edits are by hand and a regeneration would drop them: the `com.openai` `hooks` p
 `.claude-plugin/mcp.json` (the spec has no key for a Claude-only argument). The marketplace entry lives
 in the CrackingShells Nest hub, so no marketplace file is written here.
 
-`claude plugin validate` passes. `check_plugin.py` reports 18 findings, all kept on purpose:
+`claude plugin validate` passes. `check_plugin.py` reports findings in three classes, all kept on purpose:
 
 - MCP `args` carry `${PLUGIN_ROOT}` (Agent Plugins 1.0, which the specification allows in `args`) and
   `${CLAUDE_PLUGIN_ROOT}` (Claude Code), so the launch differs per ecosystem. The server is a script
