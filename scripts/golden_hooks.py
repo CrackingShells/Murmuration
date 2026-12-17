@@ -27,9 +27,10 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration")
 GOLDEN = os.path.join(REPO, "core", "tests", "golden")
-HOOKS = ("budget", "handback", "resume_brief", "user_words")
+HOOKS = ("budget", "handback", "resume_brief", "user_words", "git_guard")
 STATES = "profile_states"
-BINARY_HOOKS = ("budget", "handback")
+BINARY_HOOKS = ("budget", "handback", "git_guard")
+EQUAL = (STATES, "git_guard")   # the groups on which the binary must equal the Python hooks
 T0 = 1781000000.0   # the clock of the first step; a step names its own offset
 
 
@@ -81,6 +82,38 @@ def raw(text):
 SOFT = {"name": "soft", "prefix": "soft:", "marker": "__soft__", "store": "__soft_store__", "scratch": "__soft_scratch__", "resume_brief": "none",
         "other_role": {"budget_usd": 0.5, "time_min": 4, "source": "golden"},
         "roles": {"scribe": {"budget_usd": 4, "time_min": 12, "model": "sonnet", "handback_check": "report"}, "critic": {"budget_usd": 1, "time_min": 6, "model": "sonnet", "handback_check": "none"}}}
+
+
+GIT_DIRTY = {".git/HEAD": "ref: refs/heads/main\n", ".git/objects/.keep": "", ".git/refs/heads/.keep": "", "a.txt": "changed\n"}   # a repository with an untracked file: dirty
+GIT_CLEAN = {".git/HEAD": "ref: refs/heads/main\n", ".git/objects/.keep": "", ".git/refs/heads/.keep": ""}
+
+
+def git_guard_scenarios():
+    """The git guard on real PreToolUse payloads: each denied form, its safe form, other tools and events, and a tree git cannot read."""
+    def bash(command, **more):
+        return step("git_guard", dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command=command), **more))
+    denied = ["git checkout -- a.txt", "git restore .", "git stash", "git -C . stash push -m x", "cd . && git restore a.txt", "/usr/bin/git checkout .", "g'i't stash",
+              "GIT_DIR=.git git rebase -x true main", "git -c a=b config k v", "git -c alias.x=restore x .", "bash -c 'git stash'", "git rebase --exec true main", "git config --add a.b c",
+              "GIT=git; $GIT stash", "g${E}it stash", "$'\\x67it' stash", "git $S", "echo $(git stash)", "git --git-dir=.git --work-tree=. restore ."]
+    safe = ["git status", "git stash list", "git restore --staged a.txt", "git checkout -b topic", "env -u GIT_DIR -u GIT_WORK_TREE git rebase -x true main", "git config --get user.name",
+            "git log --oneline", "ls -la", "echo hello", "git commit -m 'git stash'", "make test", ""]
+    out = {}
+    out["denied_in_a_dirty_tree"] = lab(GIT_DIRTY, [bash(c) for c in denied])
+    out["safe_forms_in_a_dirty_tree"] = lab(GIT_DIRTY, [bash(c) for c in safe])
+    out["clean_tree"] = lab(GIT_CLEAN, [bash(c) for c in ("git stash", "git restore a.txt", "git checkout -- a.txt", "git rebase -x true main", "git config k v", "git push")])
+    out["not_a_repository"] = lab({}, [bash(c) for c in ("git stash", "git restore .", "git checkout -- x", "git status")])
+    sub = dict(agent_id="a1", agent_type="soft:implementer")
+    out["subagent_push"] = lab(GIT_CLEAN, [bash("git push origin main", **sub), bash("git push origin main"), bash("git -c alias.p=push p", **sub), bash("git status", **sub),
+                                           step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}"), **sub)),
+                                           step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}")))])
+    out["mcp_git_tools"] = lab(GIT_DIRTY, [step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_" + n, tool_input=ti))
+                                           for n, ti in (("stash", {}), ("stash", dict(mode="list")), ("restore", dict(path="{LAB}")), ("status", {}), ("commit", dict(message="x")))])
+    out["other_events"] = lab(GIT_DIRTY, [step("git_guard", e) for e in (
+        dict(hook_event_name="PostToolUse", tool_name="Bash", tool_input=dict(command="git stash")), dict(hook_event_name="PreToolUse", tool_name="Read", tool_input=dict(file_path="git stash")),
+        dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input="git stash"), dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command=5)),
+        dict(hook_event_name="PreToolUse", tool_name=7, tool_input=dict(command="git stash")), dict(hook_event_name="SessionStart"))]
+        + [step("git_guard", t) for t in ("not json", "", "[]", "null", "{")])
+    return out
 
 
 def build():
@@ -298,6 +331,7 @@ def extra():
 
 
 PAYLOADS = build()
+PAYLOADS["git_guard"].update(git_guard_scenarios())
 EXTRA = extra()
 GROUPS = dict(PAYLOADS, **{STATES: EXTRA})
 
@@ -333,8 +367,8 @@ def snapshot(lab_path, plug=None):
 
 
 def child_env(extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION")) and k not in ("PYTHONPATH", "PYTHONHOME")}
-    env.update(TZ="UTC", **extra)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_")) and k not in ("PYTHONPATH", "PYTHONHOME")}
+    env.update(TZ="UTC", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, **extra)
     return env
 
 
@@ -436,9 +470,10 @@ def check(with_binary):
                     bad.append("%s/%s/%s: %s" % (hook, name, runner, first_difference(then, now)))
         missing = set(want) - set(runs)
         bad += ["%s/%s: golden without a scenario" % (hook, m) for m in sorted(missing)]
-    for name, by_runner in got[STATES].items():   # the binary and the Python hooks are one behaviour: on every profile state they print and write the same
-        if "binary" in by_runner and dump(by_runner["binary"]) != dump(by_runner["python"]):
-            bad.append("%s/%s: binary and python differ: %s" % (STATES, name, first_difference(by_runner["python"], by_runner["binary"])))
+    for group in EQUAL:   # the binary and the Python hooks are one behaviour: on every profile state and every hook of EQUAL they print and write the same
+        for name, by_runner in got[group].items():
+            if "binary" in by_runner and dump(by_runner["binary"]) != dump(by_runner["python"]):
+                bad.append("%s/%s: binary and python differ: %s" % (group, name, first_difference(by_runner["python"], by_runner["binary"])))
     for line in bad:
         print("FAIL", line)
     print("FAIL" if bad else "PASS", "golden_hooks", len(bad), "differences")

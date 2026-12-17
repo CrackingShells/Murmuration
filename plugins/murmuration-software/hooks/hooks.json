@@ -84,6 +84,19 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash|mcp__.*__git_(push|stash|restore)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "args": [
+              "git_guard"
+            ],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [

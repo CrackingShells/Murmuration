@@ -4,7 +4,7 @@
 //! murmuration --version
 //! ```
 //!
-//! murmuration budget    the port of scripts/budget.py; murmuration handback    the port of scripts/handback.py.
+//! murmuration budget    the port of scripts/budget.py; murmuration handback    the port of scripts/handback.py; murmuration git_guard    the lean front of scripts/git_guard.py.
 //! An event the port does not model is handed to the Python script (`$CLAUDE_PLUGIN_ROOT/scripts/run_hook.py`) before anything is written.
 //! `--version` prints the release `MURMURATION_VERSION` named at compile time (CI sets it before the build), else `(unreleased build)`.
 
@@ -12,6 +12,7 @@
 #![deny(warnings)]
 
 mod budget;
+mod git_guard;
 mod handback;
 mod hook;
 mod json;
@@ -76,10 +77,10 @@ fn run_hook(which: &'static str) -> ExitCode {
         let Ok(event) = json::loads(&s) else {
             return Ok(None);
         };
-        if which == "budget" {
-            budget::run(&event)
-        } else {
-            handback::run(&event)
+        match which {
+            "budget" => budget::run(&event),
+            "git_guard" => git_guard::run(&event),
+            _ => handback::run(&event),
         }
     });
     match worker.map(std::thread::JoinHandle::join) {
@@ -98,6 +99,7 @@ fn main() -> ExitCode {
     match args.next().as_deref() {
         Some("budget") => run_hook("budget"),
         Some("handback") => run_hook("handback"),
+        Some("git_guard") => run_hook("git_guard"),
         Some("--version" | "-V") => {
             // not CARGO_PKG_VERSION: the release bump rewrites plugin.json only, so CI stamps the version it is about to cut
             let version = option_env!("MURMURATION_VERSION").filter(|v| !v.is_empty());
@@ -105,7 +107,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("usage: murmuration budget | handback | --version");
+            eprintln!("usage: murmuration budget | handback | git_guard | --version");
             ExitCode::from(2)
         }
     }
