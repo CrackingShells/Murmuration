@@ -30,7 +30,7 @@ so a host without subagents reads the same file.
 3. **Roadmap.** Decompose with the `managing-roadmaps` skill. Depth is order, siblings run in
    parallel; mark [REVIEW] leaves.
 4. **Per level.**
-   - Dispatch the level's implementers as background subagents, one worktree per leaf. Each brief
+   - Dispatch the level's implementers as background subagents, one worktree per leaf, created with `/leaf new` (it prints the `CARGO_TARGET_DIR` to put in the brief). Each brief
      follows `brief-contract`: goal, decisions, constraints, done-when; colgrep to locate code;
      files only as artefacts or contracts. Workers run without a turn limit (`worker.turn_limit`).
    - Start one reviewer per [REVIEW] leaf when its implementer reports (`reviewers.per_leaf`). Add a
@@ -43,7 +43,7 @@ so a host without subagents reads the same file.
    to work around a defect. Format: `references/reviewer.md`; parser: `scripts/verdict.py` (vendored from `core/python/`).
 6. **Integrate.** For each accepted leaf: rebase onto the integration tip, re-verify the gates,
    then `git merge --no-ff`. Never push unless asked.
-7. **Cleanup.** Remove the worktrees, branches, scratch files and processes you created, per level.
+7. **Cleanup.** `/leaf done` each merged leaf (worktree, branch, target dir); `/leaf list` shows leftovers. Remove the scratch files and processes you created, per level.
 
 ## Hand-off
 

@@ -67,6 +67,7 @@
   "scripts/cost_model/selftest.py": "af22d2305f461bd1c60c8b14d78d45b1ed08f69eeb31a5214cb3a194099819f1",
   "scripts/handback.py": "fde41ad4bf65d3774377f5d1f24ad0942ca1b78f44a0aac25b7dc2f761ad2e15",
   "scripts/install_binary.py": "c942fa02b7d4004391f3dfd5f24d8aa5f976349d667e66d171e477d8e9cf7523",
+  "scripts/leaf.py": "9093737600f327af12e12a3a79aa204d242f6cde8513a5c98c7abc263c7c6556",
   "scripts/mcp_server.py": "e00799f2e3ded1429b08fb80d33140b16238ef74142e210a25d7b43c10877740",
   "scripts/mcp_tools/__init__.py": "4c3ac5530af345459bda1c8f7a44378408b269cf31e88876e33ccf3a2855ea84",
   "scripts/mcp_tools/cost_predict.py": "193bff64ad48f0d076c6bb53c594c5cdbb00736e64ada889a9ec148a1299de2e",
