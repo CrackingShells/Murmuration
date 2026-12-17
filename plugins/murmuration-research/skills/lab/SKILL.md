@@ -89,4 +89,27 @@ Report the script's output in a few lines, then:
   `__statera__/user_words.md` and decide whether it changes the current wave. Otherwise a new
   session in this folder will pick it up.
 
+## 4. An agent line from before the rename
+
+The plugin was called `murmuration` before it became `murmuration-research`. A lab made then may hold
+`"agent": "murmuration:research-pi"` in `.claude/settings.local.json`. It still works for one release;
+the script reports it, in its output, whenever it runs, and never rewrites it unasked.
+
+If the script's output reports that line, show the user the exact change and ask whether to make
+it:
+
+> `.claude/settings.local.json`: `"agent": "murmuration:research-pi"` becomes
+> `"agent": "murmuration-research:research-pi"`. That one string changes and nothing else in the
+> file. Shall I rewrite it?
+
+Wait for the answer. Only on a clear yes run:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/lab_init.py" --migrate </dev/null
+```
+
+and report its one line. On no, or no answer, change nothing and do not ask again in this run. A
+shared `.claude/settings.json` that holds the old line is never rewritten; tell the user to change it
+themselves. The new name takes effect in a new session.
+
 Do not start the research yourself.

@@ -6,6 +6,8 @@ The question is read from stdin (so any text is safe to pass).
     lab_init.py [--project DIR]   initialize the lab if `__statera__/` is missing, otherwise
                                   append the question to `__statera__/user_words.md` and restore
                                   any missing deny rules in `.claude/settings.local.json`
+    lab_init.py --migrate         also (or, with no question on stdin, only) rewrite the `agent` line that names
+                                  the plugin before its rename; see below
     lab_init.py --selftest        check the script on a temporary project
 
 The project directory is --project, else CLAUDE_PROJECT_DIR, else the current directory.
@@ -30,9 +32,15 @@ The lab never sets the main-thread `"agent"`, on init or on append: the user cho
 opens as the research PI. An `agent` that is already in `.claude/settings.local.json` or in
 `.claude/settings.json`, whatever it names, is left exactly as it is (and mentioned in the notes).
 After an init the script prints the two ways to open as the PI: the line
-`"agent": "murmuration:research-pi"` to add to `.claude/settings.local.json`, or starting
-`claude --agent murmuration:research-pi` (with `--plugin-dir <plugin root>` after it when the plugin is
+`"agent": "murmuration-research:research-pi"` to add to `.claude/settings.local.json`, or starting
+`claude --agent murmuration-research:research-pi` (with `--plugin-dir <plugin root>` after it when the plugin is
 loaded from a folder and not installed). Shared settings are never written.
+
+The plugin was called `murmuration` before its rename, so a lab made then may hold `"agent": "murmuration:research-pi"`.
+The script reports that line, on every run, and does not change it. With `--migrate` it rewrites that one string
+in `.claude/settings.local.json` to `murmuration-research:research-pi` and nothing else: every other byte of the
+file stays as it was (key order, spacing, line endings). Only a top-level `agent` equal to the old name is
+touched; the shared `.claude/settings.json` never is. The `/lab` skill asks the user before it passes `--migrate`.
 
 Exit status: 0 done, 2 no question given, 3 `.claude/settings.local.json` exists but is not a JSON object,
 4 a folder above the project already holds a lab (nothing is created).
@@ -52,7 +60,8 @@ import user_words  # noqa: E402  (a sibling script: one writer for the user's wo
 
 PLUGIN_ROOT = os.path.dirname(HERE)
 TEMPLATES = os.path.join(PLUGIN_ROOT, "skills", "research-loop", "templates")
-AGENT = "murmuration:research-pi"
+AGENT = "murmuration-research:research-pi"
+OLD_AGENT = "murmuration:research-pi"   # the PI before the plugin was renamed; `prefix_aliases` keeps its agents budgeted for one release
 DENY = ["Bash(pkill:*)", "Bash(killall:*)"]
 LOCAL_SETTINGS = os.path.join(".claude", "settings.local.json")
 SHARED_SETTINGS = os.path.join(".claude", "settings.json")
@@ -155,7 +164,13 @@ def merge_settings(data, shared=None):
     notes = []
     current = data.get("agent")
     other = (shared or {}).get("agent")
-    if current not in (None, "") and current != AGENT:
+    if current == OLD_AGENT:
+        notes.append('the existing "agent": "%s" names the plugin before its rename; it still works for one release, '
+                     'and the rewrite to "%s" (that one string, nothing else) is applied by `lab_init.py --migrate`' % (OLD_AGENT, AGENT))
+    elif other == OLD_AGENT and current in (None, ""):
+        notes.append('the shared "agent": "%s" in .claude/settings.json names the plugin before its rename; it is '
+                     'shared, so it is never rewritten here: change it to "%s" yourself' % (OLD_AGENT, AGENT))
+    elif current not in (None, "") and current != AGENT:
         notes.append('kept the existing "agent": "%s" as it is (the lab does not set it; to open as the PI, '
                      'start `claude --agent %s`)' % (current, AGENT))
     elif current in (None, "") and other not in (None, "", AGENT):
@@ -333,6 +348,51 @@ def enclosing_lab(root):
             return folder
 
 
+def agent_value_span(text):
+    """(start, end) of the string value of the top-level `agent` key in the JSON object `text`, or None when there is none or it is not a string.
+    Walks the object with the decoder's own scanners, so a nested `agent` key, or the word inside another string, is never taken; of a repeated key the last counts, as in `json.loads`."""
+    decoder, scan = json.JSONDecoder(), json.decoder.scanstring
+
+    def skip(i):
+        while i < len(text) and text[i] in " \t\r\n":
+            i += 1
+        return i
+    i, span = skip(0), None
+    assert text[i] == "{"
+    i = skip(i + 1)
+    while text[i] != "}":
+        key, i = scan(text, i + 1)
+        i = skip(i)
+        assert text[i] == ":"
+        i = skip(i + 1)
+        value, end = decoder.raw_decode(text, i)
+        if key == "agent":
+            span = (i, end) if isinstance(value, str) else None
+        i = skip(end)
+        if text[i] == ",":
+            i = skip(i + 1)
+    return span
+
+
+def migrate_agent_line(root):
+    """Rewrite `"agent": "murmuration:research-pi"` in `.claude/settings.local.json` to the plugin's current name, changing only that string's bytes.
+    Returns a list of notes (empty when there is nothing to rewrite). Raises ValueError when the file is not a JSON object."""
+    path = os.path.join(root, LOCAL_SETTINGS)
+    if read_settings(path).get("agent") != OLD_AGENT:   # also the check that the file is a JSON object
+        return []
+    with open(path, encoding="utf-8", newline="") as fh:
+        text = fh.read()
+    span = agent_value_span(text)
+    if span is None or json.loads(text[span[0]:span[1]]) != OLD_AGENT:
+        return []
+    new = text[:span[0]] + json.dumps(AGENT) + text[span[1]:]
+    assert json.loads(new) == dict(json.loads(text), agent=AGENT)   # nothing but the one value moved
+    with open(path + ".tmp", "w", encoding="utf-8", newline="") as fh:
+        fh.write(new)
+    os.replace(path + ".tmp", path)
+    return ['.claude/settings.local.json: rewrote "agent": "%s" to "%s" (the one string; the rest of the file is as it was)' % (OLD_AGENT, AGENT)]
+
+
 def restore_settings(root):
     """Merge the lab's deny rules into `.claude/settings.local.json` if any is missing (never `agent`).
 
@@ -355,15 +415,18 @@ def restore_settings(root):
     return [".claude/settings.local.json: " + n for n in notes]
 
 
-def run(root, question, index=True):
+def run(root, question, index=True, migrate=False):
     """Initialize or append. Returns (mode, what was done). Raises NestedLab inside another lab.
+
+    With `migrate`, the `agent` line that names the plugin before its rename is rewritten first (see `migrate_agent_line`); without it the line is only reported.
 
     With a lab already present the question is appended and any missing personal settings are
     restored (a clone of the project, or a deleted settings file, has none), and so are the lab's
     `.ignore` and `.gitattributes` blocks.
     """
+    moved = migrate_agent_line(root) if migrate else []   # before anything else: invalid settings stop here, and the notes below read the new line
     if os.path.isdir(os.path.join(root, "__statera__")):
-        notes = restore_settings(root)  # before writing anything: invalid settings stop here
+        notes = moved + restore_settings(root)
         if not os.path.isdir(os.path.join(root, "__instrumenta__")):
             os.makedirs(os.path.join(root, "__instrumenta__"))
             notes.append("created __instrumenta__/")
@@ -377,7 +440,7 @@ def run(root, question, index=True):
     parent = enclosing_lab(root)
     if parent:
         raise NestedLab(parent)
-    return "init", initialize(root, question, index=index)
+    return "init", moved + initialize(root, question, index=index)
 
 
 def selftest():
@@ -588,12 +651,55 @@ def selftest():
         assert json.loads(load(os.path.join(other, LOCAL_SETTINGS)))["agent"] == "mine"
         assert any("kept the existing" in d for d in done), done
         # An `agent` already there, whatever it names, leaves the file byte for byte when nothing else is missing.
-        for name in ("mine", AGENT):
+        for name in ("mine", AGENT, OLD_AGENT):
             odd_text = '{ "agent":"%s",\n\t"permissions": {"deny": ["Bash(pkill:*)", "Bash(killall:*)"]} }' % name
             with open(os.path.join(other, LOCAL_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(odd_text)
             run(other, "again " + name)
             assert load(os.path.join(other, LOCAL_SETTINGS)) == odd_text, name
+        # The agent line of a lab made before the rename: reported, never rewritten unless `migrate`; then only that string changes.
+        mig = os.path.join(tmp, "mig")
+        os.makedirs(os.path.join(mig, ".claude"))
+        os.makedirs(os.path.join(mig, "__statera__"))   # a lab made before the rename: the run appends, and rewrites nothing in the settings but the one value
+        os.makedirs(os.path.join(mig, "__instrumenta__"))
+        mig_file = os.path.join(mig, LOCAL_SETTINGS)
+        tail = '"x": {"agent": "%s"}, "note": "agent %s", "permissions": {"deny": ["Bash(pkill:*)", "Bash(killall:*)"]}' % (OLD_AGENT, OLD_AGENT)
+        for eol in ("\n", "\r\n"):
+            before = '{ "x0":1,%s"agent" :%s  "%s" ,%s%s }%s' % (eol, eol, OLD_AGENT, eol, tail, eol)
+            for flag in (False, True):
+                with open(mig_file, "w", encoding="utf-8", newline="") as fh:
+                    fh.write(before)
+                _, done = run(mig, "q " + eol, migrate=flag)
+                after = open(mig_file, encoding="utf-8", newline="").read()
+                if flag:
+                    assert after == before.replace('"agent" :%s  "%s"' % (eol, OLD_AGENT), '"agent" :%s  "%s"' % (eol, AGENT)), repr(after)
+                    assert any("rewrote" in d for d in done) and not any("before its rename" in d for d in done), done
+                    assert run(mig, "q again " + eol, migrate=True)[1] and open(mig_file, encoding="utf-8", newline="").read() == after, "a second --migrate changes nothing"
+                else:
+                    assert after == before, ("reported, not rewritten", before, after, done)
+                    assert any("names the plugin before its rename" in d and "--migrate" in d for d in done), done
+        assert agent_value_span('{"a": {"agent": "x"}}') is None and agent_value_span('{"agent": 3}') is None and agent_value_span("{}") is None
+        assert migrate_agent_line(os.path.join(tmp, "no such folder")) == [], "no settings file, nothing to rewrite"
+        with open(mig_file, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write('{"agent": "mine", "x": {"agent": "%s"}}' % OLD_AGENT)
+        assert migrate_agent_line(mig) == [] and OLD_AGENT in open(mig_file, encoding="utf-8").read(), "another agent, and a nested key, stay"
+        with open(mig_file, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("[1]")
+        try:
+            migrate_agent_line(mig)
+            raise AssertionError("not an object")
+        except ValueError:
+            pass
+        with open(mig_file, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write('{"agent": "%s"}' % OLD_AGENT)
+        shared_only = os.path.join(tmp, "shared_only")
+        os.makedirs(os.path.join(shared_only, ".claude"))
+        with open(os.path.join(shared_only, SHARED_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write('{"agent": "%s"}' % OLD_AGENT)
+        assert migrate_agent_line(shared_only) == [] and open(os.path.join(shared_only, SHARED_SETTINGS), encoding="utf-8").read() == '{"agent": "%s"}' % OLD_AGENT
+        _, done = run(shared_only, "q")
+        assert any("shared" in d and "never rewritten" in d for d in done), done
+        assert open(os.path.join(shared_only, SHARED_SETTINGS), encoding="utf-8").read() == '{"agent": "%s"}' % OLD_AGENT
         team = os.path.join(tmp, "team")
         os.makedirs(os.path.join(team, ".claude"))
         with open(os.path.join(team, SHARED_SETTINGS), "w", encoding="utf-8", newline="\n") as fh:
@@ -658,11 +764,11 @@ def selftest():
         os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(tmp, "cfg")
         try:
             assert not plugin_is_installed(PLUGIN_ROOT)
-            cached = os.path.join(tmp, "cfg", "plugins", "cache", "market", "murmuration", "0.1.0")
+            cached = os.path.join(tmp, "cfg", "plugins", "cache", "market", "murmuration-research", "0.1.0")
             os.makedirs(cached)
             assert plugin_is_installed(cached)
             # a project-scope install from the marketplace `cracking-shells` sits in the same store
-            shells = os.path.join(tmp, "cfg", "plugins", "cache", "cracking-shells", "murmuration", "0.1.0")
+            shells = os.path.join(tmp, "cfg", "plugins", "cache", "cracking-shells", "murmuration-research", "0.1.0")
             os.makedirs(shells)
             assert plugin_is_installed(shells)
             for where in (cached, shells):
@@ -710,12 +816,17 @@ def main(argv):
             print("lab_init.py: --project needs a directory", file=sys.stderr)
             return 2
         root = argv[i + 1]
-    question = sys.stdin.read().strip()
-    if not question:
+    migrate = "--migrate" in argv
+    question = "" if migrate and sys.stdin.isatty() else sys.stdin.read().strip()
+    if not question and not migrate:
         print("lab_init.py: no question given on stdin", file=sys.stderr)
         return 2
     try:
-        mode, done = run(root, question)
+        if not question:   # --migrate alone: the rewrite, and nothing else
+            for line in migrate_agent_line(root) or ["no `agent` line naming the plugin before its rename in .claude/settings.local.json; nothing rewritten"]:
+                print(line)
+            return 0
+        mode, done = run(root, question, migrate=migrate)
     except NestedLab as nested:
         print("lab_init.py: a lab already exists in %s (it holds __statera__/), so no lab is created in %s. "
               "Run /lab from %s, or start Claude Code there." % (nested.parent, os.path.abspath(root), nested.parent),
