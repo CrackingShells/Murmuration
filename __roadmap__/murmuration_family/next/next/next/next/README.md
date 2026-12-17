@@ -15,6 +15,7 @@ Every end-to-end check of the plan passes on the integrated branch, with results
 
 ## Gotchas
 - Install checks use a temporary `CLAUDE_CONFIG_DIR`, never the user's own configuration.
+- Deviation (coordinator, 2026-12-17): the `check_plugin.py` half of the install gate cannot pass as worded. The family launches hooks with `python3` or the data-folder binary rather than `uv run`, and uses Claude Code's `PostToolBatch`, on purpose; the four flagged classes are recorded in `04-verification_v0.md`, and the loader install half passes. No live model session was run: gates 2-4 use scripted hook payloads.
 
 ## Status
 ```mermaid
