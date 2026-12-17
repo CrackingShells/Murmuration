@@ -524,6 +524,107 @@ def claim_by_id(root, aid):
     return (rec, False, None) if isinstance(rec, dict) else None
 
 
+HANDOFF_TAIL = 1 << 20   # bytes of the main transcript's end read for the latest context size
+HANDOFF_NOTICE = ("Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, "
+                  "run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.")
+
+
+def read_policy_file(path):
+    """The parsed JSON file at `path` as profile.py reads it (BOM dropped, a duplicate key or NaN refused), or None for any problem."""
+    try:
+        with open(path, "rb") as fh:
+            return handback.loads_strict(fh.read().decode("utf-8-sig"))
+    except Exception:
+        return None
+
+
+def lead_policy(root):
+    """(continuity, handoff_at) of the merged policy: the plugin profile, then the project's `.murmuration/policy.json` `policy`, then its `plugins.<name>.policy`.
+    A later layer wins; an entry whose value is not valid for its key is skipped, so the layer below stands. None for a key no layer gives, and for both when the profile cannot be read."""
+    plug = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    prof = read_policy_file(os.path.join(plug, "profile.json")) if plug else None
+    if not isinstance(prof, dict):
+        return None, None
+    layers = [prof.get("policy")]
+    over = read_policy_file(os.path.join(root, ".murmuration", "policy.json"))
+    if isinstance(over, dict):
+        plugins = over.get("plugins")
+        mine = plugins.get(prof.get("name")) if isinstance(plugins, dict) and isinstance(prof.get("name"), str) else None
+        layers += [over.get("policy"), mine.get("policy") if isinstance(mine, dict) else None]
+    cont = at = None
+    for layer in layers:
+        if not isinstance(layer, dict):
+            continue
+        entry = layer.get("lead.continuity")
+        if isinstance(entry, dict) and entry.get("value") in ("handoff", "compact") and isinstance(entry.get("value"), str):
+            cont = entry["value"]
+        entry = layer.get("lead.handoff_at")
+        v = entry.get("value") if isinstance(entry, dict) else None
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            try:
+                if 0 < float(v) < float("inf") and not (isinstance(v, int) and abs(v) >= 1 << 63):
+                    at = v
+            except OverflowError:
+                pass
+    return cont, at
+
+
+def context_tokens(path):
+    """The main thread's latest context size: input + cache read + cache write tokens of the last assistant request in the last HANDOFF_TAIL bytes of the transcript
+    (a sidechain, a synthetic and an all-zero record do not count). None when there is none."""
+    try:
+        with open(path, "rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            start = max(0, size - HANDOFF_TAIL)
+            fh.seek(start)
+            data = fh.read()
+    except OSError:
+        return None
+    if start:
+        data = data[data.find(b"\n") + 1:] if b"\n" in data else b""   # the first line of a tail is cut
+    for line in reversed(data.split(b"\n")):
+        if b'"usage"' not in line:
+            continue
+        try:
+            rec = loads(line.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        msg = rec.get("message")
+        use = msg.get("usage") if isinstance(msg, dict) else None
+        if rec.get("type") != "assistant" or rec.get("isSidechain") or not isinstance(use, dict) or msg.get("model") == "<synthetic>":
+            continue
+        total = sum(v for v in (use.get(k) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) if isinstance(v, int) and not isinstance(v, bool))
+        if total > 0:
+            return total
+    return None
+
+
+def handoff_notice(event, root):
+    """Main thread, PostToolBatch: once per session, when the context size has reached `lead.handoff_at` and `lead.continuity` is `handoff`, one notice
+    and one `handoff` line in harness.jsonl: session_id, context_tokens, handoff_at, continuity. Nothing at all in `compact` mode."""
+    sid, path = event.get("session_id"), event.get("transcript_path")
+    if not (isinstance(sid, str) and safe_id(sid) and isinstance(path, str) and path):
+        return None
+    cont, at = lead_policy(root)
+    if cont != "handoff" or at is None:
+        return None
+    mark = os.path.join(root, handback.hook_profile()["store"], handback.HARNESS, "handoff-%s.done" % sid)   # not made until it fires: a quiet batch leaves nothing behind
+    if os.path.exists(mark):
+        return None
+    used = context_tokens(path)
+    if used is None or used < at:
+        return None
+    try:
+        handback.harness_dir(root)
+        os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | handback.BINARY))
+    except OSError:
+        return None   # another call of this batch won the marker
+    handback.log_line(root, dict(event="handoff", session_id=sid, context_tokens=used, handoff_at=at, continuity=cont))
+    return reply("PostToolBatch", additionalContext=HANDOFF_NOTICE)
+
+
 def handle(event, now=None):
     """The hook's answer (a dict to print) or None. Writes state and log lines as a side effect."""
     root = handback.lab_root(event)
@@ -532,6 +633,8 @@ def handle(event, now=None):
         return dispatch(event, root, now)
     if root and kind == "PostToolUse" and event.get("tool_name") in ("Agent", "Task") and not event.get("agent_id"):
         return bind(event, root, now)
+    if root and kind == "PostToolBatch" and not event.get("agent_id"):
+        return handoff_notice(event, root)
     role = role_of(event)
     if not role or not root:
         return None
@@ -1194,6 +1297,47 @@ def selftest():
                                   input=json.dumps(dict(cwd=tmp, hook_event_name="SubagentStart", agent_id="q1", agent_type="x:a", transcript_path=os.path.join(tmp, "s.jsonl"))))
             assert proc.returncode == 0 and "USD 1.00 and 2 minutes" in proc.stdout, (label, proc.stdout, proc.stderr)
             assert [json.loads(x)["event"] for x in open(os.path.join(tmp, "__m__", "harness.jsonl"), encoding="utf-8")] == ["start"], label
+    # the lead's hand-off notice: below, at and above lead.handoff_at; once per session; silent in compact mode; the project override decides both keys; the tail of a long transcript
+    notice_of = lambda answer: answer["hookSpecificOutput"]["additionalContext"]
+
+    def lead_at(cont, at, over=None, ctx=0, sid="s1", tail=None):
+        """Fire a main-thread PostToolBatch at a lab whose plugin profile has this policy; the notice text or None, then the harness log's handoff lines."""
+        with tempfile.TemporaryDirectory() as lab, tempfile.TemporaryDirectory() as plug:
+            pol = {"lead.continuity": {"value": cont, "source": "t"}, "lead.handoff_at": {"value": at, "source": "t"}}
+            open(os.path.join(plug, "profile.json"), "w", encoding="utf-8").write(json.dumps({"name": "demo", "policy": pol}))
+            os.makedirs(os.path.join(lab, handback.hook_profile()["store"]))
+            if over is not None:
+                os.makedirs(os.path.join(lab, ".murmuration"))
+                open(os.path.join(lab, ".murmuration", "policy.json"), "w", encoding="utf-8").write(over)
+            tpath = os.path.join(lab, "main.jsonl")
+            open(tpath, "w", encoding="utf-8").write(rec_user("go") + rec_asst("a", 5, cr=ctx - 2) + (tail or ""))
+            ev = dict(cwd=lab, hook_event_name="PostToolBatch", session_id=sid, transcript_path=tpath, tool_calls=[dict(tool_name="Bash")])
+            old = os.environ.get("CLAUDE_PLUGIN_ROOT")
+            os.environ["CLAUDE_PLUGIN_ROOT"] = plug
+            try:
+                got = [handle(ev), handle(ev)]
+            finally:
+                os.environ["CLAUDE_PLUGIN_ROOT"] = old
+            log = os.path.join(lab, handback.hook_profile()["store"], "harness.jsonl")
+            lines = [json.loads(x) for x in open(log, encoding="utf-8")] if os.path.exists(log) else []
+            assert got[1] is None, "once per session"
+            return (notice_of(got[0]) if got[0] else None), [{k: v for k, v in x.items() if k != "t"} for x in lines if x["event"] == "handoff"]
+    assert lead_at("handoff", 1000, ctx=999) == (None, []), "below"
+    note, logged = lead_at("handoff", 1000, ctx=1000)
+    assert note == HANDOFF_NOTICE and "lead.handoff_at" in note and not any(c.isdigit() for c in note), "at: a notice that names the key and no number"
+    assert logged == [dict(event="handoff", session_id="s1", context_tokens=1000, handoff_at=1000, continuity="handoff")], logged
+    assert lead_at("handoff", 1000, ctx=5000)[0] == HANDOFF_NOTICE, "above"
+    assert lead_at("compact", 1000, ctx=500000) == (None, []), "compact mode: nothing"
+    assert lead_at("handoff", 1000, ctx=2000, over='{"policy": {"lead.handoff_at": {"value": 3000, "source": "t"}}}') == (None, []), "the override raises the threshold"
+    assert lead_at("handoff", 1000, ctx=2000, over='{"policy": {"lead.handoff_at": {"value": 3000, "source": "t"}}, "plugins": {"demo": {"policy": {"lead.handoff_at": {"value": 1500, "source": "t"}}}}}')[0], "the plugin layer wins"
+    assert lead_at("handoff", 1000, ctx=2000, over='{"policy": {"lead.continuity": {"value": "compact", "source": "t"}}}') == (None, []), "the override switches the mode"
+    assert lead_at("handoff", 1000, ctx=2000, over='{not json')[0], "a malformed override is ignored"
+    assert lead_at("handoff", 1000, ctx=2000, over='{"policy": {"lead.handoff_at": {"value": -1, "source": "t"}}}')[0], "an invalid entry leaves the layer below"
+    sidechain = json.dumps({"isSidechain": True, "type": "assistant", "message": {"model": "m", "usage": {"input_tokens": 9999999}}}) + "\n"
+    assert lead_at("handoff", 1000, ctx=999, tail=sidechain) == (None, []), "a sidechain record is not the lead's context"
+    filler = "".join(json.dumps({"type": "user", "message": {"role": "user", "content": "x" * 1000}}) + "\n" for _ in range(1200))
+    assert lead_at("handoff", 1000, ctx=1000, tail=filler)[0] is None, "a usage record beyond the tail is not read"
+    assert lead_at("handoff", 1000, ctx=1000, tail=rec_asst("b", 1, cr=1500) + filler[:100000])[0], "the last usage record within the tail counts"
     print("PASS budget")
 
 
