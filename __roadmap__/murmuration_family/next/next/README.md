@@ -30,7 +30,7 @@ graph TD
     next[Rename, hooks, hand-off, ledger]:::planned
     ci_vendoring[Core vendoring and drift check]:::done
     software_scaffold[Software plugin scaffold]:::inprogress
-    mcp_server[MCP server]:::inprogress
+    mcp_server[MCP server]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -44,7 +44,7 @@ graph TD
 | `next/` | 📁 Directory | ⬜ Planned |
 | `ci_vendoring.md` | 📄 Leaf Task | ✅ Done |
 | `software_scaffold.md` | 📄 Leaf Task | 🔄 In Progress |
-| `mcp_server.md` | 📄 Leaf Task | 🔄 In Progress |
+| `mcp_server.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
