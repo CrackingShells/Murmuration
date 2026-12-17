@@ -1,0 +1,1 @@
+`build.py` regenerates `core/python/cost_model/fixtures/*.json` from a lab of recorded sessions: it needs that lab's root (LAB_ROOT, with its `__instrumenta__` replay scripts and recorded tables) and an empty scratch folder (SCRATCH_DIR), standard library only.

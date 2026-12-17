@@ -1,6 +1,6 @@
 """Self-test of the cost-model port against the lab's recorded outputs.  python3 -I core/python/cost_model/selftest.py
 
-Every check compares the port with a fixture recorded from the lab's own scripts (see fixtures/build.py), never with itself.
+Every check compares the port with a fixture recorded from the lab's own scripts (see scripts/cost_model_fixtures/build.py), never with itself.
 Exit 0 when all pass.
 """
 import json
@@ -150,7 +150,7 @@ def near(x, lab, tol, what):
 @check
 def closed_forms_agree_with_replay():
     """The warm-read form is the replay's reads exactly (discrete sum) and within delta*N/2 of the continuum form; an expiry rewrites C - p_sh;
-    T* at the lab's explorer-w01-e inputs lies in the lab's stated 256-281k; the child-type penalty has the sign of the replay residue."""
+    T* at the lab's recorded inputs lies in the lab's stated 256-281k; the child-type penalty has the sign of the replay residue."""
     n, c0, d = 30, 50000.0, 2000.0
     calls = [dict(t=10.0 * i, y=0.0, e=(c0 if i == 0 else d), cin=None, is_comp=False) for i in range(n)]
     fl = cm.replay_session(calls, 3600.0, 0.0)
@@ -160,7 +160,7 @@ def closed_forms_agree_with_replay():
     ex = cm.replay_session([dict(t=0, y=0, e=60000.0), dict(t=7200, y=0, e=500.0)], 3600.0, 36000.0).calls[1]
     close(ex.w, cf.expiry_rewrite(ex.C, 36000.0), "expiry rewrite")
     T = cf.compaction_threshold(**{"F": 122000, "delta": 2400, "rho": 0.05, "alpha": 1.25, "o": 5, "S": 5700, "q": 17000})
-    within(T / 1000, 256, 281.5, "T* (explorer-w01-e: 256-281k)")
+    within(T / 1000, 256, 281.5, "T* (recorded findings: 256-281k)")
     assert cf.child_type_first_context_penalty(62464, 36481, 0.05, 1.25) > 0
     assert cf.interp(5, [0, 10], [0, 100]) == (50.0, False) and cf.interp(11, [0, 10], [0, 100]) == (100, True)
 
@@ -172,14 +172,14 @@ def at_rho(row_check):
 
 @check
 def rows_1_2_restart_vs_compaction():
-    """Row 1: K* = 37 (Candler lead) and 32 (Murmuration lead) calls at rho 0.05, restart over the bracket's top (20). Row 2: about 22 for subagents.
+    """Row 1: K* = 37 (campaign_software lead) and 32 (campaign_research lead) calls at rho 0.05, restart over the bracket's top (20). Row 2: about 22 for subagents.
     At rho 0.10 the lab's CSV gives 33.5, 28.8 and 20.0-20.1."""
     def chk(pol, rho, lab):
-        lead_c = dc.decide({"name": "lead_continuity", "corpus": "Candler"}, pol)
-        lead_m = dc.decide({"name": "lead_continuity", "corpus": "Murmuration"}, pol)
+        lead_c = dc.decide({"name": "lead_continuity", "corpus": "campaign_software"}, pol)
+        lead_m = dc.decide({"name": "lead_continuity", "corpus": "campaign_research"}, pol)
         sub = dc.decide("subagent_continuity", pol)
-        near(lead_c["break_even"], 37 if rho == 0.05 else 33.5, 0.5, "row 1 Candler K* " + lab)
-        near(lead_m["break_even"], 32 if rho == 0.05 else 28.8, 0.5, "row 1 Murmuration K* " + lab)
+        near(lead_c["break_even"], 37 if rho == 0.05 else 33.5, 0.5, "row 1 campaign_software K* " + lab)
+        near(lead_m["break_even"], 32 if rho == 0.05 else 28.8, 0.5, "row 1 campaign_research K* " + lab)
         near(sub["break_even"], 22 if rho == 0.05 else 20.1, 1.0 if rho == 0.05 else 0.5, "row 2 K* " + lab)
         assert lead_c["choice"] == lead_m["choice"] == "restart" and lead_c["margin"] > 0 and lead_m["margin"] > 0
         assert sub["choice"] == "restart" and sub["detail"]["thin"], "row 2 'margin thin' at " + lab
@@ -199,12 +199,12 @@ def rows_3_4_scout_and_turn_limit():
     """Row 3: scout break-even 0.40 +- 0.05 of implementer calls; with no measured cut the answer is no_scout. Row 4: a 20-call limit never pays,
     a 40-call limit pays only below K* = 7.3 at rho 0.05 (the lab reads it 'roughly 6 to 7', a coarser grid gave 6.3); the bracket's top is 20, so no limit."""
     def chk(pol, rho, lab):
-        s = dc.decide({"name": "scout", "corpus": "Candler"}, pol)
+        s = dc.decide({"name": "scout", "corpus": "campaign_software"}, pol)
         near(s["break_even"], 0.40, 0.05, "row 3 scout " + lab)
         assert s["choice"] == "no_scout" and not s["detail"]["cut_measured"]
         pol40 = {**pol, "worker.turn_limit": {"value": 40, "source": "selftest"}}
         pol20 = {**pol, "worker.turn_limit": {"value": 20, "source": "selftest"}}
-        t40, t20 = dc.decide({"name": "turn_limit", "corpus": "Candler"}, pol40), dc.decide({"name": "turn_limit", "corpus": "Candler"}, pol20)
+        t40, t20 = dc.decide({"name": "turn_limit", "corpus": "campaign_software"}, pol40), dc.decide({"name": "turn_limit", "corpus": "campaign_software"}, pol20)
         within(t40["break_even"], 6.3 - 0.05, 7.3 + 0.05, "row 4 K* at N=40 " + lab) if rho == 0.05 else near(t40["break_even"], 8.25, 0.05, "row 4 K* (CSV) " + lab)
         assert t40["choice"] == "none" and t20["choice"] == "none"
         assert t20["break_even"] < 3, "N=20 pays only below K=3 at F=120.6k (the bracket's bottom)"
@@ -217,7 +217,7 @@ def rows_3_4_scout_and_turn_limit():
 def each_parameter_moves_its_row():
     """Rows 1-4 and 11: moving the parameter the synthesis row says 'flips if' across the break-even flips the choice, in both directions."""
     base = merged_policy()
-    for name, corpus in (("lead_continuity", "Candler"), ("lead_continuity", "Murmuration"), ("subagent_continuity", None)):
+    for name, corpus in (("lead_continuity", "campaign_software"), ("lead_continuity", "campaign_research"), ("subagent_continuity", None)):
         q = {"name": name, **({"corpus": corpus} if corpus else {})}
         ks = dc.decide(q, base)["break_even"]
         below = dc.decide(q, {**base, "restart_overhead_K": kbracket(1, ks - 0.5)})
@@ -226,10 +226,10 @@ def each_parameter_moves_its_row():
         assert below["choice"] == "restart" and above["choice"] == "compaction", "%s: K does not move the choice" % name
         assert straddle["choice"] == "compaction" and straddle["detail"]["straddles"], "%s: the conservative call uses K high" % name
         assert straddle["detail"]["choice_at_low"] == "restart" and straddle["detail"]["choice_at_high"] == "compaction"
-    xs = dc.decide({"name": "scout", "corpus": "Candler"}, base)["break_even"]
-    assert dc.decide({"name": "scout", "corpus": "Candler", "cut": xs + 0.01}, base)["choice"] == "scout"
-    assert dc.decide({"name": "scout", "corpus": "Candler", "cut": xs - 0.01}, base)["choice"] == "no_scout"
-    q4 = {"name": "turn_limit", "corpus": "Candler"}
+    xs = dc.decide({"name": "scout", "corpus": "campaign_software"}, base)["break_even"]
+    assert dc.decide({"name": "scout", "corpus": "campaign_software", "cut": xs + 0.01}, base)["choice"] == "scout"
+    assert dc.decide({"name": "scout", "corpus": "campaign_software", "cut": xs - 0.01}, base)["choice"] == "no_scout"
+    q4 = {"name": "turn_limit", "corpus": "campaign_software"}
     pol = {**base, "worker.turn_limit": {"value": 40, "source": "selftest"}}
     k4 = dc.decide(q4, pol)["break_even"]
     assert dc.decide(q4, {**pol, "restart_overhead_K": kbracket(1, k4 - 0.5)})["choice"] == "limit"
@@ -296,24 +296,24 @@ def provider_table_holds_the_host_constants():
 @check
 def rows_5_to_8_ledger_replay():
     """Row 5: replay child-type residue +5.7% / +3.7%, simulator -1.3%, contested. Row 6: T=200k costs +0.85% / +1.3% over 218k, T=180k +3.6% / +4.5%,
-    T=250k within noise. Row 7: per-level batching -0.54% (Candler). Row 8: foreground saves 0.5% / 1.8%. These come from the ledger replay and do not move with rho."""
+    T=250k within noise. Row 7: per-level batching -0.54% (campaign_software). Row 8: foreground saves 0.5% / 1.8%. These come from the ledger replay and do not move with rho."""
     def chk(pol, rho, lab):
         c = dc.decide("child_type", pol)
-        near(c["detail"]["replay_residue"]["Candler"], 0.057, 0.0005, "row 5 Candler")
-        near(c["detail"]["replay_residue"]["Murmuration"], 0.037, 0.0005, "row 5 Murmuration")
+        near(c["detail"]["replay_residue"]["campaign_software"], 0.057, 0.0005, "row 5 campaign_software")
+        near(c["detail"]["replay_residue"]["campaign_research"], 0.037, 0.0005, "row 5 campaign_research")
         assert c["detail"]["simulator_text_only"] == -0.013 and c["detail"]["contested"] and c["choice"] == "subagent"
         for T, lab_c, lab_m in ((200000, 0.0085, 0.013), (180000, 0.036, 0.045)):
             r = dc.decide({"name": "compaction_threshold", "T": T}, pol)
-            near(r["detail"]["extra_cost_vs_T218k"]["Candler"], lab_c, 0.0005, "row 6 Candler T=%d" % T)
-            near(r["detail"]["extra_cost_vs_T218k"]["Murmuration"], lab_m, 0.0005, "row 6 Murmuration T=%d" % T)
+            near(r["detail"]["extra_cost_vs_T218k"]["campaign_software"], lab_c, 0.0005, "row 6 campaign_software T=%d" % T)
+            near(r["detail"]["extra_cost_vs_T218k"]["campaign_research"], lab_m, 0.0005, "row 6 campaign_research T=%d" % T)
             assert r["choice"] == "do_not_lower"
         r250 = dc.decide({"name": "compaction_threshold", "T": 250000}, pol)
         assert r250["choice"] == "keep" and all(abs(v) < 0.01 for v in r250["detail"]["extra_cost_vs_T218k"].values())
         within(r250["detail"]["closed_form_T_star"] / 1000, 256, 281.5, "row 6 closed-form T*")
-        near(dc.decide("wakeup_batching", pol)["detail"]["R"]["Candler"]["R"], -0.0054, 0.00005, "row 7 Candler")
+        near(dc.decide("wakeup_batching", pol)["detail"]["R"]["campaign_software"]["R"], -0.0054, 0.00005, "row 7 campaign_software")
         fg = dc.decide("foreground_background", pol)["detail"]["R"]
-        near(fg["Candler"]["R"], -0.005, 0.0005, "row 8 Candler")
-        near(fg["Murmuration"]["R"], -0.018, 0.0005, "row 8 Murmuration")
+        near(fg["campaign_software"]["R"], -0.005, 0.0005, "row 8 campaign_software")
+        near(fg["campaign_research"]["R"], -0.018, 0.0005, "row 8 campaign_research")
         assert dc.decide("foreground_background", pol)["choice"] == "background"
     at_rho(chk)
 
@@ -323,16 +323,16 @@ def rows_9_to_11_merge_cap_reviewer():
     """Row 9: merging k=2 pays above a 6% call saving, k=4 above 13%, 14-27% with review on (rho 0.10: 6.5%, 12.8% in the lab's CSV). Row 10: the cap pays below 5-8% added defects (the lab's
     own range 0.04-0.08). Row 11: lambda* about 9 with interval 6-15; a second reviewer only when lambda > lambda* strictly, ties go to on_tie (default 1)."""
     def chk(pol, rho, lab):
-        k2 = dc.decide({"name": "merge_k", "k": 2, "corpus": "Candler"}, pol)["break_even"]
-        k4 = dc.decide({"name": "merge_k", "k": 4, "corpus": "Candler"}, pol)["break_even"]
+        k2 = dc.decide({"name": "merge_k", "k": 2, "corpus": "campaign_software"}, pol)["break_even"]
+        k4 = dc.decide({"name": "merge_k", "k": 4, "corpus": "campaign_software"}, pol)["break_even"]
         near(k2, 0.06 if rho == 0.05 else 0.065, 0.0051 if rho == 0.05 else 0.0005, "row 9 k=2 " + lab)
         near(k4, 0.13 if rho == 0.05 else 0.128, 0.0051 if rho == 0.05 else 0.0005, "row 9 k=4 " + lab)
         low = dc.decide({"name": "merge_k", "k": 2, "review": True, "F": 28000}, pol)["break_even"]
-        high = dc.decide({"name": "merge_k", "k": 2, "review": True, "corpus": "Candler"}, pol)["break_even"]
+        high = dc.decide({"name": "merge_k", "k": 2, "review": True, "corpus": "campaign_software"}, pol)["break_even"]
         within(low, 0.14, 0.175, "row 9 review F=28k " + lab)
         within(high, 0.265, 0.285, "row 9 review F=120.6k " + lab)
         for H in (1000, 1500):
-            within(dc.decide({"name": "handback_cap", "H": H, "corpus": "Candler"}, pol)["break_even"], 0.03, 0.085, "row 10 H=%d %s" % (H, lab))
+            within(dc.decide({"name": "handback_cap", "H": H, "corpus": "campaign_software"}, pol)["break_even"], 0.03, 0.085, "row 10 H=%d %s" % (H, lab))
         r = dc.decide("second_reviewer", pol)
         assert r["break_even"] == 9.0 and r["detail"]["interval95"][0] >= 6.0 - 0.5 and r["detail"]["interval95"][1] <= 15.5
         assert r["detail"]["rho_rows"] == [0.05]
@@ -365,7 +365,7 @@ def decide_rejects_unknown_and_reads_policy():
 
 # ---- Step 3: predict --------------------------------------------------------------------------------------------------
 
-PRICES = {"u": 4.0, "r": 0.20, "w5m": 5.0, "w1h": 8.0, "y": 20.0}   # USD per Mtok: the Candler Opus row of explorer-w01-e (input, read, write 5m, output), 1 h write at twice the input
+PRICES = {"u": 4.0, "r": 0.20, "w5m": 5.0, "w1h": 8.0, "y": 20.0}   # USD per Mtok: the campaign_software Opus row of the recorded findings (input, read, write 5m, output), 1 h write at twice the input
 
 
 def m6a_topology(fx):
