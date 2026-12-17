@@ -10,7 +10,7 @@ Today it holds the profile contract:
 ## Generic and research-only parts of today's plugin
 
 This is the work list for `core_extraction`. "Profile key" names what replaces each hard-coded research value; `(new)` marks a key
-the schema does not carry yet. Every file below is under `plugins/murmuration/` (now `plugins/murmuration-research/`, renamed).
+the schema does not carry yet. Every file below is under the research plugin's folder (named `murmuration` then, `plugins/murmuration-research/` now).
 
 | File | Generic part | Research-only part | Profile key that replaces it |
 |:--|:--|:--|:--|
