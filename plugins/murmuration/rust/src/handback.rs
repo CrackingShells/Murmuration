@@ -1,7 +1,8 @@
-//! `murmuration handback`: the port of `scripts/handback.py` (the hand-back file of each subagent, and the explorer's report check).
+//! `handback`: the port of `scripts/handback.py` (the hand-back file of each subagent, and the report check of the roles the profile names).
 
 use crate::hook::{self, harness_dir, log_line, opt_text, path_text, Rec, Stop, J, R};
 use crate::json::{self, Value};
+use crate::profile;
 use crate::text::{self, text, Text};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -335,7 +336,7 @@ fn gate(ev: &Ev, root: &str) -> R<Option<String>> {
     let Some(aid) = ev.agent_id.as_ref() else {
         return Ok(None);
     };
-    if !is(&ev.agent_type, "murmuration:explorer") {
+    if !ev.agent_type.as_ref().is_some_and(|t| profile::get().needs_report(t)) {
         return Ok(None);
     }
     let name = hook::agent_name(ev.agent_id.as_ref(), ev.agent_type.as_ref(), ev.transcript_path.as_ref(), ev.agent_transcript_path.as_ref())?;

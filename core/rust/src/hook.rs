@@ -424,7 +424,11 @@ pub(crate) fn lab_root(cwd: Option<&Text>) -> R<Option<String>> {
         chain.push(p.clone());
     }
     chain.push(std::env::var("CLAUDE_PROJECT_DIR").unwrap_or_default());
-    Ok(chain.into_iter().find(|c| !c.is_empty() && Path::new(c).join(STORE).is_dir()))
+    let root = chain.into_iter().find(|c| !c.is_empty() && Path::new(c).join(STORE).is_dir());
+    if let Some(r) = &root {
+        crate::profile::note(r);
+    }
+    Ok(root)
 }
 
 /// A value in a log record.

@@ -16,6 +16,7 @@ mod handback;
 mod hook;
 mod json;
 mod platform;
+mod profile;
 mod tables;
 mod text;
 
