@@ -23,6 +23,11 @@
     "reviewers.per_leaf": {"value": 1, "source": "architecture v0 §5, 2026-12-17"},
     "reviewers.on_tie": {"value": 1, "source": "architecture v0 §5: ties at λ = λ* go to one reviewer, 2026-12-17"},
     "cost_model": {"value": "phase_a_v0", "source": "architecture v0 §4.2, 2026-12-17"},
-    "scout.when": {"value": "design_time", "source": "architecture v0 §5, 2026-12-17"}
+    "scout.when": {"value": "design_time", "source": "architecture v0 §5, 2026-12-17"},
+    "calibrated_as": {"value": {
+      "implementer": {"value": "general-purpose", "basis": "measured", "source": "Candler implementers ran as general-purpose subagents (agent-token-costs rounds 00-03); calibration.json fits general-purpose from 217 such workers, 2026-12-17"},
+      "reviewer": {"value": "spec-verifier", "basis": "measured", "source": "Candler's reviewers were spec-verifier subagents; calibration.json fits spec-verifier from 25 such workers, 2026-12-17"},
+      "scout": {"value": "Plan", "basis": "unmeasured", "source": "unmeasured: Plan is the nearest proxy for a read-only design-time scout; no scout was calibrated, 2026-12-17"}},
+      "source": "Eliott 2026-12-17; the plugin's roles mapped to the cost model's calibration"}
   }
 }

@@ -57,7 +57,28 @@
         "reviewers.per_leaf": {"$ref": "#/$defs/SourcedNumber"},
         "reviewers.on_tie": {"$ref": "#/$defs/SourcedNumber"},
         "cost_model": {"$ref": "#/$defs/SourcedString"},
-        "scout.when": {"$ref": "#/$defs/SourcedString"}
+        "scout.when": {"$ref": "#/$defs/SourcedString"},
+        "calibrated_as": {"$ref": "#/$defs/SourcedRoleMap"}
+      }
+    },
+    "SourcedRoleMap": {
+      "type": "object",
+      "description": "Which calibration role (a Candler agent type in the cost model's calibration) predicts each plugin role, labelled measured or unmeasured, with a source per role. A project override merges role by role.",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {"type": "object", "minProperties": 1, "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "additionalProperties": {"$ref": "#/$defs/CalibratedRole"}},
+        "source": {"$ref": "#/$defs/Source"}
+      }
+    },
+    "CalibratedRole": {
+      "type": "object",
+      "required": ["value", "basis", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "basis": {"type": "string", "enum": ["measured", "unmeasured"]},
+        "source": {"$ref": "#/$defs/Source"}
       }
     },
     "SourcedNumber": {

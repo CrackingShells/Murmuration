@@ -13,7 +13,7 @@
   "mcp": {
     "server": "murmuration-software",
     "command": "python3",
-    "args": ["${PLUGIN_ROOT}/scripts/mcp_server.py"]
+    "args": ["-I", "${PLUGIN_ROOT}/scripts/mcp_server.py"]
   },
   "codex": {
     "marketplace_name": "cracking-shells",

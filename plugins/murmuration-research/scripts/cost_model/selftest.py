@@ -98,6 +98,8 @@ FIXTURE_PROFILE = {   # a profile of this test's own: the policy of the research
         "lead.continuity": {"value": "compact", "source": "fixture"},
         "worker.turn_limit": {"value": 150, "source": "fixture"},
         "cost_model": {"value": "phase_a_v0", "source": "fixture"},
+        "calibrated_as": {"value": {"implementer": {"value": "general-purpose", "basis": "measured", "source": "fixture"}, "reviewer": {"value": "spec-verifier", "basis": "measured", "source": "fixture"},
+                                    "scout": {"value": "Plan", "basis": "unmeasured", "source": "fixture"}}, "source": "fixture"},
     },
 }
 
@@ -462,6 +464,35 @@ def predict_selects_the_model_from_the_policy():
             continue
         raise AssertionError(what + " was accepted")
     assert pr.predict(topo, merged_policy(), PRICES).model == "phase_a_v0"
+
+
+@check
+def plugin_roles_predict_through_the_calibrated_as_policy():
+    """A plugin role is predicted as the calibration role the policy maps it to, labelled measured or unmeasured; exact names work as before; an unmapped role errors and names the key to set."""
+    pol = merged_policy()
+    as_gp = pr.predict({"sessions": [dict(role="general-purpose", n=20)]}, pol, PRICES).per_session[0]
+    impl = pr.predict({"sessions": [dict(role="implementer", n=20)]}, pol, PRICES).per_session[0]
+    assert impl.usd == as_gp.usd and impl.usd_low == as_gp.usd_low and impl.role == "implementer" and (impl.calibrated_as, impl.basis) == ("general-purpose", "measured") and impl.source == "fixture"
+    assert (as_gp.calibrated_as, as_gp.basis) == ("general-purpose", "measured"), "an exact name is its own calibration"
+    scout = pr.predict({"sessions": [dict(role="scout", n=10)]}, pol, PRICES).per_session[0]
+    assert (scout.calibrated_as, scout.basis) == ("Plan", "unmeasured")
+    own = pr.predict({"sessions": [dict(role="cook", n=10, calibrated_as="Plan")]}, pol, PRICES).per_session[0]
+    assert own.usd == scout.usd and (own.calibrated_as, own.basis) == ("Plan", "unmeasured"), "a session may say what it is calibrated as"
+    for topo, want in (({"sessions": [dict(role="cook", n=3)]}, "calibrated_as"), ({"sessions": [dict(role="cook", n=3, calibrated_as="nobody")]}, "not a calibration role")):
+        try:
+            pr.predict(topo, pol, PRICES)
+        except ValueError as e:
+            assert want in str(e) and ("'cook'" in str(e)), str(e)
+            continue
+        raise AssertionError("accepted: %s" % topo)
+    bad = dict(pol, calibrated_as={"value": {"implementer": {"value": "gp", "basis": "measured", "source": "x"}}, "source": "x"})
+    try:
+        pr.predict({"sessions": [dict(role="implementer", n=3)]}, bad, PRICES)
+        raise AssertionError("a mapping to a non-calibration role was accepted")
+    except ValueError as e:
+        assert "not a calibration role" in str(e)
+    remapped = dict(pol, calibrated_as={"value": dict(pol["calibrated_as"]["value"], implementer={"value": "Plan", "basis": "unmeasured", "source": "x"}), "source": "x"})
+    assert pr.predict({"sessions": [dict(role="implementer", n=20)]}, remapped, PRICES).per_session[0].usd == pr.predict({"sessions": [dict(role="Plan", n=20)]}, pol, PRICES).per_session[0].usd
 
 
 def main():
