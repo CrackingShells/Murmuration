@@ -1,0 +1,20 @@
+{
+ "extras": {
+  "murmuration-software": [
+   {
+    "name": "managing-roadmaps",
+    "version": "1.3.0",
+    "repository": "https://github.com/CrackingShells/cracking-shells-playbook",
+    "commit": "db4a9f3f83d8e5ab7860b6ccf077c72e4a903663",
+    "path": "plugins/managing-roadmaps/skills/managing-roadmaps",
+    "destination": "skills/managing-roadmaps",
+    "sha256": "81c8465c8595323a858d3d9d175e1261261969a94a229af7c2f8e854ed824c34",
+    "sources": [
+     {"checkout": "../cracking-shells-playbook"},
+     {"folder": "~/.claude/plugins/cache/cracking-shells/managing-roadmaps/1.3.0/skills/managing-roadmaps"}
+    ],
+    "note": "Copied, not declared as a dependency. dirtree-rdm ships darwin binaries only (arm64, x64): Linux and Windows binaries are absent upstream, so the plugin README must say so."
+   }
+  ]
+ }
+}
