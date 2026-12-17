@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "murmuration-research",
   "version": "0.3.3",
-  "description": "A research team for Claude Code: a principal investigator who follows what does not add up, and colleagues who explore, author claims and verify them independently. Agents, hooks and budgets run on Claude Code; the skills and the MCP server are portable to Agent Plugins 1.0 clients; Codex reads the same hooks through its trust review, not exercised live. Formerly `murmuration`.",
+  "description": "A research team for Claude Code: a principal investigator who follows what does not add up, and colleagues who explore, author claims and verify them independently. Agents, hooks and budgets run on Claude Code; the skills and the MCP server are portable to Agent Plugins 1.0 clients; Codex reads the same hooks through its trust review, not exercised live.",
   "author": {
     "name": "Eliott Jacopin",
     "email": "eliott.jacopin@riken.jp"

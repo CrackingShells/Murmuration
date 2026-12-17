@@ -1,6 +1,6 @@
 ---
 name: brief-contract
-description: The contract for writing a brief, a hand-off note or a subagent prompt: four parts in order (goal, decisions already made, constraints, when done), code located through colgrep rather than pasted, files named only as the artefact to change or a contract to obey. Load before writing any prompt for a subagent, any hand-off note, or a lead's own hand-off.
+description: Sets the contract for a brief, a hand-off note or a subagent prompt: four parts in order (goal, decisions already made, constraints, when done), code located through colgrep rather than pasted, files named only as the artifact to change or a contract to obey. Use when writing any prompt for a subagent, any hand-off note, or a lead's own hand-off.
 ---
 
 # Brief contract
@@ -30,7 +30,7 @@ while pasted code is stale on arrival and is paid for twice.
 
 ## Naming files
 
-Name a file only when it is the artefact to change or a contract to obey (a spec, a schema, a
+Name a file only when it is the artifact to change or a contract to obey (a spec, a schema, a
 format). Never list files exhaustively. Why: the reader opens every file named, so each name adds
 reads, raising the restart overhead K and the input cost, and the list goes stale.
 
@@ -38,10 +38,10 @@ Good:
 
 ```
 Goal: add a `restart` record to the ledger writer.
-Decided: JSON lines; K comes from restart_overhead.py, not recomputed.
+Decided: JSON lines; K comes from the ledger's restart records, not recomputed.
 Constraints: worktree <path>, branch task/x; no push; delete scratch files.
 Done when: `pytest -k restart` passes; report SHA and test output in under 100 words.
-Find the writer with colgrep in <path>. Artefact: the ledger writer. Contract: architecture §4.3.
+Find the writer with colgrep in <path>. Artifact: the ledger writer.
 ```
 
 Bad:
@@ -59,8 +59,7 @@ A lead's hand-off follows the same four parts. Its content: roadmap status, open
 registry, decisions made, and colgrep pointers to what the successor will need. Name no file the
 successor does not have to change or obey.
 
-## How this is measured
+## What the ledger records
 
-The ledger writes a `restart` record per session: `brief_tokens`, `brief_files`, `K_calls`. If
-this contract works, K stays flat or falls as brief length and named files fall. A positive
-correlation of K with `brief_files` or `brief_tokens` means briefs are drifting from the contract.
+The ledger writes a `restart` record per session (`brief_tokens`, `brief_files`, `K_calls`), so the
+cost of a long or file-heavy brief shows up as a higher K.

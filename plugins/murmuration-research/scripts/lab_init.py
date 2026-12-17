@@ -61,7 +61,7 @@ import user_words  # noqa: E402  (a sibling script: one writer for the user's wo
 PLUGIN_ROOT = os.path.dirname(HERE)
 TEMPLATES = os.path.join(PLUGIN_ROOT, "skills", "research-loop", "templates")
 AGENT = "murmuration-research:research-pi"
-OLD_AGENT = "murmuration:research-pi"   # the PI before the plugin was renamed; `prefix_aliases` keeps its agents budgeted for one release
+OLD_AGENT = "murmuration:research-pi"   # the PI before the plugin was renamed; `prefix_aliases` keeps its agents budgeted
 DENY = ["Bash(pkill:*)", "Bash(killall:*)"]
 LOCAL_SETTINGS = os.path.join(".claude", "settings.local.json")
 SHARED_SETTINGS = os.path.join(".claude", "settings.json")

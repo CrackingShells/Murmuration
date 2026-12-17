@@ -35,5 +35,4 @@ findings:
 | `ESCALATE` | a spec defect or a decision only the lead or the person can make | one line per question |
 
 One verdict per review; pick the one that decides the next step, and list the rest as findings.
-The core parses this block (`core/python/verdict.py`); any other verdict word, or a missing block,
-is rejected.
+A parser rejects any other verdict word, or a missing block.

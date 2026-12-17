@@ -8,7 +8,8 @@ description: Explains how a Murmuration plugin's parts work together: which MCP 
 This plugin has four parts. The agents do the work. The skills tell them how. The hooks run around
 every event and record what happened. The MCP server answers questions about those records and files
 predictions. This guide covers the MCP server and the records. The loop skill of each plugin says when
-to use them.
+to use them. The tools belong to the plugin's own MCP server, the one named after the plugin
+(`murmuration-research` or `murmuration-software`).
 
 ## The tools, by purpose
 
@@ -19,10 +20,46 @@ to use them.
 | Commit to the chosen plan | `ledger_predict`. Keep the id it returns | one `predict` line in the ledger |
 | See who is spending what, at any time | `status` (spend per agent), `registry_list` (who was started, for which leaf) | nothing |
 | Score the level once it is merged | `ledger_close` with the id | one `close` line, plus a drift notice when outside |
-| Measure what the model leaves open (restart overhead K, reviewer catches, merged leaves) | the `ledger.py` script beside the hooks: `review`, `restart`, `merge`. The loop skill says when | one line per record |
+| Measure what the model leaves open (restart overhead K, reviewer catches, merged leaves) | `${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py` with `review`, `restart` or `merge`. The loop skill says when | one line per record |
 
 A level is predicted once and closed once. Predict before you dispatch: agents started before the
-prediction are not counted in its actuals.
+prediction are not counted in its actuals. "Level" is the unit a loop skill closes: a wave in the
+research plugin, a roadmap level in the software plugin.
+
+## Predict, then close
+
+Do this once per level, so that the cost model is checked against what the level really cost.
+
+1. Before dispatching, call the MCP server's `ledger_predict` with the planned topology: one session
+   per agent and role, labelled by its dispatch name, with the roles as the plugin names them
+   (`calibrated_as` resolves each to a calibration). `prices` are USD per million tokens.
+2. Keep the level id and the returned `id` in the level's notes.
+3. After the level is closed, call `ledger_close` with the level id.
+4. A drift notice means the actual spend left the predicted interval. Handle it as the loop skill
+   says. Do not tune numbers: the model, its parameters and the policy values change only through a
+   measurement and a source.
+5. A session predicted through an unmeasured proxy (the record's `calibration` says `unmeasured`) is a
+   reason to measure that role, not to adjust the prediction.
+
+```json ledger_predict
+{"level": "<level id>", "topology": {"sessions": [{"role": "<role>", "label": "<dispatch name>", "n": 40}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
+```
+
+```json ledger_close
+{"level": "<level id>"}
+```
+
+Restarts are filed when the level closes, once for each worker of the level, not at each dispatch: K
+is counted over the whole first segment, which is complete only when the worker has ended. Take the
+transcript from the worker's `subagents/agent-<agent id>.jsonl` beside the session transcript (ids:
+`registry_list`), and skip a worker whose path you cannot see.
+
+```sh ledger_restart
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl
+```
+
+`--brief-tokens` and `--brief-files` are estimated from the transcript when omitted. `review` and `merge`
+records exist only where the loop skill describes them.
 
 ## The records
 
@@ -34,8 +71,8 @@ Everything is under the plugin's store folder (`status` prints its path), except
 | `agents.jsonl` | the SubagentStart hook | one started agent: id, name, role, leaf |
 | `ledger.jsonl` | `ledger_predict`, `ledger_close`, `ledger.py` | a `predict`, `close`, `review`, `restart` or `merge` record. Append-only, capped at 32 MiB (archive it then) |
 | `handbacks/` | the hand-back hook | one file per finished agent: its report, verbatim |
-| `leaves.jsonl` | `/leaf` (software) | a leaf's worktree, branch and target dir when created (`new`) and removed (`done`) |
-| `handoffs/` | the lead, through `handoff.py` (software) | one hand-off note per fresh lead session |
+| `leaves.jsonl` | `/leaf` (murmuration-software only) | a leaf's worktree, branch and target dir when created (`new`) and removed (`done`) |
+| `handoffs/` | the lead, through `handoff.py` (murmuration-software only) | one hand-off note per fresh lead session |
 | `.harness/` | the budget hook | per-agent state and locks. Internal, git-ignored; do not edit |
 | `.murmuration/policy.json` (project root) | you | the policy override (below) |
 
@@ -62,12 +99,12 @@ with no attribution.
 ## Overriding a policy value
 
 Create `.murmuration/policy.json` at the project root. An entry replaces the plugin's whole entry and
-must carry a `source`: a claim id or a person, with a label and a date.
+must carry a `source`: a citation: where the value comes from, with a date.
 
 ```json
 {
   "policy": {
-    "lambda": {"value": 12, "source": "<person or claim id>: <why>, <date>"}
+    "lambda": {"value": 12, "source": "<where it comes from>: <why>, <date>"}
   },
   "plugins": {
     "<plugin name>": {"policy": {"lead.handoff_at": {"value": 200000, "source": "..."}}}
