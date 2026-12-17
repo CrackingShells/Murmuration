@@ -168,9 +168,10 @@ class _Cold(Exception):
     """The saved resume point cannot be trusted: read the transcript from its start."""
 
 
-SCAN_FORMAT = 1
+SCAN_FORMAT = 2
 SCAN_MIN = 1 << 16   # a transcript under 64 KiB is read whole, and no resume point is kept for it: the read costs less than the file
 SCAN_KEEP = 8        # the last requests stay open (whole, with their content blocks): a streamed request spans a few records
+SCAN_WINDOW = 4096   # the bytes before the offset that must be as they were: a transcript rewritten in place (same inode) is read again
 ROW = 24             # bytes of a closed request in `<agent>.scan.bin`: key hash with the live and unpriced bits, cost, recorded cost (little endian)
 
 
@@ -197,70 +198,47 @@ def figures_of(r):
 def scan_from(path, prev):
     """The scan, from the resume point `prev` (as `scan_load` gives it) or from the start.
 
-    Returns (seen, resume) with `resume` the point to save; (None, None) when the file cannot be read. Raises _Cold when `prev` does not fit the file."""
-    tail, brief, raises, off, closed = {}, None, [], 0, dict(hashes=[], costs=[], recs=[], live=0, unpriced=0)
+    Returns (seen, resume) with `resume` the point to save; (None, None) when the file cannot be read. Raises _Cold when `prev` does not fit the file.
+    A line that is not JSON is skipped. A last line with no newline yet is still being written: it is left for the next call."""
+    import collections
+    import struct
+    import zlib
+    tail, brief, raises, off, closed = {}, None, [], 0, dict(hashes=[], costs=[], recs=[], live=0, unpriced=0, crc=0)
     if prev:
         tail, brief, raises, closed = prev["tail"], prev["brief"], prev["raises"], prev["closed"]
     shut = set(closed["hashes"])
     try:
         with open(path, "rb") as fh:
             ident = os.fstat(fh.fileno())
+            prefix = b""
             if prev:
                 off = prev["off"]
                 if ident.st_size < off or (ident.st_dev, ident.st_ino) != (prev["dev"], prev["ino"]):
                     raise _Cold
                 if off:
-                    fh.seek(off - 1)
-                    if fh.read(1) != b"\n":
+                    win = min(off, SCAN_WINDOW)
+                    fh.seek(off - win)
+                    prefix = fh.read(win)
+                    if len(prefix) != win or prefix[-1:] != b"\n" or zlib.crc32(prefix) != prev["tailcrc"]:
                         raise _Cold
-            start = off
+            start, acc = off, dict(brief=brief)
+            recent, rlen = collections.deque([prefix]), len(prefix)
             for raw in fh:
                 if not raw.endswith(b"\n"):   # a line still being written: the next call reads it
                     break
                 off += len(raw)
-                line = raw.decode("utf-8", "replace")
-                if brief is None and '"user"' in line:
-                    rec = loads(line)
-                    if rec.get("type") == "user":
-                        brief = plain_text((rec.get("message") or {}).get("content")) or ""
-                elif '"origin"' in line:
-                    rec = loads(line)
-                    att = rec.get("attachment") or {}
-                    if rec.get("type") == "user":   # a worker resumed by a message: the message is a user record
-                        text, origin = plain_text((rec.get("message") or {}).get("content")), rec.get("origin")
-                    elif att.get("type") == "queued_command":   # a message to a worker that is still running: an attachment
-                        text, origin = att.get("prompt") if isinstance(att.get("prompt"), str) else None, att.get("origin")
-                    else:
-                        text, origin = None, None
-                    if text and (origin or {}).get("kind") == "coordinator":
-                        usd, mins = BRIEF_LINE.search(text), TIME_LINE.search(text)
-                        if (usd and float(usd.group(1)) > 0) or (mins and float(mins.group(1)) > 0):
-                            raises.append(dict(x=float(usd.group(1)) if usd and float(usd.group(1)) > 0 else None,
-                                               t=float(mins.group(1)) if mins and float(mins.group(1)) > 0 else None,
-                                               ts=epoch(rec.get("timestamp")), n=len(closed["hashes"]) + len(tail)))
-                if '"usage"' not in line:
-                    continue
-                rec = loads(line)
-                msg, use = rec.get("message") or {}, (rec.get("message") or {}).get("usage")
-                if rec.get("type") != "assistant" or not isinstance(use, dict):
-                    continue
-                cc = use.get("cache_creation") if isinstance(use.get("cache_creation"), dict) else {}
-                got = dict(in_=use.get("input_tokens"), out=use.get("output_tokens"), cr=use.get("cache_read_input_tokens"),
-                           cw=use.get("cache_creation_input_tokens"), cw5=cc.get("ephemeral_5m_input_tokens"),
-                           cw1=cc.get("ephemeral_1h_input_tokens"))
-                got = {k.rstrip("_"): int(v or 0) for k, v in got.items()}
-                key = rec.get("requestId") or msg.get("id") or rec.get("uuid")
-                old = tail.get(key)
-                if old is None:
-                    if shut and any(key_hash(key, 0, 0) | f in shut for f in (0, 1, 2, 3)):   # a record of a request closed in the saved point: its content is gone
-                        raise _Cold
-                    old = tail[key] = dict(model=msg.get("model"), fast=False, blocks=set(), **{k: 0 for k in got})
-                for k, v in got.items():
-                    old[k] = max(old[k], v)
-                old["blocks"].update(block_text(b) for b in msg.get("content") or [] if isinstance(b, dict))
-                old["fast"] = old["fast"] or use.get("speed") == "fast"
-                old["model"] = old["model"] if old["model"] and old["model"] != "<synthetic>" else msg.get("model")
+                recent.append(raw)
+                rlen += len(raw)
+                while rlen - len(recent[0]) >= SCAN_WINDOW:
+                    rlen -= len(recent.popleft())
+                text_ = raw.decode("utf-8", "replace")
+                for line in text_.replace("\r\n", "\n").replace("\r", "\n").split("\n")[:-1] if "\r" in text_ else (text_,):   # a lone CR ends a line too
+                    try:
+                        _read_line(line, tail, closed, shut, raises, acc)
+                    except ValueError:
+                        continue
             read = fh.tell() - start
+            brief = acc["brief"]
     except (OSError, ValueError):
         return None, None
     figs = [figures_of(r) for r in tail.values()]
@@ -268,16 +246,61 @@ def scan_from(path, prev):
     out = [dict(x=r["x"], t=r["t"], ts=r["ts"], usd_at=sum(costs[:r["n"]])) for r in raises]
     live, unpriced = closed["live"] + sum(f[2] for f in figs), closed["unpriced"] + sum(f[3] for f in figs)
     seen = dict(brief=brief, usd=sum(costs), usd_recorded=sum(closed["recs"] + [f[1] for f in figs]), requests=live, unpriced=unpriced, raises=out)
-    import struct
     rows, shut_live, shut_unpriced = [], 0, 0
     for (k, _), f in list(zip(tail.items(), figs))[:max(0, len(tail) - SCAN_KEEP)]:   # the oldest leave the open requests: their figures go to the file
         rows.append(struct.pack("<Qdd", key_hash(k, f[2], f[3]), f[0], f[1]))
         shut_live, shut_unpriced = shut_live + f[2], shut_unpriced + f[3]
         del tail[k]
-    resume = dict(v=SCAN_FORMAT, sig=scan_sig(), off=off, dev=ident.st_dev, ino=ident.st_ino, brief=brief, nclosed=len(closed["hashes"]) + len(rows),
-                  live=closed["live"] + shut_live, unpriced=closed["unpriced"] + shut_unpriced, tail=tail, raises=raises,
-                  rows=b"".join(rows), base=len(closed["hashes"]), read=read)
+    rows = b"".join(rows)
+    resume = dict(v=SCAN_FORMAT, sig=scan_sig(), off=off, dev=ident.st_dev, ino=ident.st_ino, brief=brief, nclosed=len(closed["hashes"]) + len(rows) // ROW,
+                  live=closed["live"] + shut_live, unpriced=closed["unpriced"] + shut_unpriced, tail=tail, raises=raises, rows=rows, base=len(closed["hashes"]),
+                  tailcrc=zlib.crc32(b"".join(recent)[-SCAN_WINDOW:]), bincrc=zlib.crc32(rows, closed["crc"]), read=read, fresh=not prev)
     return seen, resume
+
+
+def _read_line(line, tail, closed, shut, raises, acc):
+    """One record of the transcript, applied to the open requests, the raises and the brief (`acc["brief"]`). ValueError: the line is not JSON."""
+    if acc["brief"] is None and '"user"' in line:
+        rec = loads(line)
+        if rec.get("type") == "user":
+            acc["brief"] = plain_text((rec.get("message") or {}).get("content")) or ""
+    elif '"origin"' in line:
+        rec = loads(line)
+        att = rec.get("attachment") or {}
+        if rec.get("type") == "user":   # a worker resumed by a message: the message is a user record
+            text, origin = plain_text((rec.get("message") or {}).get("content")), rec.get("origin")
+        elif att.get("type") == "queued_command":   # a message to a worker that is still running: an attachment
+            text, origin = att.get("prompt") if isinstance(att.get("prompt"), str) else None, att.get("origin")
+        else:
+            text, origin = None, None
+        if text and (origin or {}).get("kind") == "coordinator":
+            usd, mins = BRIEF_LINE.search(text), TIME_LINE.search(text)
+            if (usd and float(usd.group(1)) > 0) or (mins and float(mins.group(1)) > 0):
+                raises.append(dict(x=float(usd.group(1)) if usd and float(usd.group(1)) > 0 else None,
+                                   t=float(mins.group(1)) if mins and float(mins.group(1)) > 0 else None,
+                                   ts=epoch(rec.get("timestamp")), n=len(closed["hashes"]) + len(tail)))
+    if '"usage"' not in line:
+        return
+    rec = loads(line)
+    msg, use = rec.get("message") or {}, (rec.get("message") or {}).get("usage")
+    if rec.get("type") != "assistant" or not isinstance(use, dict):
+        return
+    cc = use.get("cache_creation") if isinstance(use.get("cache_creation"), dict) else {}
+    got = dict(in_=use.get("input_tokens"), out=use.get("output_tokens"), cr=use.get("cache_read_input_tokens"),
+               cw=use.get("cache_creation_input_tokens"), cw5=cc.get("ephemeral_5m_input_tokens"),
+               cw1=cc.get("ephemeral_1h_input_tokens"))
+    got = {k.rstrip("_"): int(v or 0) for k, v in got.items()}
+    key = rec.get("requestId") or msg.get("id") or rec.get("uuid")
+    old = tail.get(key)
+    if old is None:
+        if shut and any(key_hash(key, 0, 0) | f in shut for f in (0, 1, 2, 3)):   # a record of a request closed in the saved point: its content is gone
+            raise _Cold
+        old = tail[key] = dict(model=msg.get("model"), fast=False, blocks=set(), **{k: 0 for k in got})
+    for k, v in got.items():
+        old[k] = max(old[k], v)
+    old["blocks"].update(block_text(b) for b in msg.get("content") or [] if isinstance(b, dict))
+    old["fast"] = old["fast"] or use.get("speed") == "fast"
+    old["model"] = old["model"] if old["model"] and old["model"] != "<synthetic>" else msg.get("model")
 
 
 def scan(path, prev=None):
@@ -287,7 +310,7 @@ def scan(path, prev=None):
     request (same requestId) are merged by the maximum of each usage field, so a streamed request counts once. A raise is a user
     record whose `origin.kind` is `coordinator` and whose plain text has a `Budget: USD x` or a `Time: min t` line: dict(x, t, ts, usd_at)
     with x and t the amounts (None when absent), ts the record's time (epoch seconds) and usd_at the spend of the requests before it.
-    A last line that does not end in a newline is still being written and is not read."""
+    A line that is not JSON is skipped; a last line that does not end in a newline is still being written and is not read."""
     return scan_resume(path, prev)[0]
 
 
@@ -295,7 +318,9 @@ def scan_resume(path, prev=None):
     """`scan`, and the resume point it ends at: from `prev` (what `scan_load` gave) when the file still fits it, else from the start."""
     if prev:
         try:
-            return scan_from(path, prev)
+            got = scan_from(path, prev)
+            if got[0] is not None:
+                return got
         except _Cold:
             pass
     return scan_from(path, None)
@@ -305,63 +330,117 @@ def scan_path(root, aid, ext="json"):
     return state_path(root, aid)[:-4] + "scan." + ext
 
 
-def scan_load(root, aid):
-    """The saved resume point of this agent's transcript, or None (missing, unreadable, another format or price table).
+def plain_file(path):
+    """True when `path` is missing or a regular file: not a symlink, not a FIFO, not a folder."""
+    import stat
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
 
-    `<agent>.scan.json` holds the read offset, the file's identity, the brief, the open requests and the raises; `<agent>.scan.bin` the closed requests, ROW bytes each."""
+
+def plain_fd(path, flags):
+    """A descriptor of a regular file that is not reached through a symlink and cannot block (a FIFO is refused); OSError otherwise."""
+    import stat
+    fd = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file: %s" % path)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _int(x, low=0, high=None):
+    if type(x) is not int or x < low or (high is not None and x > high):
+        raise ValueError(x)
+    return x
+
+
+def _num(x):
+    if x is None:
+        return None
+    if type(x) not in (int, float):
+        raise ValueError(x)
+    return float(x)
+
+
+def scan_load(root, aid):
+    """The saved resume point of this agent's transcript, or None (missing, refused, malformed, another format or price table).
+
+    `<agent>.scan.json` holds the read offset, the file's identity, a checksum of the bytes before the offset, the brief, the open requests and the raises;
+    `<agent>.scan.bin` the closed requests, ROW bytes each, under a running checksum kept in the .json. Any field of another type or range is a cold read."""
     if sys.byteorder != "little":
         return None
     try:
-        with open(scan_path(root, aid), "rb") as fh:
+        import zlib
+        with os.fdopen(plain_fd(scan_path(root, aid), os.O_RDONLY), "rb") as fh:
             d = loads(fh.read())
         if d["v"] != SCAN_FORMAT or d["sig"] != scan_sig():
             return None
-        n = int(d["nclosed"])
-        with open(scan_path(root, aid, "bin"), "rb") as fh:
+        with os.fdopen(plain_fd(scan_path(root, aid, "bin"), os.O_RDONLY), "rb") as fh:
+            n = _int(d["nclosed"], 0, os.fstat(fh.fileno()).st_size // ROW)
             data = fh.read(n * ROW)
-        if len(data) != n * ROW:
+        if len(data) != n * ROW or zlib.crc32(data) != _int(d["bincrc"], 0, 0xFFFFFFFF):
+            return None
+        brief = d["brief"]
+        if brief is not None and type(brief) is not str:
             return None
         tail = {}
         for k, e in d["tail"]:
-            tail[k] = dict(e, blocks=set(e["blocks"]))
-        raises = [dict(x=r["x"], t=r["t"], ts=r["ts"], n=int(r["n"])) for r in d["raises"]]
+            if k is not None and type(k) not in (str, int) or k in tail or type(e["fast"]) is not bool or (e["model"] is not None and type(e["model"]) is not str):
+                return None
+            if not all(type(b) is str for b in e["blocks"]):
+                return None
+            tail[k] = dict(model=e["model"], fast=e["fast"], blocks=set(e["blocks"]), **{f: _int(e[f], -(1 << 62), 1 << 62) for f in ("in", "out", "cr", "cw", "cw5", "cw1")})
+        raises = [dict(x=_num(r["x"]), t=_num(r["t"]), ts=_num(r["ts"]), n=_int(r["n"], 0, n + len(tail))) for r in d["raises"]]
+        live = _int(d["live"], 0, n)
+        unpriced = _int(d["unpriced"], 0, live)
         view = memoryview(data)
         hashes, costs, recs = view.cast("Q")[0::3].tolist(), view.cast("d")[1::3].tolist(), view.cast("d")[2::3].tolist()
-        closed = dict(hashes=hashes, costs=costs, recs=recs, live=int(d["live"]), unpriced=int(d["unpriced"]))
-        if any(r["n"] > n + len(tail) for r in raises):
-            return None
-        return dict(off=int(d["off"]), dev=int(d["dev"]), ino=int(d["ino"]), brief=d["brief"], tail=tail, raises=raises, closed=closed)
-    except (OSError, ValueError, KeyError, TypeError):
+        closed = dict(hashes=hashes, costs=costs, recs=recs, live=live, unpriced=unpriced, crc=d["bincrc"])
+        return dict(off=_int(d["off"]), dev=_int(d["dev"]), ino=_int(d["ino"]), tailcrc=_int(d["tailcrc"], 0, 0xFFFFFFFF), brief=brief, tail=tail, raises=raises, closed=closed)
+    except Exception:
         return None
 
 
 def scan_save(root, aid, resume):
     """Append the rows of the requests just closed to the .bin (past what the .json named, which a crash may have left longer), then replace the .json."""
-    binp = scan_path(root, aid, "bin")
-    with open(binp, "r+b" if os.path.exists(binp) else "w+b") as fh:
+    with os.fdopen(plain_fd(scan_path(root, aid, "bin"), os.O_RDWR | os.O_CREAT), "r+b") as fh:
         fh.seek(resume["base"] * ROW)
         fh.write(resume["rows"])
         fh.truncate()
     tail = [[k, dict(e, blocks=sorted(e["blocks"]))] for k, e in resume["tail"].items()]
-    body = dict(v=resume["v"], sig=resume["sig"], off=resume["off"], dev=resume["dev"], ino=resume["ino"], brief=resume["brief"], nclosed=resume["nclosed"],
-                live=resume["live"], unpriced=resume["unpriced"], tail=tail, raises=resume["raises"])
+    body = dict(v=resume["v"], sig=resume["sig"], off=resume["off"], dev=resume["dev"], ino=resume["ino"], tailcrc=resume["tailcrc"], brief=resume["brief"],
+                nclosed=resume["nclosed"], live=resume["live"], unpriced=resume["unpriced"], bincrc=resume["bincrc"], tail=tail, raises=resume["raises"])
     tmp = scan_path(root, aid) + ".%d.tmp" % os.getpid()
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(dumps(body))
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600), "wb") as fh:
+        fh.write(dumps(body).encode("utf-8"))
     os.replace(tmp, scan_path(root, aid))
 
 
 def scan_agent(root, aid, path):
-    """`scan` of an agent's transcript that reads only what the file gained since the last call (the caller holds the agent's lock)."""
+    """`scan` of an agent's transcript that reads only what the file gained since the last call (the caller holds the agent's lock).
+
+    A resume file that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written."""
     try:
         size = os.stat(path).st_size
     except OSError:
         return None
+    if not (plain_file(scan_path(root, aid)) and plain_file(scan_path(root, aid, "bin"))):
+        return scan(path)
     prev = scan_load(root, aid)
     if prev is None and (size < SCAN_MIN or sys.byteorder != "little"):
         return scan(path)
     seen, resume = scan_resume(path, prev)
-    if resume is not None and (prev is None or resume["off"] != prev["off"]):
+    if resume is not None and (prev is None or resume["fresh"] or resume["off"] != prev["off"]):
         try:
             scan_save(root, aid, resume)
         except OSError:
@@ -1035,6 +1114,57 @@ def selftest():
             with open(scan_path(tmp, "a1"), "w", encoding="utf-8") as fh:   # an older format
                 fh.write('{"v": 0}')
             assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold()
+            # a transcript rewritten in place (same inode, same size, then grown) is read again, and the cold read is saved
+            open(f, "w", encoding="utf-8", newline="\n").write(big + "".join(rec_asst("k%d" % i, 50) for i in range(20)))
+            scan_agent(tmp, "a1", f)
+            before = open(f, "rb").read()
+            after = before.replace(b'"output_tokens": 50', b'"output_tokens": 51')
+            assert len(after) == len(before) and after != before
+            with open(f, "r+b") as fh:
+                fh.write(after)
+            assert read_next()[0] == os.path.getsize(f), "rewritten in place: read whole"
+            assert scan_agent(tmp, "a1", f) == cold() and read_next()[0] == 0, "the cold read ends at the saved offset and is saved all the same"
+            with open(f, "r+b") as fh:
+                fh.write(before)
+            step(rec_asst("g1", 4), "rewritten and grown")
+            assert read_next()[0] == 0
+            # a resume file of the wrong type or range is a cold read, and the next call saves a good one
+            scan_agent(tmp, "a1", f)
+            good = open(scan_path(tmp, "a1"), encoding="utf-8").read()
+            for label, edit in [("off", lambda d: d.update(off=-5)), ("off type", lambda d: d.update(off="3")), ("nclosed", lambda d: d.update(nclosed=1e30)), ("nclosed big", lambda d: d.update(nclosed=10 ** 30)),
+                                ("live", lambda d: d.update(live=-991)), ("unpriced", lambda d: d.update(unpriced=10 ** 6)), ("brief", lambda d: d.update(brief=5)),
+                                ("tail in", lambda d: d["tail"][0][1].update({"in": "x"})), ("tail model", lambda d: d["tail"][0][1].pop("model")), ("tail fast", lambda d: d["tail"][0][1].update(fast=1)),
+                                ("tail blocks", lambda d: d["tail"][0][1].update(blocks=[1])), ("raises n", lambda d: d.update(raises=[dict(x=1.0, t=None, ts=None, n=10 ** 9)])),
+                                ("tailcrc", lambda d: d.update(tailcrc=d["tailcrc"] ^ 1)), ("bincrc", lambda d: d.update(bincrc=d["bincrc"] ^ 1)), ("dev", lambda d: d.update(dev=None))]:
+                d = json.loads(good)
+                edit(d)
+                open(scan_path(tmp, "a1"), "w", encoding="utf-8").write(json.dumps(d))
+                assert (scan_load(tmp, "a1") is None) == (label != "tailcrc"), label   # the window is checked against the file, not at load
+                assert scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1") and read_next()[0] == 0, label
+            # a .bin zeroed at the same length is not trusted
+            binp = scan_path(tmp, "a1", "bin")
+            n = os.path.getsize(binp)
+            assert n > 0
+            open(binp, "wb").write(b"\0" * n)
+            assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1")
+            # a resume file that is a symlink or a FIFO is refused: no read through it, no write, no wait
+            target = os.path.join(tmp, "target")
+            open(target, "wb").write(b"keep")
+            for ext in ("bin", "json"):
+                path_ = scan_path(tmp, "a1", ext)
+                os.unlink(path_)
+                os.symlink(target, path_)
+                assert scan_agent(tmp, "a1", f) == cold() and open(target, "rb").read() == b"keep" and os.path.islink(path_), ext
+                os.unlink(path_)
+                os.mkfifo(path_)
+                assert scan_agent(tmp, "a1", f) == cold(), ext
+                os.unlink(path_)
+                assert scan_agent(tmp, "a1", f) == cold(), ext
+            # lines that do not parse are skipped, a lone CR ends a line, and a last line without a newline waits
+            open(f, "w", encoding="utf-8", newline="").write(rec_asst("c1", 10).rstrip("\n") + "\r" + "not json\n" + rec_asst("c2", 10) + rec_asst("c3", 5)[:40])
+            got = scan(f)
+            assert got["requests"] == 2, got
+            assert scan_agent(tmp, "a1", f) == got
     finally:
         globals()["SCAN_MIN"] = saved_min
     for text, want in [("Budget: USD 1.5", 1.5), ("x\nBudget: USD 4\ny", 4.0), ("Budget: USD 2 more", None), ("budget: usd 2", None),
