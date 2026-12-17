@@ -40,7 +40,7 @@ so a host without subagents reads the same file.
 5. **Verdicts.** `ACCEPT` goes to integration. `FIX` returns to the implementer. `DRIFT` and
    `OVER-DEFENCE` send the leaf back with the finding. `ESCALATE` and any spec defect a report
    names are yours: amend the spec or ask the person, then re-dispatch. Never ask an implementer
-   to work around a defect. Format: `references/reviewer.md`; parser: `core/python/verdict.py`.
+   to work around a defect. Format: `references/reviewer.md`; parser: `scripts/verdict.py` (vendored from `core/python/`).
 6. **Integrate.** For each accepted leaf: rebase onto the integration tip, re-verify the gates,
    then `git merge --no-ff`. Never push unless asked.
 7. **Cleanup.** Remove the worktrees, branches, scratch files and processes you created, per level.
