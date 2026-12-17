@@ -23,6 +23,7 @@ Both plugins carry their final names and behaviour: research renamed with a migr
 - `software_hooks`, `leaf_command`, `lead_handoff` and `prediction_ledger` all add rows to `plugins/murmuration-software/hooks/hooks.json`: the coordinator merges them one at a time and resolves that file by hand.
 - Leaves edit `core/` and re-run `vendor_core.py`; a conflict in a vendored copy is resolved by re-running it, never by hand.
 - `research_rename` moves `plugins/murmuration/` and merges last in this level, rebased over the others.
+- Deviation (coordinator, 2026-12-17): `lead_handoff` depends on `software_hooks` (registry, software resume brief, PreCompact safety net), although they are authored as siblings. `software_hooks` merges first, then `lead_handoff` rebases, wires its safety-net gate onto them, and is verified once on the whole leaf.
 - New binary subcommands follow the existing pattern: a Rust subcommand, a Python fallback, and an equality selftest between them. Hashed sources change, so local installs run the Python launcher until CI rebuilds.
 
 ## Status
