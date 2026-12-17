@@ -120,8 +120,16 @@ def call(args, ctx):
         if ctx.inside(lab, lp):
             try:
                 recs, bad = ledger.read(lp)
-            except profile_mod.ProfileError as e:   # over the cap or not a regular file: say so, keep the spend report
+            except (profile_mod.ProfileError, ledger.LedgerError) as e:   # over the cap, a symlink or not a regular file: say so, keep the spend report
                 recs, bad, out["ledger"] = [], 0, {"error": str(e)}
-            if recs:
-                out["ledger"] = {"last": ledger.last_pair(recs), "measures": ledger.measures(recs), "lines_not_read": bad}
+            if recs or bad:
+                out["ledger"] = {"last": ledger.last_pair(recs), "measures": ledger.measures(recs), "bad_lines": bad}
+                if bad and not recs:
+                    out["ledger"]["notice"] = "All %d lines of the ledger are unreadable: none is a record, so nothing is predicted, closed or measured. Archive the file or repair it." % bad
+            full = ledger.full_notice(lp)
+            if full:
+                out["ledger"] = dict(out.get("ledger") or {}, full=full)
+        elif os.path.lexists(lp):
+            out["skipped_outside_lab"] += 1
+            out["ledger"] = {"error": "%s resolves outside the lab (a symlink?): it is not read, and no tool writes through it" % lp}
     return out

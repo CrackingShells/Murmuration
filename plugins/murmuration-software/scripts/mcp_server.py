@@ -637,6 +637,24 @@ def selftest():
         ok(last3["closed"] and last3["inside"] is False and last3["actual_usd"] == round(hi3 * 3, 6) and last3["drift"], "status shows the last prediction against its actuals and the drift")
         ok(len(open(os.path.join(proj3, "__demo__", "ledger.jsonl"), encoding="utf-8").read().splitlines()) == 2, "the ledger holds one predict and one close line")
 
+        # a ledger every line of which is bad is reported with its count; a symlinked ledger is refused by status and by the writers
+        proj4 = os.path.join(tmp, "proj4")
+        os.makedirs(os.path.join(proj4, "__demo__"))
+        env4 = dict(env, CLAUDE_PROJECT_DIR=proj4)
+        put(os.path.join(proj4, "__demo__", "ledger.jsonl"), "garbage\n{\"kind\":\n[1]\n")
+        r9, _, _ = session([hello, up, call(2, "status")], env=env4)
+        l4 = r9[1]["result"]["structuredContent"]["ledger"]
+        ok(l4["bad_lines"] == 3 and l4["last"] is None and "All 3 lines" in l4["notice"], "status counts the bad lines and says so when every line is bad")
+        if hasattr(os, "symlink"):
+            proj5 = os.path.join(tmp, "proj5")
+            os.makedirs(os.path.join(proj5, "__demo__"))
+            put(os.path.join(tmp, "aside.jsonl"), "")
+            os.symlink(os.path.join(tmp, "aside.jsonl"), os.path.join(proj5, "__demo__", "ledger.jsonl"))
+            r10, _, _ = session([hello, up, call(2, "status"), call(3, "ledger_predict", level="A", topology=topo3, prices=prices)], env=dict(env, CLAUDE_PROJECT_DIR=proj5))
+            sc10 = r10[1]["result"]["structuredContent"]
+            ok("outside the lab" in sc10["ledger"]["error"] and r10[2]["result"]["isError"] and "symlink" in r10[2]["result"]["content"][0]["text"] and os.path.getsize(os.path.join(tmp, "aside.jsonl")) == 0,
+               "a symlinked ledger is refused by status and by ledger_predict, and nothing is written through it")
+
         # a failed start: no profile
         r5 = subprocess.run([sys.executable, "-I", os.path.abspath(__file__)], input=b"", capture_output=True, env=dict(env, CLAUDE_PLUGIN_ROOT=os.path.join(tmp, "nowhere")), timeout=60)
         ok(r5.returncode == 2 and r5.stdout == b"" and b"profile.json" in r5.stderr, "a missing profile stops the server at start with exit 2, a message on stderr and nothing on stdout")
