@@ -2,15 +2,15 @@
 
     python3 -I .github/scripts/check_trace_paths.py <rev-range>
 
-`cz check` reads messages and sees no paths, so this is the other half of the vocabulary: a commit whose type is one of TRACE and that changes a file under plugins/murmuration/
-would ship code under a type that never releases. Merge commits are skipped (their files belong to the commits they merge). Standard library only; lives outside plugins/murmuration so that it is not shipped.
+`cz check` reads messages and sees no paths, so this is the other half of the vocabulary: a commit whose type is one of TRACE and that changes a file under plugins/ or core/
+would ship code under a type that never releases. Merge commits are skipped (their files belong to the commits they merge). Standard library only; lives outside the plugins so that it is not shipped.
 """
 import re
 import subprocess
 import sys
 
 TRACE = {"claim", "verdict", "wave", "synthesis", "user_words", "reports", "rdm", "merge"}
-SHIPPED = "plugins/murmuration/"
+SHIPPED = ("plugins/", "core/")   # core/ is vendored into every plugin
 
 
 def git(*args):
@@ -35,7 +35,7 @@ def main(argv):
             print("::error title=trace type on the shipped plugin::%s %s: type `%s` releases nothing, yet it changes %s%s. Use feat, fix, perf, refactor, test, build, ci, chore or docs for plugin changes, or split the commit." % (sha[:7], subject, m.group(1), ", ".join(hits[:5]), more))
     if bad:
         return 1
-    print("check_trace_paths: no trace-typed commit in %s touches %s" % (argv[1], SHIPPED))
+    print("check_trace_paths: no trace-typed commit in %s touches %s" % (argv[1], " or ".join(SHIPPED)))
     return 0
 
 

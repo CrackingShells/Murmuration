@@ -1,4 +1,6 @@
-# The plugin tree stays LF: the installer hashes its Rust sources and scripts byte for byte, so a CRLF checkout would doubt every binary.
-# Scoped to the plugin so the research record keeps the bytes it was committed with.
-plugins/murmuration/** text=auto eol=lf
-plugins/murmuration/bin/** binary
+# The plugin trees and core/ stay LF: the installer hashes a plugin's Rust sources and scripts byte for byte, and CI builds from core/rust, so a CRLF checkout would doubt every binary.
+# Scoped to them so the research record keeps the bytes it was committed with.
+plugins/** text=auto eol=lf
+core/** text=auto eol=lf
+plugins/*/bin/** binary
+plugins/**/dirtree-rdm/bin/** binary
