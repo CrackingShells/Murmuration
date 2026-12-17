@@ -28,7 +28,7 @@ graph TD
     next[Vendoring, scaffold, MCP server]:::planned
     core_extraction[Core extraction]:::inprogress
     cost_model_v0[Cost model v0]:::inprogress
-    software_roles_design[Software roles design]:::inprogress
+    software_roles_design[Software roles design]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -42,7 +42,7 @@ graph TD
 | `next/` | 📁 Directory | ⬜ Planned |
 | `core_extraction.md` | 📄 Leaf Task | 🔄 In Progress |
 | `cost_model_v0.md` | 📄 Leaf Task | 🔄 In Progress |
-| `software_roles_design.md` | 📄 Leaf Task | 🔄 In Progress |
+| `software_roles_design.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
