@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The lead's hand-off: write the note, and tell the user how a new session starts from it.
 
-    handoff.py write --goal T --decision T... --constraint T... --done T... [--find "QUERY | PATH"]... [--artefact P]... [--contract P]... [--root DIR]
+    handoff.py write --goal T --decision T... --constraint T... --done T... [--find "QUERY | PATH"]... [--artefact P]... [--contract P]... [--no-carry] [--root DIR]
     handoff.py start [--note FILE] [--host H] [--root DIR] [--run]
     handoff.py --selftest
 
@@ -126,27 +126,57 @@ def beyond(text, allowed):
     return [t for t in file_tokens(text) if t not in ok]
 
 
-def assemble(root, goal, decisions, constraints, done, finds, artefacts, contracts):
-    """The note's text. Raises ValueError for an empty part."""
-    for label, value in (("goal", goal), ("decision", decisions), ("constraint", constraints), ("done", done)):
+def typed_parts(goal, decisions, constraints, done, finds):
+    """The text the lead typed, part by part: the only text the file check applies to (names read from state are not the lead's claims)."""
+    return [("goal", goal)] + [("decision", d) for d in decisions] + [("constraint", c) for c in constraints] + [("done", d) for d in done] + [("find", f) for f in finds]
+
+
+def files_beyond(parts, allowed):
+    """['<part>: <file>'] for each file a typed part names that is neither an allowed artefact or contract nor the basename of one."""
+    return ["%s: %s" % (label, f) for label, text in parts for f in beyond(text, allowed)]
+
+
+def decisions_of(path):
+    """The decision bullets of an earlier note, typed and carried alike (the `Carried from` line is not one); [] when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, UnicodeDecodeError):
+        return []
+    m = re.search(r"^## Decisions already made\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return [x[2:].strip() for x in (m.group(1).splitlines() if m else []) if x.startswith("- ") and x[2:].strip()]
+
+
+def assemble(root, goal, decisions, constraints, done, finds, artefacts, contracts, carried=(), carried_from=None):
+    """The note's text. Raises ValueError for an empty part. `carried` are earlier decisions, listed under their own line."""
+    for label, value in (("goal", goal), ("constraint", constraints), ("done", done)):
         if not value or not "".join(value if isinstance(value, list) else [value]).strip():
             raise ValueError("the %s part is empty; the brief contract needs all four" % label)
+    if not "".join(decisions).strip() and not carried:
+        raise ValueError("the decision part is empty; the brief contract needs all four")
     lines, missing = roadmap_lines(root)
     agents, reg_missing = registry(root)
-    out = ["# Hand-off note", "", "## Goal", goal.strip(), "", "## Decisions already made", bullets(decisions), "", "## Constraints", bullets(constraints), "", "## When done", bullets(done), ""]
+    partial = None if reg_missing else resume_brief.registry_partial(root, profile()["store"])
+    dec = bullets(decisions) if decisions else ""
+    if carried:
+        dec += ("\n" if dec else "") + "Carried from %s:\n%s" % (carried_from, bullets(carried))
+    out = ["# Hand-off note", "", "## Goal", goal.strip(), "", "## Decisions already made", dec, "", "## Constraints", bullets(constraints), "", "## When done", bullets(done), ""]
     out += ["## Roadmap status", "\n".join(lines) if lines else "Missing: " + missing, ""]
     if reg_missing:
         out += ["## Open reviews", "Unknown: " + reg_missing, ""]
     else:
         pending = [a for a in agents if is_open_review(root, a)]
-        out += ["## Open reviews", bullets("%s (leaf %s)" % (a.get("name") or a.get("id"), node_name(os.path.basename(str(a.get("leaf") or "?")))) for a in pending) if pending
-                else "none: every registered reviewer has a verdict", ""]
+        found = bullets("%s (leaf %s)" % (a.get("name") or a.get("id"), node_name(os.path.basename(str(a.get("leaf") or "?")))) for a in pending)
+        if partial:
+            out += ["## Open reviews", "Unknown: %s." % resume_brief.partial_text(partial) + ("\nOpen in the part read:\n" + found if pending else ""), ""]
+        else:
+            out += ["## Open reviews", found if pending else "none: every registered reviewer has a verdict", ""]
     if reg_missing:
         out += ["## Agent registry", "Missing: " + reg_missing, ""]
     else:
         shown = agents[-MAX_AGENTS:]
-        out += ["## Agent registry", bullets("%s: %s, leaf %s" % (a.get("name") or a.get("id"), short_role(a.get("role")), node_name(os.path.basename(str(a.get("leaf") or "?")))) for a in shown) if shown
-                else "empty", ""]
+        out += ["## Agent registry", ("%s.\n" % resume_brief.partial_text(partial).capitalize() if partial else "") + (bullets("%s: %s, leaf %s" % (a.get("name") or a.get("id"), short_role(a.get("role")), node_name(os.path.basename(str(a.get("leaf") or "?")))) for a in shown) if shown
+                else "empty"), ""]
     out += ["## Locating code", bullets("colgrep search %s in %s" % (q.strip(), p.strip()) for q, _, p in (f.partition("|") for f in finds)) if finds
             else "No pointers given: use colgrep search with a natural-language query on the project root.", ""]
     out += ["## Artefacts and contracts"]
@@ -154,8 +184,8 @@ def assemble(root, goal, decisions, constraints, done, finds, artefacts, contrac
     return "\n".join(out)
 
 
-def check_note(text, artefacts=(), contracts=()):
-    """Problems of a note against the contract: the four parts in order and non-empty, the state sections, and no file beyond the artefacts and contracts. [] when it passes."""
+def check_note(text):
+    """Problems of a note's shape: the four parts in order and non-empty, and the state sections. [] when it passes. (The file rule is applied to what the lead typed, in `write_note`.)"""
     problems = []
     heads = [(m.start(), m.group(1)) for m in re.finditer(r"^## (.+)$", text, re.M)]
     order = [h for _, h in heads]
@@ -169,17 +199,26 @@ def check_note(text, artefacts=(), contracts=()):
         body = text[start:heads[i + 1][0] if i + 1 < len(heads) else len(text)].split("\n", 1)[-1]
         if head in PARTS + STATE and not body.strip():
             problems.append("empty section: " + head)
-    extra = beyond(text.split("## Artefacts and contracts")[0], list(artefacts) + list(contracts))
-    if extra:
-        problems.append("names files beyond the artefacts and contracts: " + ", ".join(extra))
     return problems
 
 
-def write_note(root, goal, decisions, constraints, done, finds=(), artefacts=(), contracts=(), now=None):
-    """Write the note; returns its path. ValueError (nothing written) when a part is empty or the note names a file it should not."""
+def write_note(root, goal, decisions, constraints, done, finds=(), artefacts=(), contracts=(), now=None, carry=True):
+    """Write the note; returns its path. ValueError (nothing written) when a part is empty or what the lead typed names a file that is not an artefact or contract.
+    The decisions of the latest earlier note are carried forward (once each) unless `carry` is False."""
     import datetime
-    text = assemble(root, goal, list(decisions), list(constraints), list(done), list(finds), list(artefacts), list(contracts))
-    problems = check_note(text, artefacts, contracts)
+    decisions, constraints, done, finds = list(decisions), list(constraints), list(done), list(finds)
+    extra = files_beyond(typed_parts(goal, decisions, constraints, done, finds), list(artefacts) + list(contracts))
+    if extra:
+        raise ValueError("names files beyond the artefacts and contracts: " + ", ".join(extra))
+    prev = latest_note(root) if carry else None
+    seen = {d.strip().lower() for d in decisions}
+    carried = []
+    for d in decisions_of(prev) if prev else []:
+        if d.lower() not in seen:
+            seen.add(d.lower())
+            carried.append(d)
+    text = assemble(root, goal, decisions, constraints, done, finds, list(artefacts), list(contracts), carried, os.path.basename(prev) if prev else None)
+    problems = check_note(text)
     if problems:
         raise ValueError("; ".join(problems))
     folder = os.path.join(store(root), HANDOFFS)
@@ -199,12 +238,9 @@ def write_note(root, goal, decisions, constraints, done, finds=(), artefacts=(),
 
 
 def latest_note(root):
-    folder = os.path.join(store(root), HANDOFFS)
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".md"))
-    except OSError:
-        return None
-    return os.path.join(folder, names[-1]) if names else None
+    """The absolute path of the newest note (the resume brief's rule), or None."""
+    rel = resume_brief.latest_note(root, profile()["store"])
+    return os.path.join(root, *rel.split("/")) if rel else None
 
 
 def detect_host(given=None, env=None):
@@ -236,6 +272,22 @@ def configured_command(env=None):
     return argv if ok else None
 
 
+def log_problem(root):
+    """Why harness.jsonl cannot be appended to safely (the store must lie inside the project, the log must not be a link), or None. Creates the log empty when it is absent."""
+    top, st = os.path.realpath(root), os.path.join(root, profile()["store"])
+    if os.path.lexists(st) and not handback.within(top, os.path.realpath(st)):
+        return "the store folder leads outside the project"
+    log = os.path.join(st, handback.LOG)
+    if os.path.islink(log):
+        return "harness.jsonl is a symbolic link"
+    try:
+        os.makedirs(st, exist_ok=True)
+        os.close(os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)))
+    except OSError as e:
+        return "harness.jsonl cannot be opened (%s)" % (e.strerror or e)
+    return None
+
+
 def record_restart(root, info, note_text, started):
     """One `restart` line in harness.jsonl: host, note (project-relative), brief_tokens (characters / 4), brief_files (files the note names), started."""
     handback.log_line(root, dict(event="restart", host=info["host"] or "unknown", note=info["rel"], brief_tokens=-(-len(note_text) // 4), brief_files=len(file_tokens(note_text)), started=started))
@@ -243,15 +295,18 @@ def record_restart(root, info, note_text, started):
 
 def cmd_write(args, root):
     opts = {"--goal": [], "--decision": [], "--constraint": [], "--done": [], "--find": [], "--artefact": [], "--contract": []}
-    i = 0
+    i, carry = 0, True
     while i < len(args):
+        if args[i] == "--no-carry":
+            carry, i = False, i + 1
+            continue
         if args[i] not in opts or i + 1 >= len(args):
             print("handoff.py write: unknown or incomplete option %r" % args[i], file=sys.stderr)
             return 2
         opts[args[i]].append(args[i + 1])
         i += 2
     try:
-        path = write_note(root, " ".join(opts["--goal"]), opts["--decision"], opts["--constraint"], opts["--done"], opts["--find"], opts["--artefact"], opts["--contract"])
+        path = write_note(root, " ".join(opts["--goal"]), opts["--decision"], opts["--constraint"], opts["--done"], opts["--find"], opts["--artefact"], opts["--contract"], carry=carry)
     except ValueError as e:
         print("handoff.py: note refused: %s" % e, file=sys.stderr)
         return 1
@@ -275,13 +330,21 @@ def cmd_start(args, root):
         print("handoff.py start: no hand-off note; run `handoff.py write` first", file=sys.stderr)
         return 1
     info = start_command(root, note, host)
-    with open(note, encoding="utf-8") as fh:
-        text = fh.read()
+    try:
+        with open(note, encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, UnicodeDecodeError) as e:
+        print("handoff.py start: the note cannot be read: %s" % (getattr(e, "strerror", None) or e), file=sys.stderr)
+        return 1
     print("Note: %s\nFirst message for the new lead:\n%s\n" % (info["rel"], info["message"]))
     if info["host"] is None:
         print("The host is not known (set --host claude, codex, kiro, desktop or vscode); every form follows.")
     for label, mode, cmd in info["forms"]:
         print("%s, %s:\n  %s" % (label, mode, cmd))
+    bad = log_problem(root)
+    if bad:   # checked before anything runs: the restart record could not be written, so nothing is run and nothing is recorded
+        print("handoff.py start: %s; nothing was run or recorded. Fix it, then start again." % bad, file=sys.stderr)
+        return 1
     code, started = 0, False
     if run:
         argv = configured_command()
@@ -292,7 +355,11 @@ def cmd_start(args, root):
             argv = [a.replace("{message}", info["message"]) for a in argv]
             print("Running the command you configured: %s" % " ".join(shlex.quote(a) for a in argv))
             code, started = subprocess.run(argv, cwd=root).returncode, True
-    record_restart(root, info, text, started)
+    try:
+        record_restart(root, info, text, started)
+    except OSError as e:
+        print("handoff.py start: the restart record could not be written (%s)" % (e.strerror or e), file=sys.stderr)
+        code = code or 1
     return code
 
 
@@ -338,14 +405,14 @@ def selftest():
     def write(root, **kw):
         a = dict(parts, finds=["where the budget notice fires | core/python"], artefacts=["handoff.py"], contracts=["brief-contract"], now=when)
         a.update(kw)
-        return write_note(root, a["goal"], a["decisions"], a["constraints"], a["done"], a["finds"], a["artefacts"], a["contracts"], a["now"])
+        return write_note(root, a["goal"], a["decisions"], a["constraints"], a["done"], a["finds"], a["artefacts"], a["contracts"], a["now"], carry=a.get("carry", True))
 
     root = project()
     try:
         path = write(root)
         assert os.path.basename(path) == "20261217T090000Z.md" and os.path.dirname(path).endswith(os.path.join(profile()["store"], HANDOFFS)), path
         text = open(path, encoding="utf-8").read()
-        assert check_note(text, ["handoff.py"], ["brief-contract"]) == [], check_note(text, ["handoff.py"], ["brief-contract"])
+        assert check_note(text) == [], check_note(text)
         for want in ("## Goal\nShip the hand-off.", "- camp: 1 blocked, 1 done, 1 in progress, 2 planned; in progress: beta", "- reviewer-beta (leaf ?)", "- implementer-beta: implementer, leaf beta",
                      "colgrep search where the budget notice fires in core/python", "- to change: handoff.py"):
             assert want in text, (want, text)
@@ -353,7 +420,7 @@ def selftest():
         assert write(root).endswith("20261217T090000Z-2.md"), "two notes in one second keep both"
         # refusals: an empty part; a file beyond the artefacts and contracts, in any part; nothing is written
         count = len(os.listdir(os.path.dirname(path)))
-        for bad in (dict(goal=" "), dict(decisions=[]), dict(constraints=[""]), dict(done=[]), dict(decisions=["Read core/python/budget.py first."]),
+        for bad in (dict(goal=" "), dict(decisions=[], carry=False), dict(constraints=[""]), dict(done=[]), dict(decisions=["Read core/python/budget.py first."]),
                     dict(goal="Edit a.py, b.rs and notes.md"), dict(constraints=["see `src/lib/x.ts`"]), dict(finds=["a query | plugins/x/y.json"])):
             try:
                 write(root, **bad)
@@ -364,9 +431,23 @@ def selftest():
         write(root, decisions=["Docs at https://example.org/a/b.md are the contract.", "Version 0.3.2 and e.g. stay."], artefacts=[], contracts=[])   # a URL and a version are not files
         write(root, decisions=["Change plugins/x/handoff.py"], artefacts=["plugins/x/handoff.py"])   # an artefact is allowed by its path, and by its basename
         write(root, decisions=["Change handoff.py"], artefacts=["plugins/x/handoff.py"])
-        assert check_note("## Goal\nx\n", [], []) != [], "a note without the sections fails the check"
+        assert check_note("## Goal\nx\n") != [], "a note without the sections fails the check"
         shuffled = text.replace("## Goal", "## Decisions already made", 1)
         assert any("order" in p or "missing" in p for p in check_note(shuffled)), "sections out of order"
+        # a name read from state is not the lead's claim: an agent called `fix.py-agent` does not block `write`, and is in the note
+        with open(os.path.join(store(root), REGISTRY), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"id": "x1", "name": "fix.py-agent", "role": "implementer", "leaf": "a/b.rs", "ts": "t"}) + "\n")
+        assert "- fix.py-agent: implementer" in open(write(root, now=when.replace(day=18)), encoding="utf-8").read()
+        # decisions carry forward from the latest note, once each, under their own line; --no-carry drops them
+        first = write(root, decisions=["D-one"], now=when.replace(day=19))
+        text2 = open(write(root, decisions=["d-ONE", "D-two"], now=when.replace(day=20)), encoding="utf-8").read()
+        dec = text2.split("## Decisions already made\n")[1].split("\n## ")[0]
+        assert dec.splitlines()[:2] == ["- d-ONE", "- D-two"] and dec.count("one") + dec.count("ONE") == 1, dec   # the typed one wins over its carried duplicate
+        text3 = open(write(root, decisions=["D-three"], now=when.replace(day=21)), encoding="utf-8").read()
+        assert "Carried from 20261220T090000Z.md:" in text3 and "- D-two" in text3 and "- d-ONE" in text3, text3
+        text4 = open(write(root, decisions=["D-four"], now=when.replace(day=22), carry=False), encoding="utf-8").read()
+        assert "Carried from" not in text4 and "D-three" not in text4, text4
+        assert "Carried from 2026" in open(write(root, decisions=[], now=when.replace(day=23)), encoding="utf-8").read(), "carried decisions satisfy the decision part"
         # start: per host, a command or a link; nothing is run; the restart record is written
         calls = []
         real_run = subprocess.run
@@ -412,12 +493,41 @@ def selftest():
     finally:
         import shutil
         shutil.rmtree(root, ignore_errors=True)
+    # a registry read only in part: the early reviewer is out of the tail, so the note says "unknown", never "none"
+    root = project()
+    try:
+        rows = [{"id": "e", "name": "reviewer-early", "role": "reviewer", "leaf": None, "ts": "t"}] + [{"id": "i%d" % k, "name": "implementer-%d" % k, "role": "implementer", "leaf": None, "ts": "t"} for k in range(1100)]
+        with open(os.path.join(store(root), REGISTRY), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        assert os.path.getsize(os.path.join(store(root), REGISTRY)) > 84 * 1024
+        text = open(write(root), encoding="utf-8").read()
+        reviews = text.split("## Open reviews\n")[1].split("\n## ")[0]
+        assert "registry read partially (last 64 KB of " in reviews and "open reviews may be missing" in reviews and "none" not in reviews, reviews
+        assert "Registry read partially" in text.split("## Agent registry\n")[1], text
+        # start refuses a symbolic-link log before it runs anything, with a message and an exit code
+        note = latest_note(root)
+        target = os.path.join(root, "elsewhere.txt")
+        open(target, "w").write("keep\n")
+        os.symlink(target, os.path.join(store(root), "harness.jsonl"))
+        flag = os.path.join(root, "ran.flag")
+        os.environ["MURMURATION_HANDOFF_COMMAND"] = json.dumps([sys.executable, "-I", "-c", "open(%r, 'w').write('x')" % flag, "{message}"])
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = cmd_start(["--note", note, "--run", "--host", "claude"], root)
+        finally:
+            del os.environ["MURMURATION_HANDOFF_COMMAND"]
+        assert code == 1 and "symbolic link" in err.getvalue() and "nothing was run" in err.getvalue() and "Traceback" not in err.getvalue(), err.getvalue()
+        assert not os.path.exists(flag) and open(target).read() == "keep\n", "nothing ran and the link's target is untouched"
+    finally:
+        import shutil
+        shutil.rmtree(root, ignore_errors=True)
     # degradation: no registry, no roadmap: the note says so
     root = project(with_registry=False, with_roadmap=False)
     try:
         text = open(write(root), encoding="utf-8").read()
         assert "Missing: %s cannot be read" % profile()["marker"] in text and "Missing: no agent registry yet" in text and "Unknown: no agent registry" in text, text
-        assert check_note(text, ["handoff.py"], ["brief-contract"]) == []
+        assert check_note(text) == []
         assert latest_note(root) and start_command(root, latest_note(root), "codex")["forms"]
     finally:
         import shutil

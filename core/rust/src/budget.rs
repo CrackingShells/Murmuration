@@ -1098,17 +1098,33 @@ fn context_tokens(path: &str) -> R<Option<i128>> {
 
 /// Main thread, PostToolBatch: the hand-off notice, once per session (`handoff_notice` in budget.py).
 fn handoff_notice(v: &Value, root: &str) -> R<Option<String>> {
-    let (Some(Value::Str(sid)), Some(Value::Str(tp))) = (v.get("session_id"), v.get("transcript_path")) else {
+    let Some(Value::Str(sid)) = v.get("session_id") else {
         return Ok(None);
     };
     let sid = text::string(sid);
-    if tp.is_empty() || !safe_id(&sid) {
+    if !safe_id(&sid) {
         return Ok(None);
     }
     let (cont, at) = lead_policy(root);
+    if cont == Some("handoff") && at.is_none() {
+        // hand-off asked for with no threshold: say so once per session, in the log, rather than stay silent
+        let mark = PathBuf::from(root).join(&profile::get().store).join(hook::HARNESS).join(format!("handoff-misconfigured-{sid}.done"));
+        if !mark.exists() && harness_dir(root).is_ok() && std::fs::OpenOptions::new().write(true).create_new(true).open(&mark).is_ok() {
+            let mut r = Rec::default();
+            r.set("event", J::S("handoff_misconfigured".to_string())).set("session_id", J::S(sid)).set("continuity", J::S("handoff".to_string())).set("missing", J::S("lead.handoff_at".to_string()));
+            let _ = log_line(root, &r);
+        }
+        return Ok(None);
+    }
+    let Some(Value::Str(tp)) = v.get("transcript_path") else {
+        return Ok(None);
+    };
     let (Some("handoff"), Some(at)) = (cont, at) else {
         return Ok(None);
     };
+    if tp.is_empty() {
+        return Ok(None);
+    }
     let mark = PathBuf::from(root).join(&profile::get().store).join(hook::HARNESS).join(format!("handoff-{sid}.done"));
     if mark.exists() {
         return Ok(None);

@@ -605,10 +605,20 @@ def handoff_notice(event, root):
     """Main thread, PostToolBatch: once per session, when the context size has reached `lead.handoff_at` and `lead.continuity` is `handoff`, one notice
     and one `handoff` line in harness.jsonl: session_id, context_tokens, handoff_at, continuity. Nothing at all in `compact` mode."""
     sid, path = event.get("session_id"), event.get("transcript_path")
-    if not (isinstance(sid, str) and safe_id(sid) and isinstance(path, str) and path):
+    if not (isinstance(sid, str) and safe_id(sid)):
         return None
     cont, at = lead_policy(root)
-    if cont != "handoff" or at is None:
+    if cont == "handoff" and at is None:   # hand-off asked for with no threshold: say so once per session, in the log, rather than stay silent
+        mark = os.path.join(root, handback.hook_profile()["store"], handback.HARNESS, "handoff-misconfigured-%s.done" % sid)
+        if not os.path.exists(mark):
+            try:
+                handback.harness_dir(root)
+                os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | handback.BINARY))
+                handback.log_line(root, dict(event="handoff_misconfigured", session_id=sid, continuity=cont, missing="lead.handoff_at"))
+            except OSError:
+                pass
+        return None
+    if cont != "handoff" or not (isinstance(path, str) and path):
         return None
     mark = os.path.join(root, handback.hook_profile()["store"], handback.HARNESS, "handoff-%s.done" % sid)   # not made until it fires: a quiet batch leaves nothing behind
     if os.path.exists(mark):
@@ -1300,7 +1310,7 @@ def selftest():
     # the lead's hand-off notice: below, at and above lead.handoff_at; once per session; silent in compact mode; the project override decides both keys; the tail of a long transcript
     notice_of = lambda answer: answer["hookSpecificOutput"]["additionalContext"]
 
-    def lead_at(cont, at, over=None, ctx=0, sid="s1", tail=None):
+    def lead_at(cont, at, over=None, ctx=0, sid="s1", tail=None, ev_name="handoff"):
         """Fire a main-thread PostToolBatch at a lab whose plugin profile has this policy; the notice text or None, then the harness log's handoff lines."""
         with tempfile.TemporaryDirectory() as lab, tempfile.TemporaryDirectory() as plug:
             pol = {"lead.continuity": {"value": cont, "source": "t"}, "lead.handoff_at": {"value": at, "source": "t"}}
@@ -1321,13 +1331,15 @@ def selftest():
             log = os.path.join(lab, handback.hook_profile()["store"], "harness.jsonl")
             lines = [json.loads(x) for x in open(log, encoding="utf-8")] if os.path.exists(log) else []
             assert got[1] is None, "once per session"
-            return (notice_of(got[0]) if got[0] else None), [{k: v for k, v in x.items() if k != "t"} for x in lines if x["event"] == "handoff"]
+            return (notice_of(got[0]) if got[0] else None), [{k: v for k, v in x.items() if k != "t"} for x in lines if x["event"] == ev_name]
     assert lead_at("handoff", 1000, ctx=999) == (None, []), "below"
     note, logged = lead_at("handoff", 1000, ctx=1000)
     assert note == HANDOFF_NOTICE and "lead.handoff_at" in note and not any(c.isdigit() for c in note), "at: a notice that names the key and no number"
     assert logged == [dict(event="handoff", session_id="s1", context_tokens=1000, handoff_at=1000, continuity="handoff")], logged
     assert lead_at("handoff", 1000, ctx=5000)[0] == HANDOFF_NOTICE, "above"
     assert lead_at("compact", 1000, ctx=500000) == (None, []), "compact mode: nothing"
+    assert lead_at("handoff", "no threshold", ctx=500000, ev_name="handoff_misconfigured") == (None, [dict(continuity="handoff", event="handoff_misconfigured", missing="lead.handoff_at", session_id="s1")]), "a threshold that is not valid: one line in the log, once, no notice"
+    assert lead_at("compact", "no threshold", ctx=500000, ev_name="handoff_misconfigured") == (None, []), "compact mode needs no threshold"
     assert lead_at("handoff", 1000, ctx=2000, over='{"policy": {"lead.handoff_at": {"value": 3000, "source": "t"}}}') == (None, []), "the override raises the threshold"
     assert lead_at("handoff", 1000, ctx=2000, over='{"policy": {"lead.handoff_at": {"value": 3000, "source": "t"}}, "plugins": {"demo": {"policy": {"lead.handoff_at": {"value": 1500, "source": "t"}}}}}')[0], "the plugin layer wins"
     assert lead_at("handoff", 1000, ctx=2000, over='{"policy": {"lead.continuity": {"value": "compact", "source": "t"}}}') == (None, []), "the override switches the mode"

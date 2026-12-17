@@ -402,6 +402,11 @@ def handoff():
     out["override_invalid_entries_are_skipped"] = mk(ladder([1000]), files=over({"policy": {"lead.handoff_at": entry(-5), "lead.continuity": entry("never")}, "plugins": {"soft": {"policy": {"lead.handoff_at": entry("big")}}}}))
     out["override_malformed_is_ignored"] = mk(ladder([1000]), files={".murmuration/policy.json": "{not json"})
     out["override_with_a_duplicate_key_is_ignored"] = mk(ladder([1000]), files={".murmuration/policy.json": '{"policy": {"lead.handoff_at": {"value": 9, "source": "x"}}, "policy": {}}'})
+    nothr = {"profile.json": json.dumps(dict(SOFT, policy={"lead.continuity": entry("handoff")}))}
+    out["handoff_without_a_threshold_is_logged_once"] = mk(ladder([5000, 6000]) + [step("budget", dict(batch, session_id="sess2"), 2.0, tx(5000))], nothr)
+    out["handoff_without_a_threshold_needs_a_safe_session"] = mk([step("budget", dict(batch, session_id="../x"), 0.0, tx(5000)), step("budget", {k: v for k, v in batch.items() if k != "session_id"}, 1.0), step("budget", dict(batch, agent_id="w1", agent_type="soft:scribe"), 2.0)], nothr)
+    out["a_threshold_in_the_override_ends_the_misconfiguration"] = mk(ladder([4000]), nothr, over({"policy": {"lead.handoff_at": entry(3000)}}))
+    out["compact_without_a_threshold_is_silent"] = mk(ladder([5000]), {"profile.json": json.dumps(dict(SOFT, policy={"lead.continuity": entry("compact")}))})
     out["no_policy_in_the_profile"] = mk(ladder([5000]), {"profile.json": json.dumps(SOFT)})
     out["an_unreadable_profile"] = mk(ladder([5000]), {"profile.json": "{not json"})
     out["profile_unset"] = mk(ladder([5000]), "unset")

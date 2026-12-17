@@ -26,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(REPO, "plugins", "murmuration-software")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 MARKER, STORE = "__roadmap__", "__instrumenta__"
+DECISIONS = ["beta is built before gamma", "reviews run on the merged tree"]   # what the lead tells `write`: the one thing no file holds
 LEAVES = {"alpha": "done", "beta": "inprogress", "gamma": "planned"}
 AGENTS = [("a1", "implementer-beta", "implementer", "beta"), ("r1", "reviewer-alpha", "reviewer", "alpha"), ("r2", "reviewer-beta", "reviewer", "beta")]   # role as the registry hook stores it: without the plugin prefix
 
@@ -43,8 +44,9 @@ def names(label):
     return sorted(x.strip() for x in m.group(1).split(",")) if m else []
 reviews = re.findall(r"^- (\S+) \(leaf", section("Open reviews"), re.M)
 registry = re.findall(r"^- (\S+):", section("Agent registry"), re.M)
+decisions = [x[2:].strip() for x in section("Decisions already made").splitlines() if x.startswith("- ")]
 count = lambda word: sum(int(n) for n in re.findall(r"(\d+) %s" % word, road))
-print("ANSWER " + json.dumps(dict(in_progress=names("in progress"), planned=count("planned"), done=count("done"), open_reviews=sorted(reviews), registry=sorted(registry))))
+print("ANSWER " + json.dumps(dict(in_progress=names("in progress"), planned=count("planned"), done=count("done"), open_reviews=sorted(reviews), registry=sorted(registry), decisions=sorted(decisions))))
 '''
 
 
@@ -84,15 +86,26 @@ def truth(tmp):
     reg = [json.loads(x) for x in open(os.path.join(tmp, STORE, "agents.jsonl"), encoding="utf-8")]
     closed = {f[:-3] for f in os.listdir(os.path.join(tmp, STORE, "handbacks")) if b"verdict: " in open(os.path.join(tmp, STORE, "handbacks", f), "rb").read()}
     return dict(in_progress=sorted(n for n, s in LEAVES.items() if s == "inprogress"), planned=sum(s == "planned" for s in LEAVES.values()), done=sum(s == "done" for s in LEAVES.values()),
-                open_reviews=sorted(a["name"] for a in reg if "review" in a["role"] and a["name"] not in closed), registry=sorted(a["name"] for a in reg))
+                open_reviews=sorted(a["name"] for a in reg if "review" in a["role"] and a["name"] not in closed), registry=sorted(a["name"] for a in reg), decisions=sorted(DECISIONS))
 
 
-def from_brief(text):
-    """The answers read out of the SessionStart brief (what a lead resumed by compaction sees)."""
+def from_brief(text, tmp):
+    """The answers read out of the SessionStart brief (what a lead resumed by compaction sees). The decisions are read from the note the brief names, found the way the new lead finds it."""
     part = lambda head: (re.search(r"^## %s.*?\n(.*?)(?=^## |\Z)" % head, text, re.M | re.S) or [None, ""])[1]
     count = lambda word: sum(int(n) for n in re.findall(r"(\d+) %s" % word, part("Roadmap")))
     return dict(in_progress=sorted(os.path.basename(x)[:-3] for x in re.findall(r"^\s+in progress: (\S+)", part("Roadmap"), re.M)), planned=count("planned"), done=count("done"),
-                open_reviews=sorted(re.findall(r"^- (\S+) \(", part("Open reviews"), re.M)), registry=sorted(re.findall(r"^- (\S+) \[", part("Agents"), re.M)))
+                open_reviews=sorted(re.findall(r"^- (\S+) \(", part("Open reviews"), re.M)), registry=sorted(re.findall(r"^- (\S+) \[", part("Agents"), re.M)), decisions=named_note_decisions(text, tmp))
+
+
+def named_note_decisions(brief, tmp):
+    """The decisions in the note the brief's `Latest hand-off note:` line names; [] when the line is absent or the file is not there."""
+    m = re.search(r"^Latest hand-off note: (\S+)$", brief, re.M)
+    try:
+        text = open(os.path.join(tmp, *m.group(1).split("/")), encoding="utf-8").read() if m else ""
+    except OSError:
+        return []
+    body = (re.search(r"^## Decisions already made\n(.*?)(?=^## |\Z)", text, re.M | re.S) or [None, ""])[1]
+    return sorted(x[2:].strip() for x in body.splitlines() if x.startswith("- "))
 
 
 def score(answer, want):
@@ -151,9 +164,33 @@ def main(argv):
             failures.append("notice: compact mode sent one")
         print("%s hand-off notice: below, at, once, compact" % ("FAIL" if failures else "PASS"))
 
+        def compaction(label, note_exists):
+            """Auto-compaction fires below handoff_at, in both modes: no notice, and the SessionStart brief is scored like the note."""
+            for mode in ("handoff", "compact"):
+                policy(tmp, **{"lead.handoff_at": 150000, "lead.continuity": mode})
+                if budget(tmp, record(tmp, 120000, session="e2e-%s-%s" % (label, mode))) is not None:
+                    failures.append("compaction %s (%s): a notice came below the threshold" % (label, mode))
+                brief = run_script("resume_brief.py", [], tmp, stdin=json.dumps(dict(cwd=tmp, source="compact"))).stdout
+                got = from_brief(brief, tmp)
+                keys = list(want) if note_exists else [k for k in want if k != "decisions"]   # before any note, nothing but the lead's context holds the decisions
+                ok = score(got, {k: want[k] for k in keys})
+                if len(ok) != len(keys):
+                    failures.append("compaction %s (%s): right on %s of %s; wanted %r, got %r" % (label, mode, ok, keys, want, got))
+                if note_exists and ("Latest hand-off note: %s" % os.path.relpath(os.path.realpath(note), os.path.realpath(tmp)).replace(os.sep, "/")) not in brief:
+                    failures.append("compaction %s (%s): the brief does not name the latest note" % (label, mode))
+                if len(brief.splitlines()) > 40:
+                    failures.append("compaction %s (%s): the brief is over 40 lines" % (label, mode))
+                print("%s compact brief %s, %s mode: %d of %d answers match" % ("PASS" if len(ok) == len(keys) else "FAIL", label, mode, len(ok), len(keys)))
+            shutil.rmtree(os.path.join(tmp, ".murmuration"))
+
+        # 1b. auto-compaction fires before any hand-off: the state comes back through the brief, the decisions do not (no file holds them)
+        note = None
+        compaction("before a hand-off", False)
+        print("GAP decisions before a hand-off: no file holds them; they live in the compaction summary. PreCompact: the plugin has no such hook")
+
         # 2. the note and the start through a stub host command
-        shutil.rmtree(os.path.join(tmp, ".murmuration"))
-        done = run_script("handoff.py", ["write", "--goal", "Finish camp.", "--decision", "beta is built before gamma", "--constraint", "no push", "--done", "all leaves done",
+        shutil.rmtree(os.path.join(tmp, ".murmuration"), ignore_errors=True)
+        done = run_script("handoff.py", ["write", "--goal", "Finish camp.", "--decision", DECISIONS[0], "--decision", DECISIONS[1], "--constraint", "no push", "--done", "all leaves done",
                                          "--find", "where leaves are verified | src"], tmp)
         note = done.stdout.strip()
         if done.returncode or not os.path.isfile(note):
@@ -162,7 +199,7 @@ def main(argv):
         with open(os.path.join(tmp, "stub.py"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(STUB)
         if live:
-            question = "\n\nThen answer only with JSON on one line prefixed ANSWER : keys in_progress (leaf names), planned (count), done (count), open_reviews (names), registry (names)."
+            question = "\n\nThen answer only with JSON on one line prefixed ANSWER : keys in_progress (leaf names), planned (count), done (count), open_reviews (names), registry (names), decisions (the decision lines)."
             command = ["claude", "-p", "--plugin-dir", PLUGIN, "{message}" + question]
         else:
             command = [sys.executable, "-I", os.path.join(tmp, "stub.py"), "{message}"]
@@ -176,28 +213,24 @@ def main(argv):
             failures.append("resume: right on %s of %s; wanted %r, got %s" % (right, list(want), want, shown.group(1)))
         print("%s resume from the note: %d of %d answers match the files" % ("PASS" if len(right) == len(want) else "FAIL", len(right), len(want)))
 
-        # 3. the scorer notices a lost section
-        cut = re.sub(r"^## Agent registry\n.*?(?=^## )", "## Agent registry\n", open(note, encoding="utf-8").read(), flags=re.M | re.S)
-        with open(note, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(cut)
-        lost = subprocess.run([sys.executable, "-I", os.path.join(tmp, "stub.py"), "You are the new lead of this project. Read the hand-off note %s: x" % note], capture_output=True, text=True, encoding="utf-8")
-        if len(score(json.loads(lost.stdout.split("ANSWER ", 1)[1]), want)) == len(want):
-            failures.append("scorer: a note without its registry still scored full")
-        print("%s scorer is not a tautology" % ("FAIL" if failures and failures[-1].startswith("scorer") else "PASS"))
+        # 3. the scorer notices what a note loses: its registry, its decisions (the verifier's mutation: the decisions replaced by a dummy)
+        original = open(note, encoding="utf-8").read()
+        mutants = dict(registry=re.sub(r"^## Agent registry\n.*?(?=^## )", "## Agent registry\n", original, flags=re.M | re.S),
+                       decisions=re.sub(r"^## Decisions already made\n.*?(?=^## )", "## Decisions already made\n- dummy\n\n", original, flags=re.M | re.S))
+        for name, text in mutants.items():
+            path = os.path.join(tmp, "mutant-%s.md" % name)
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+            lost = subprocess.run([sys.executable, "-I", os.path.join(tmp, "stub.py"), "You are the new lead of this project. Read the hand-off note %s: x" % path], capture_output=True, text=True, encoding="utf-8")
+            if len(score(json.loads(lost.stdout.split("ANSWER ", 1)[1]), want)) == len(want):
+                failures.append("scorer: a note without its %s still scored full" % name)
+        print("%s scorer is not a tautology (registry cut, decisions replaced by a dummy)" % ("FAIL" if failures and failures[-1].startswith("scorer") else "PASS"))
+        missing = [d for d in DECISIONS if d not in original]
+        if missing:
+            failures.append("note: decisions %r are not in the note" % missing)
 
-        # 4. auto-compaction fires first: below handoff_at there is no notice, and the SessionStart brief reloads the state, in both modes
-        for mode in ("handoff", "compact"):
-            policy(tmp, **{"lead.handoff_at": 150000, "lead.continuity": mode})
-            if budget(tmp, record(tmp, 120000, session="e2e-3-" + mode)) is not None:
-                failures.append("compaction (%s): a notice came below the threshold" % mode)
-            brief = run_script("resume_brief.py", [], tmp, stdin=json.dumps(dict(cwd=tmp, source="compact"))).stdout
-            got = from_brief(brief)
-            ok = score(got, want)
-            if len(ok) != len(want):
-                failures.append("compaction (%s): right on %s of %s; wanted %r, got %r" % (mode, ok, list(want), want, got))
-            print("%s compact brief, %s mode: %d of %d answers match the files" % ("PASS" if len(ok) == len(want) else "FAIL", mode, len(ok), len(want)))
-        shutil.rmtree(os.path.join(tmp, ".murmuration"))
-        print("GAP decisions: no file holds the lead's decisions, so the compact brief cannot return them (the compaction summary and the hand-off note carry them); PreCompact: the plugin has no such hook")
+        # 4. auto-compaction after a hand-off: the brief names the latest note, and the new lead finds the decisions there
+        compaction("after a hand-off", True)
 
         # 5. the ledger reads the log that holds the hand-off lines
         before = open(os.path.join(tmp, STORE, "harness.jsonl"), encoding="utf-8").read()
