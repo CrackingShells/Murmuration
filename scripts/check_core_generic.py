@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The generic gate of the core extraction (repository tool, not shipped): nothing under core/ names the research plugin.
 
-It fails on a `murmuration:` literal, a research role name written as a string literal, and a research folder (`__statera__`, `__reports__`, `__scrupuli__`, `__instrumenta__`,
+It fails on a `murmuration:` or `murmuration-research:` literal, a research role name written as a string literal, and a research folder (`__statera__`, `__reports__`, `__scrupuli__`, `__instrumenta__`,
 `__pondus__`, `__design__`) anywhere in core/python, core/rust, core/skills and core/*.json, except in
   - tests: the selftests (functions named `selftest*`, `hook_selftest`, `compare_research`, `budget_explorer`, `research_profile_matches_budget_tables`) and Rust `#[cfg(test)]` modules;
   - the declared fallback constants: Python `RESEARCH_FALLBACK`, Rust `const RESEARCH_*` (what the hooks do when a plugin has no readable profile.json);
@@ -25,7 +25,7 @@ FOLDERS = ("__statera__", "__reports__", "__scrupuli__", "__instrumenta__", "__p
 ROLES = ("explorer", "author", "reproducer", "proof-adversary", "depth-reviewer")
 TEST_FUNCTIONS = ("hook_selftest", "compare_research", "budget_explorer", "research_profile_matches_budget_tables")
 BEHAVIOURS = {"report": ("report_path", "has_report"), "research": ("research_brief",), "software": ("software_brief",)}
-RESEARCH_PREFIX = "murmuration:"
+RESEARCH_PREFIX = "murmuration-research:"
 FALLBACK_PY, FALLBACK_RS = "RESEARCH_FALLBACK", "RESEARCH_"
 SKIP_DIRS = ("tests", "fixtures", "target", "__pycache__")
 PROVENANCE = "agent-cost-theory"   # a folder right after "agent-cost-theory/" or "agent-cost-theory " cites the lab's repository, not this plugin
@@ -49,7 +49,7 @@ def research_roles(plugins=None):
 
 
 def patterns(roles):
-    return [("murmuration: literal", re.compile(r"murmuration:")),
+    return [("murmuration: literal", re.compile(r"murmuration(?:-research)?:")),
             ("research folder", re.compile(r"(?<!%s/)(?<!%s )(?:%s)" % (re.escape(PROVENANCE), re.escape(PROVENANCE), "|".join(re.escape(f) for f in FOLDERS)))),
             ("role name", re.compile(r"""["'](?:%s)["']""" % "|".join(re.escape(r) for r in roles)))]
 
@@ -132,10 +132,10 @@ def check():
 
 def selftest():
     roles = list(ROLES)
-    py = ('"""doc"""\nX = "murmuration:x"\nRESEARCH_FALLBACK = dict(\n    prefix="murmuration:", roles={"explorer": 1})\n'
+    py = ('"""doc"""\nX = "murmuration:x"\nY = "murmuration-research:y"\nRESEARCH_FALLBACK = dict(\n    prefix="murmuration:", roles={"explorer": 1})\n'
           'def selftest():\n    a = "__statera__"\ndef f():\n    return "__reports__"\ndef report_path():\n    return "__reports__"\ndef g():\n    return ["author"]\n')
     got = scan("a.py", py, roles)
-    assert [(n, k) for _, n, k, _ in got] == [(2, "murmuration: literal"), (8, "research folder"), (12, "role name")], got
+    assert [(n, k) for _, n, k, _ in got] == [(2, "murmuration: literal"), (3, "murmuration: literal"), (9, "research folder"), (13, "role name")], got
     rs = ('const A: u8 = 1; // __statera__\nconst RESEARCH_ROLES: [(&str, f64); 2] = [\n    ("explorer", 3.0),\n    ("author", 3.0),\n];\n'
           'fn report_path() -> String {\n    format!("__reports__/{}", 1)\n}\nfn other() { let _ = "reproducer"; }\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = "murmuration:"; }\n}\n')
     got = scan("a.rs", rs, roles)

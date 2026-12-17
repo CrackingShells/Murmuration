@@ -1108,7 +1108,7 @@ def selftest():
     import json
     import subprocess
     import tempfile
-    handback.pin_selftest_profile()   # the research profile's prefix, `murmuration:`
+    handback.pin_selftest_profile()   # the research profile's prefix, `murmuration-research:`, and its alias `murmuration:`
     bad = []
 
     def row(command, tree, sub):
@@ -1154,8 +1154,8 @@ def selftest():
     assert got and "no answer within" in got[2] and "so it cannot be told" in got[2], got
     # scope: this plugin's agents and the unprefixed built-ins are guarded, another family's are not
     scope = [   # (agent_type, guarded): the guard acts on this plugin's prefix and on unprefixed types, not on another family's
-        ("murmuration:author", True), ("general-purpose", True), ("Explore", True), (None, True), ("", True), ("murmuration-research:explorer", False), ("murmuration-software:implementer", False),
-        ("other:implementer", False), ("x:y", False), ("murmuration:", True), (7, True)]
+        ("murmuration-research:author", True), ("murmuration:author", True), ("general-purpose", True), ("Explore", True), (None, True), ("", True), ("murmuration-software:implementer", False),
+        ("other:implementer", False), ("x:y", False), ("murmuration:", True), ("murmuration-research:", True), (7, True)]
     for kind, guarded in scope:
         ev = dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command="git push"), cwd="/work", agent_id="a1", agent_type=kind)
         assert (guard(ev, fake_probe(C)) is not None) == guarded, (kind, guarded)

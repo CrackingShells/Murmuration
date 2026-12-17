@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handback  # noqa: E402  (a sibling script: the plugin's profile)
 
 NON_USER_PREFIXES = ("<cross-session-message ", "<task-notification>", "<agent-message from=")
-LAB_COMMAND = re.compile(r"^/(?:%s:)?lab(?:-status)?(?:\s|$)" % re.escape(handback.hook_profile()["name"]))   # `/lab`, `/lab-status`, and the plugin-qualified `/<name>:lab`
+LAB_COMMAND = re.compile(r"^/(?:(?:%s):)?lab(?:-status)?(?:\s|$)" % "|".join(re.escape(n) for n in [handback.hook_profile()["name"]] + [a[:-1] for a in handback.hook_profile()["aliases"]]))   # `/lab`, `/lab-status`, and the plugin-qualified `/<name>:lab`, with the older names of a renamed plugin (`prefix_aliases`)
 BARE_COMMAND = re.compile(r"^/[A-Za-z][\w:.-]*\s*$")
 # Blocks the platform puts before the typed text, cut only at the start of the prompt. The
 # `<system-reminder>` form is the exact one seen: `<system-reminder>\n...\n</system-reminder>`.
@@ -553,6 +553,7 @@ def selftest():
     assert not is_genuine('<agent-message from="author">hello</agent-message>')
     assert is_genuine("<task-notifications are fun>")
     assert is_lab_command("/lab why?") and is_lab_command("/murmuration:lab") and is_lab_command("/lab-status")
+    assert is_lab_command("/murmuration-research:lab why?") and is_lab_command("/murmuration-research:lab-status") and not is_lab_command("/murmuration-software:lab")
     assert not is_lab_command("/labrador") and not is_lab_command("lab")
     assert is_bare_command("/clear") and is_bare_command("/compact ") and is_bare_command("/foo:bar")
     assert not is_bare_command("/compact keep the proofs") and not is_bare_command("/home/me/data.csv looks odd")

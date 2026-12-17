@@ -113,7 +113,7 @@ REPORT = "00-findings_v0.md"
 PROFILE_FILE = "profile.json"
 # What the hooks do when profile.json cannot be read: today's research behaviour, so that a plugin that lost its profile degrades to what it did before the profile existed.
 # This is the one place in core/ where research values are written out (check_core_generic.py allows exactly this constant).
-RESEARCH_FALLBACK = dict(name="murmuration", prefix="murmuration:", marker="__statera__", store="__statera__", scratch="__instrumenta__", resume_brief="research", other=(2.0, 15.0), roles={
+RESEARCH_FALLBACK = dict(name="murmuration-research", prefix="murmuration-research:", aliases=("murmuration:",), marker="__statera__", store="__statera__", scratch="__instrumenta__", resume_brief="research", other=(2.0, 15.0), roles={
     "explorer": (3.0, 20.0, "report"), "author": (3.0, 20.0, "none"), "reproducer": (2.0, 15.0, "none"), "proof-adversary": (2.0, 15.0, "none")})
 _PROFILE = []
 
@@ -165,7 +165,7 @@ def _positive(x):
 
 
 def _values(data):
-    """The profile keys a hook needs, checked: {name, prefix, marker, store, scratch, resume_brief, other: (budget_usd, time_min), roles: {role: (budget_usd, time_min, handback_check)}}. Raises on anything else."""
+    """The profile keys a hook needs, checked: {name, prefix, aliases (`prefix_aliases`), marker, store, scratch, resume_brief, other: (budget_usd, time_min), roles: {role: (budget_usd, time_min, handback_check)}}. Raises on anything else."""
     roles = data["roles"]
     if not (isinstance(roles, dict) and roles):
         raise ValueError("roles")
@@ -176,13 +176,16 @@ def _values(data):
             raise ValueError("role " + role)
         out[role] = (_positive(v["budget_usd"]), _positive(v["time_min"]), check)
     other = data["other_role"]
-    return dict(name=_text(data["name"]), prefix=_text(data["prefix"]), marker=_text(data["marker"]), store=_text(data["store"]), scratch=_text(data["scratch"]),
+    aliases = data.get("prefix_aliases", [])
+    if not isinstance(aliases, list):
+        raise ValueError("prefix_aliases")
+    return dict(name=_text(data["name"]), prefix=_text(data["prefix"]), aliases=tuple(_text(a) for a in aliases), marker=_text(data["marker"]), store=_text(data["store"]), scratch=_text(data["scratch"]),
                 other=(_positive(other["budget_usd"]), _positive(other["time_min"])), roles=out, resume_brief=data.get("resume_brief"))
 
 
 def hook_profile():
     """The profile the hooks run on, read once per process from `$CLAUDE_PLUGIN_ROOT/profile.json` only (Claude Code exports it to every plugin hook) with a lean reader
-    (profile.load_profile imports `json` and `re`, which the quiet path must not): {name, prefix, marker, store, scratch, resume_brief, other, roles, problem, cause, path}.
+    (profile.load_profile imports `json` and `re`, which the quiet path must not): {name, prefix, aliases, marker, store, scratch, resume_brief, other, roles, problem, cause, path}.
     `problem` is None, "unset", "missing" or "unreadable"; with a problem the values are RESEARCH_FALLBACK's, `cause` says why and `path` is the absolute path tried.
     A leading UTF-8 BOM is dropped; a duplicate key or NaN is unreadable, as in profile.py. The selftest of budget.py checks both readers agree, and the binary reads the same way."""
     if not _PROFILE:
@@ -222,7 +225,7 @@ def pin_selftest_profile():
     atexit.register(shutil.rmtree, folder, True)
     roles = {r: dict(budget_usd=v[0], time_min=v[1], handback_check=v[2]) for r, v in f["roles"].items()}
     with open(os.path.join(folder, PROFILE_FILE), "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(dict(name=f["name"], prefix=f["prefix"], marker=f["marker"], store=f["store"], scratch=f["scratch"], resume_brief=f["resume_brief"],
+        json.dump(dict(name=f["name"], prefix=f["prefix"], prefix_aliases=list(f["aliases"]), marker=f["marker"], store=f["store"], scratch=f["scratch"], resume_brief=f["resume_brief"],
                        other_role=dict(budget_usd=f["other"][0], time_min=f["other"][1]), roles=roles), fh)
     os.environ["CLAUDE_PLUGIN_ROOT"] = folder
     del _PROFILE[:]
@@ -242,21 +245,26 @@ def note_profile(root):
         pass
 
 
-def needs_report(agent_type):
-    """True when `agent_type` is `<prefix><role>` for a role whose handback_check is `report`."""
+def role_part(agent_type):
+    """The text after the plugin's prefix, or after one of its `prefix_aliases` (the older names of the plugin), in `agent_type`; None when it starts with none of them.
+    It may be empty (`<prefix>` alone). The prefix is tried first; a prefix ends with `:`, so no prefix is the start of another."""
     p = hook_profile()
-    if not isinstance(agent_type, str) or not agent_type.startswith(p["prefix"]):
-        return False
-    role = p["roles"].get(agent_type[len(p["prefix"]):])
+    if isinstance(agent_type, str):
+        for prefix in (p["prefix"],) + p["aliases"]:
+            if agent_type.startswith(prefix):
+                return agent_type[len(prefix):]
+    return None
+
+
+def needs_report(agent_type):
+    """True when `agent_type` is `<prefix><role>` (or `<alias><role>`) for a role whose handback_check is `report`."""
+    role = hook_profile()["roles"].get(role_part(agent_type))
     return bool(role) and role[2] == "report"
 
 
 def needs_leaf_report(agent_type):
-    """True when `agent_type` is `<prefix><role>` for a role whose handback_check is `leaf_report`."""
-    p = hook_profile()
-    if not isinstance(agent_type, str) or not agent_type.startswith(p["prefix"]):
-        return False
-    role = p["roles"].get(agent_type[len(p["prefix"]):])
+    """True when `agent_type` is `<prefix><role>` (or `<alias><role>`) for a role whose handback_check is `leaf_report`."""
+    role = hook_profile()["roles"].get(role_part(agent_type))
     return bool(role) and role[2] == "leaf_report"
 
 
@@ -266,12 +274,12 @@ def within(top, real):
 
 
 def ours(agent_type):
-    """False for the agent type of another family: `x:y` whose prefix is not this plugin's. An unprefixed type (a built-in such as general-purpose or Explore) is ours, and so is any type when
-    the profile cannot be read (the hooks then act on every agent, as the safe side). The profile has no aliases of its prefix."""
+    """False for the agent type of another family: `x:y` whose prefix is neither this plugin's prefix nor one of its `prefix_aliases` (its older names: after a rename the old agents are still its own). An unprefixed type (a built-in such as general-purpose or Explore) is ours, and so is any type when
+    the profile cannot be read (the hooks then act on every agent, as the safe side)."""
     if not isinstance(agent_type, str) or ":" not in agent_type:
         return True
     p = hook_profile()
-    return p["problem"] is not None or agent_type.startswith(p["prefix"])
+    return p["problem"] is not None or role_part(agent_type) is not None
 
 
 def brief_line(event, key):
@@ -588,6 +596,9 @@ def selftest():
         assert fire(tmp, tool_input={"message": "m"}, **pre) == "", "not a subagent"
         assert fire(tmp, agent_id="e5", tool_input={"command": "ls"}, **dict(pre, tool_name="Bash")) == "", "only the hand-back tool"
         assert fire(tmp, agent_id="e6", tool_input={"message": "m"}, **dict(pre, agent_type="murmuration:explorer", transcript_path=None)) != "", "a nameless explorer is still asked, for type-id"
+        assert fire(tmp, agent_id="e8", tool_input={"message": "m"}, **dict(pre, agent_type="murmuration-research:explorer", transcript_path=None)) != "", "the current prefix is asked like its alias"
+        assert (needs_report("murmuration-research:explorer"), needs_report("murmuration:explorer"), needs_report("murmuration-software:explorer"), needs_report("murmuration-research:author")) == (True, True, False, False)
+        assert (role_part("murmuration-research:author"), role_part("murmuration:author"), role_part("murmuration:"), role_part("murmuration-software:author"), role_part(None)) == ("author", "author", "", None, None)
         with tempfile.TemporaryDirectory() as bare:
             assert fire(bare, agent_id="e7", tool_input={"message": "m"}, **pre) == "" and not os.listdir(bare), "no lab, no deny, no file"
         # leaf_report: the report the brief names; a role of another profile (a plugin folder with a `leaf_report` role)

@@ -15,11 +15,11 @@ touching each other's files.
 
 | Role | Agent type (for the Agent tool) | Writes |
 |:--|:--|:--|
-| PI | the main session (`murmuration:research-pi`) | `__design__/framing.md`, wave notes, its own claims and puzzles, the synthesis, and a decision section in a claim file when it decides one |
-| explorer | `murmuration:explorer` | its findings report and the raw artifacts beside it; its puzzle file |
-| author | `murmuration:author` | the head of a claim file; its puzzle file |
-| verifier of empirical claims | `murmuration:reproducer` | its verdict section in a claim file; its puzzle file |
-| verifier of proofs and exact claims | `murmuration:proof-adversary` | its verdict section in a claim file; its puzzle file |
+| PI | the main session (`murmuration-research:research-pi`) | `__design__/framing.md`, wave notes, its own claims and puzzles, the synthesis, and a decision section in a claim file when it decides one |
+| explorer | `murmuration-research:explorer` | its findings report and the raw artifacts beside it; its puzzle file |
+| author | `murmuration-research:author` | the head of a claim file; its puzzle file |
+| verifier of empirical claims | `murmuration-research:reproducer` | its verdict section in a claim file; its puzzle file |
+| verifier of proofs and exact claims | `murmuration-research:proof-adversary` | its verdict section in a claim file; its puzzle file |
 
 ## Names and identifiers
 
@@ -190,10 +190,10 @@ No note, report or synthesis states a claim above its current label.
 
 ## Author and verifier, in order
 
-1. The PI dispatches the author (`murmuration:author`, named, for example `author-w03-2`) with the
+1. The PI dispatches the author (`murmuration-research:author`, named, for example `author-w03-2`) with the
    hunch, the claim id to use, and the verifier's future name.
 2. The author files the claim head, then finishes. It can be resumed later by a message.
-3. The PI dispatches the verifier (`murmuration:reproducer` or `murmuration:proof-adversary`,
+3. The PI dispatches the verifier (`murmuration-research:reproducer` or `murmuration-research:proof-adversary`,
    named, for example `reproducer-w03-2`) with the claim id and the author's name.
 4. The verifier reads only the claim head and the evidence it points to, writes its
    `### independent result`, and only then questions the author with `SendMessage` (to the

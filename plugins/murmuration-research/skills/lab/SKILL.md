@@ -73,7 +73,7 @@ Report the script's output in a few lines, then:
 
 - **After an initialization,** tell the user exactly what the script printed under "Next:": how
   to open a session as the research PI, in one of two ways. Either start
-  `claude --agent murmuration:research-pi`, or add the line `"agent": "murmuration:research-pi"`
+  `claude --agent murmuration-research:research-pi`, or add the line `"agent": "murmuration-research:research-pi"`
   to `.claude/settings.local.json` and start `claude`. When the plugin is loaded from a folder and
   not installed, the script adds `--plugin-dir <path>` to both commands (after `--agent …` in the
   first, after `claude` in the second); when it is installed, plain `claude` (the script prints

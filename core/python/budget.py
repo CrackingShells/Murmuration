@@ -85,7 +85,6 @@ import handback  # noqa: E402  (a sibling script: one place that finds the lab, 
 loads, dumps = handback.loads, handback.dumps   # `json`, `re`, `datetime`, `glob` load only on the paths that need them (w06-c9)
 
 PROFILE = handback.hook_profile()   # the plugin's profile.json: the agent prefix and the role tables below (research defaults when it cannot be read, logged once per lab)
-PREFIX = PROFILE["prefix"]
 DEFAULT = {role: v[0] for role, v in PROFILE["roles"].items()}
 OTHER_ROLE = PROFILE["other"][0]   # the budget of a role the profile does not list (profile `other_role`)
 # Starting values chosen from a few observed worker run times, not tuned: put `Time: min <n>` in a brief to set one.
@@ -233,8 +232,8 @@ def transcript_of(event):
 
 def role_of(event):
     """`explorer` for `<prefix>explorer`; None for the main thread and for every other agent type."""
-    kind = event.get("agent_type") or ""
-    return kind[len(PREFIX):] if kind.startswith(PREFIX) and event.get("agent_id") else None
+    role = handback.role_part(event.get("agent_type") or "")
+    return role if role is not None and event.get("agent_id") else None
 
 
 def budget_for(role, brief):
@@ -426,7 +425,7 @@ def bind(event, root, now):
     the record is its own and leaves the records in play (the starts to come cannot be its), and one `named` line says who the agent is."""
     tin, resp = event.get("tool_input") or {}, event.get("tool_response")
     kind, aid = str(tin.get("subagent_type") or ""), resp.get("agentId") if isinstance(resp, dict) else None
-    if not kind.startswith(PREFIX) or not isinstance(aid, str) or not safe_id(aid) or not event.get("tool_use_id"):
+    if handback.role_part(kind) is None or not isinstance(aid, str) or not safe_id(aid) or not event.get("tool_use_id"):
         return None
     import glob
     started = os.path.exists(state_path(root, aid))
@@ -452,10 +451,11 @@ def dispatch(event, root, now):
     """PreToolUse on the Agent tool: keep the brief's figures for the SubagentStart that follows; log a figure below the floor."""
     tin = event.get("tool_input") or {}
     kind = str(tin.get("subagent_type") or "")
-    if not kind.startswith(PREFIX):
+    role = handback.role_part(kind)
+    if role is None:
         return None
     import re
-    role, prompt = kind[len(PREFIX):], tin.get("prompt") or ""
+    prompt = tin.get("prompt") or ""
     B, b_set = budget_for(role, prompt)
     T, t_set = time_for(role, prompt)
     name = dispatch_name(tin, prompt, kind)
@@ -753,6 +753,9 @@ def selftest():
     import threading
 
     handback.pin_selftest_profile()
+    pre_rename = dict(agent_id="x1")   # the plugin's current prefix and its `prefix_aliases` (its older names) name the same roles; another plugin's prefix names none
+    assert [role_of(dict(pre_rename, agent_type=t)) for t in ("murmuration-research:explorer", "murmuration:explorer", "murmuration-software:explorer", "other:explorer")] == ["explorer", "explorer", None, None]
+    assert role_of(dict(agent_type="murmuration:explorer")) is None, "an agent id is required"
 
     sys.path.insert(0, HERE)
     try:

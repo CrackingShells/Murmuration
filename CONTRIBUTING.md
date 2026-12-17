@@ -1,6 +1,6 @@
 # Contributing
 
-How a change reaches `main` and becomes a release. The plugin is `plugins/murmuration/`; everything else in the repository is the research record that designed it. CI cuts every release; nobody tags or bumps by hand.
+How a change reaches `main` and becomes a release. The plugin is `plugins/murmuration-research/`; everything else in the repository is the research record that designed it. CI cuts every release; nobody tags or bumps by hand.
 
 ## Commit messages
 
@@ -15,7 +15,7 @@ The scope is required. There is no length cap. A trailing `!` after the scope (`
 
 | Type | Scope | Used for | Releases |
 |:--|:--|:--|:--|
-| `feat` | the component, kebab or snake case (`hooks`, `lab_init`) | a new capability of the plugin, under `plugins/murmuration/**` | minor |
+| `feat` | the component, kebab or snake case (`hooks`, `lab_init`) | a new capability of the plugin, under `plugins/murmuration-research/**` | minor |
 | `fix`, `perf` | the component | a repair or a speed-up of the plugin | patch |
 | `docs`, `test`, `build`, `ci`, `chore`, `refactor`, `revert` | the component | anything, but never the research stores below | nothing |
 | `claim`, `verdict` | `wNN-cN` (`claim(w09-c8)`) | a claim filed in `__pondus__/`, with its scripts and puzzles; a verdict or a decision recorded on it | nothing |
@@ -26,7 +26,7 @@ The scope is required. There is no length cap. A trailing `!` after the scope (`
 | `merge` | the scope of the work | the subject of a pull request's merge commit | nothing |
 
 - A commit takes the type of the act it performs on its main file, not of the folder. When one commit spans stores, `__pondus__` outranks `__statera__`, which outranks the rest; better, split it. Ids are written `wNN` everywhere (`wave(w09)`, never `wave(09)`).
-- A research type never touches `plugins/murmuration/**`: CI fails the range if one does. Split the commit and give the plugin part a code type.
+- A research type never touches `plugins/murmuration-research/**`: CI fails the range if one does. Split the commit and give the plugin part a code type.
 - `build(bin)` commits binaries that ship, and releases nothing: CI makes them (`build(bin): hook binaries for <sha>`), and so does the bump (`chore(release): murmuration <version> [skip ci]`). Do not write either by hand.
 - Git's own `Merge …` subjects pass. `fixup!`, `squash!` and `Revert "…"` do not: write `revert(<scope>): …` and autosquash before pushing. GitHub's "Revert" button titles its PR `Revert "…"`, which `pr-title.yml` rejects: retitle it, as `merge(<scope>): revert …`, or `fix(<scope>): revert …` when the reverted change was released and the plugin should get a patch.
 - Commitizen reads every line of a message, so a line of a body that starts with `feat(x):`, `fix(x):`, `perf(x):` or `BREAKING CHANGE:` counts toward the release. A PR body becomes the merge commit's body: do not start its lines that way unless you mean it, and never write `[skip ci]` in a commit or a PR body.
@@ -34,13 +34,13 @@ The scope is required. There is no length cap. A trailing `!` after the scope (`
 
 ## Integration lanes
 
-Released paths: `plugins/murmuration/**`. The release tool does not scope by path, so a `feat`, `fix`, `perf` or `BREAKING CHANGE` releases wherever it lands; give changes outside the plugin a type that releases nothing.
+Released paths: `plugins/murmuration-research/**`. The release tool does not scope by path, so a `feat`, `fix`, `perf` or `BREAKING CHANGE` releases wherever it lands; give changes outside the plugin a type that releases nothing.
 Release-type commits: `feat` (minor), `fix` and `perf` (patch), a `BREAKING CHANGE` (minor while the version is 0.x).
 
 | Lane | In this repository |
 |:--|:--|
-| Reviewed PR | Landing a roadmap campaign or a multi-leaf branch; a `BREAKING CHANGE`; CI and release machinery (`.github/**`, `.cz.toml`, repository settings); persisted contracts: the rows of `plugins/murmuration/hooks/hooks.json`, the program name in the data directory (`${CLAUDE_PLUGIN_DATA}/bin/murmuration`), `plugins/murmuration/bin/manifest.json` and the lab layout `scripts/lab_init.py` writes; and anything in doubt |
-| Self-merge PR | Any other change under `plugins/murmuration/**` that is self-contained: one component, no machinery, no persisted contract, undone by one revert. `main` has no protection and no required review, and `guard-binaries.yml` gates the PR, so the author merges after CI is green and reports the link; if anything refuses the merge, hand the green PR to the maintainer |
+| Reviewed PR | Landing a roadmap campaign or a multi-leaf branch; a `BREAKING CHANGE`; CI and release machinery (`.github/**`, `.cz.toml`, repository settings); persisted contracts: the rows of `plugins/murmuration-research/hooks/hooks.json`, the program name in the data directory (`${CLAUDE_PLUGIN_DATA}/bin/murmuration`), `plugins/murmuration-research/bin/manifest.json` and the lab layout `scripts/lab_init.py` writes; and anything in doubt |
+| Self-merge PR | Any other change under `plugins/murmuration-research/**` that is self-contained: one component, no machinery, no persisted contract, undone by one revert. `main` has no protection and no required review, and `guard-binaries.yml` gates the PR, so the author merges after CI is green and reports the link; if anything refuses the merge, hand the green PR to the maintainer |
 | Direct | Releases nothing and touches no released path: the `__*__/` stores, the root `README.md`, `probes/`. `git pull --ff-only`, integrate (a branch comes in with `git merge --no-ff`), push to `main`. If `main` refuses the push, open a PR |
 
 Doubt takes the heavier lane. A wrong lane is caught afterwards: the `commits` job runs on every push to `main`, and a Direct push that turns out to be release-type still releases.
@@ -50,9 +50,9 @@ Doubt takes the heavier lane. A wrong lane is caught afterwards: the `commits` j
 CI cuts the release after a merge to `main`; never run `cz bump`, tag, or `gh release create` locally; a missing GitHub Release is repaired by re-running the workflow (see the last bullet).
 
 - Tool: commitizen 4.19.2, configured in `.cz.toml`. One version for the whole plugin. Tag format `v<version>` (annotated). The last `v*` tag is the baseline, so a tag is never created, moved or deleted by hand.
-- The `release` job of `guard-binaries.yml` runs on every push to `main`, after the checks: it fails closed (no tag, a red build matrix, binaries built from other sources than the tip's, or binaries that print another version than the one it cuts all stop it), bumps the `"version"` line of `plugins/murmuration/.claude-plugin/plugin.json`, commits `chore(release): murmuration <version> [skip ci]`, pushes the commit and the tag together, and creates the GitHub Release with notes from the commits. When no commit warrants a release it bumps nothing, but it still checks that the latest `v*` tag has its GitHub Release and creates it when it is missing.
+- The `release` job of `guard-binaries.yml` runs on every push to `main`, after the checks: it fails closed (no tag, a red build matrix, binaries built from other sources than the tip's, or binaries that print another version than the one it cuts all stop it), bumps the `"version"` line of `plugins/murmuration-research/.claude-plugin/plugin.json`, commits `chore(release): murmuration <version> [skip ci]`, pushes the commit and the tag together, and creates the GitHub Release with notes from the commits. When no commit warrants a release it bumps nothing, but it still checks that the latest `v*` tag has its GitHub Release and creates it when it is missing.
 - `plugin.json`'s `version` is never edited by hand.
-- `murmuration --version` prints the release the binary ships in. The `changes` job computes the version this push would cut (`cz bump --dry-run`; the last tag when it cuts none), every `build` row compiles with it as `MURMURATION_VERSION` and checks that its binary prints it, and `bin/manifest.json` records it as `"version"`. After the bump, the `release` job pushes no tag if the manifest's version differs from the new tag. A push to `main` that releases rebuilds even when it leaves `plugins/murmuration/{rust,scripts,hooks}/` alone, since the version changed; a push that releases nothing and leaves them and the workflow alone does not rebuild, unless `bin/` is behind its sources or records another version. A local build without the variable prints `murmuration (unreleased build)`.
+- `murmuration --version` prints the release the binary ships in. The `changes` job computes the version this push would cut (`cz bump --dry-run`; the last tag when it cuts none), every `build` row compiles with it as `MURMURATION_VERSION` and checks that its binary prints it, and `bin/manifest.json` records it as `"version"`. After the bump, the `release` job pushes no tag if the manifest's version differs from the new tag. A push to `main` that releases rebuilds even when it leaves `plugins/murmuration-research/{rust,scripts,hooks}/` alone, since the version changed; a push that releases nothing and leaves them and the workflow alone does not rebuild, unless `bin/` is behind its sources or records another version. A local build without the variable prints `murmuration (unreleased build)`.
 - `build(bin)` precedes the bump: when the build ran, the `commit_back` job commits the binaries first and the bump commit lands on top, so a release always carries binaries built from its sources.
 - Published to: GitHub Releases and the repository itself; users install the plugin from the repository, for example through Nest. No registry, no changelog file. Channel: `main` only.
 - A release missing after a merge: read the `release` job's log, then re-run the job or run the workflow on `main` with `commit_back` ticked ("Run workflow"). If the bump was pushed but the GitHub Release failed, the re-run or dispatch creates the missing Release for the latest tag; it does not bump twice. Do not tag by hand.

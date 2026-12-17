@@ -2,18 +2,18 @@
 """Golden outputs of the research plugin's hooks: the behaviour the core extraction must not change (repository tool, not shipped).
 
 Each scenario of PAYLOADS builds a temporary lab, fires hook events at it in order, and records, per step, stdout and exit code, and at the end every file of the lab
-(`harness.jsonl`, the hand-backs, the budget state, `user_words.md`). Budget and hand-back run through the Python entry (`main()` of plugins/murmuration/scripts, in a fresh
+(`harness.jsonl`, the hand-backs, the budget state, `user_words.md`). Budget and hand-back run through the Python entry (`main()` of plugins/murmuration-research/scripts, in a fresh
 process) and through the `testclock` build of the binary; the other hooks through Python only. What varies by run is fixed, not filtered: the clock (MURMURATION_NOW for the
 binary, the same value patched into `time.time` and `datetime.datetime.now` for Python), TZ=UTC, and the temporary lab's path, which becomes `<LAB>`.
 
     python3 -I scripts/golden_hooks.py --check [--no-binary]   replay and compare byte for byte with core/tests/golden/*.json (exit 1 on any difference); for the profile states, the
                                                                binary must also equal the Python hooks; then run scripts/check_core_generic.py
-    python3 -I scripts/golden_hooks.py --record [--no-binary]  record the goldens that do not exist yet; a golden that exists is never rewritten (a changed golden is a regression)
+    python3 -I scripts/golden_hooks.py --record [--no-binary]  record the goldens that do not exist yet, and the scenarios a golden does not hold yet; a recorded scenario is never rewritten (a changed one is a regression)
 
 `profile_states.json` holds the scenarios of EXTRA: the hooks on every state of the plugin's profile (read, missing, corrupt, with a duplicate key, with a BOM, another plugin's, CLAUDE_PLUGIN_ROOT unset),
-a time-budget crossing, and malformed stdin. A scenario names its `plugin` root: None is plugins/murmuration, "unset" has no CLAUDE_PLUGIN_ROOT, a dict of files is a temporary plugin root (`<PLUG>`).
+a time-budget crossing, and malformed stdin. A scenario names its `plugin` root: None is plugins/murmuration-research, "unset" has no CLAUDE_PLUGIN_ROOT, a dict of files is a temporary plugin root (`<PLUG>`).
 
-The binary is built from core/rust (else plugins/murmuration/rust) with `--features testclock` into a target folder of its own (`<crate>/target/golden-harness`, emptied before the build and
+The binary is built from core/rust (else plugins/murmuration-research/rust) with `--features testclock` into a target folder of its own (`<crate>/target/golden-harness`, emptied before the build and
 deleted after the run; $CARGO_TARGET_DIR is ignored, so a binary of other sources cannot be the one tested). The scenarios with plugin "unset" run the binary with no CLAUDE_PLUGIN_ROOT: it finds the scripts above itself.
 """
 import datetime
@@ -26,7 +26,7 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(REPO, "plugins", "murmuration")
+PLUGIN = os.path.join(REPO, "plugins", "murmuration-research")
 GOLDEN = os.path.join(REPO, "core", "tests", "golden")
 HOOKS = ("budget", "handback", "resume_brief", "user_words", "git_guard", "registry", "leaf_report")
 STATES = "profile_states"
@@ -110,7 +110,13 @@ def git_guard_scenarios():
                                            step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}"), **sub)),
                                            step("git_guard", dict(hook_event_name="PreToolUse", tool_name="mcp__git-cmds__git_push", tool_input=dict(path="{LAB}")))])
     other = lambda kind: dict(agent_id="a2", agent_type=kind)
-    out["other_families_and_built_ins"] = lab(GIT_CLEAN, [bash("git push origin main", **other(k)) for k in ("murmuration-research:explorer", "other:builder", "general-purpose", "Explore")])
+    out["other_families_and_built_ins"] = lab(GIT_CLEAN, [bash("git push origin main", **other(k)) for k in ("murmuration-software:implementer", "other:builder", "general-purpose", "Explore")])
+    # scope after the rename: the research profile's prefix and its alias are the family's own (guarded); the software plugin's names and the research names do not cross over
+    own = lambda aid, kind: step("git_guard", dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command="git push origin main"), agent_id=aid, agent_type=kind))
+    out["scope_current_prefix_and_alias_are_ours"] = lab(GIT_CLEAN, [own("c%d" % i, k) for i, k in enumerate(("murmuration-research:author", "murmuration:author", "murmuration-research:", "murmuration:", "murmuration-software:implementer", "murmuration-software:"))])
+    software = open(os.path.join(REPO, "plugins", "murmuration-software", "profile.json"), encoding="utf-8").read()
+    out["scope_software_ignores_the_research_names"] = lab(GIT_CLEAN, [own("c%d" % i, k) for i, k in enumerate(("murmuration:author", "murmuration-research:explorer", "murmuration-software:implementer", "general-purpose"))],
+                                                          plugin={"profile.json": software}, marker="__roadmap__", scripts=True)
     forms = ["git${IFS}stash", "\"git\"${IFS}stash", "git${IFS}restore${IFS}.", "function f { git stash; }; f", "time -p git stash", "stdbuf -oL git stash", "command -- git stash", "nice -n 5 git stash",
              "timeout 5 git stash", "env -i git stash", "env -S 'git stash'", "sudo -u x git stash", "xargs git stash", "find . -maxdepth 0 -exec git stash \\;", "setsid git stash", "nohup git stash",
              "exec git stash", "builtin command git stash", "! git stash", "{ git stash; }", "(git stash)", "true || git stash", "git switch -f main", "git switch --discard-changes main",
@@ -159,7 +165,9 @@ def family_scenarios():
         "other_roles": lab({}, [ask("b7", "soft:scribe"), ask("b8", "soft:critic"), ask("b9", "other:builder"), ask("b10", "soft:builder", text=None, tool_name="Bash")], plugin=plug, marker="__soft__", scripts=True),
         "no_lab": lab({}, [ask("b11")], plugin=plug, marker="__soft__", labless=True, scripts=True)}
     registry["root_unset"] = lab({}, [start("u1", "x:builder", "Your name is builder-1.\nleaf: l.md\nGo.\n"), start("u2", "murmuration:author", "Your name is author-1.\n", 1.0)], plugin="unset")
-    registry["other_family"] = lab({}, [start("o1", "murmuration-research:explorer", "Your name is explorer-1.\n"), start("o2", "other:scribe", "Your name is scribe-1.\n", 1.0), start("o3", "Explore", "Your name is explorer-2.\n", 2.0)])
+    registry["other_family"] = lab({}, [start("o1", "murmuration-software:implementer", "Your name is explorer-1.\n"), start("o2", "other:scribe", "Your name is scribe-1.\n", 1.0), start("o3", "Explore", "Your name is explorer-2.\n", 2.0)])
+    registry["alias_and_current_prefix"] = lab({}, [start("p1", "murmuration:author", "Your name is author-1.\nGo.\n"), start("p2", "murmuration-research:author", "Your name is author-2.\nGo.\n", 1.0),
+                                                    start("p3", "murmuration-research:", "Your name is x-3.\n", 2.0), start("p4", "murmuration-software:implementer", "Your name is implementer-1.\n", 3.0)])
     leaf["root_unset"] = lab({}, [ask("u1"), ask("u1", dt=1.0, text=None)], plugin="unset")
     leaf["no_report_line_is_logged"] = lab({}, [ask("n1", text="Your name is builder-w01-c.\nGo.\n")], plugin=plug, marker="__soft__", scripts=True)
     leaf["a_directory_is_not_a_report"] = lab({"out/adir/x.md": "x\n"}, [ask("k1", text="report: out/adir\n"), ask("k1", text=None, dt=1.0)], plugin=plug, marker="__soft__", scripts=True)
@@ -340,7 +348,7 @@ def extra():
     out["profile_is_a_folder"] = states({"profile.json/x": ""})
     out["profile_corrupt"] = states({"profile.json": "{not json"})
     out["profile_empty"] = states({"profile.json": ""})
-    out["profile_duplicate_key"] = states({"profile.json": research.replace('"name": "murmuration"', '"name": "murmuration", "name": "x"', 1)})
+    out["profile_duplicate_key"] = states({"profile.json": research.replace('"name": "murmuration-research"', '"name": "murmuration-research", "name": "x"', 1)})
     out["profile_nan"] = states({"profile.json": research.replace('"budget_usd": 3.0', '"budget_usd": NaN', 1)})
     out["profile_without_other_role"] = states({"profile.json": research.replace('"other_role"', '"other"', 1)})
     out["profile_bom"] = states({"profile.json": "\ufeff" + research})
@@ -360,6 +368,24 @@ def extra():
     out["profile_other_plugin"] = lab({}, steps, plugin={"profile.json": soft}, marker="__soft__")
     out["profile_other_plugin_no_lab"] = lab({}, steps[:4], plugin={"profile.json": soft}, marker="__soft__", labless=True)
     out["profile_other_plugin_in_a_research_lab"] = lab({}, steps[:4], plugin={"profile.json": soft})   # a `__statera__` folder is not this plugin's marker
+
+    # the plugin renamed: `prefix_aliases` keeps the old prefix budgeted (the old payloads are the goldens above); the current prefix gives the same behaviour; another plugin's types are ignored
+    for n in ("profile_missing", "profile_corrupt", "profile_read", "profile_unset"):
+        out[n + "_renamed"] = renamed(out[n])
+    sw = dict(worker("w1", "murmuration-software:implementer"), hook_event_name="SubagentStart")
+    both = [start, step("budget", dict(worker("e2", "murmuration-research:explorer"), hook_event_name="SubagentStart"), 1.0, {TX % "e2": rec_user(brief)}), step("budget", sw, 2.0),
+            step("handback", dict(pre, agent_type="murmuration-software:implementer", agent_id="w1"), 3.0), step("handback", dict(pre, agent_type="murmuration-research:explorer", agent_id="e2"), 4.0),
+            step("handback", dict(pre, agent_type="murmuration-research:", agent_id="e3"), 5.0), step("handback", dict(pre, agent_type="murmuration:", agent_id="e4"), 6.0),
+            step("budget", dict(sw, hook_event_name="SubagentStop"), 7.0), step("budget", dict(ex, hook_event_name="SubagentStop"), 8.0)]
+    out["profile_read_both_prefixes"] = lab({}, both, plugin={"profile.json": research})
+    out["profile_bad_aliases"] = lab({}, both, plugin={"profile.json": research.replace('"prefix_aliases": ["murmuration:"]', '"prefix_aliases": "murmuration:"', 1)})
+    out["profile_bad_alias_item"] = lab({}, both, plugin={"profile.json": research.replace('"prefix_aliases": ["murmuration:"]', '"prefix_aliases": [3]', 1)})
+    old = json.dumps(dict(SOFT, prefix_aliases=["old:", "older:"]))
+    osx = lambda aid, kind: dict(worker(aid, kind), hook_event_name="SubagentStart")
+    out["profile_aliases_other_plugin"] = lab({}, [step("budget", osx("o1", "soft:scribe"), 0.0), step("budget", osx("o2", "old:scribe"), 1.0), step("budget", osx("o3", "older:critic"), 2.0),
+                                                   step("budget", osx("o4", "murmuration:explorer"), 3.0), step("budget", osx("o5", "murmuration-software:implementer"), 4.0),
+                                                   step("handback", dict(spre, agent_id="o2", agent_type="old:scribe"), 5.0), step("handback", dict(spre, agent_id="o3", agent_type="older:critic"), 6.0),
+                                                   step("handback", dict(spre, agent_id="o4", agent_type="murmuration:explorer"), 7.0)], plugin={"profile.json": old}, marker="__soft__")
 
     # the time budget alone crosses: 2 minutes, a few cents spent
     cheap = rec_user(brief) + usd_asst("a", 0.01)
@@ -422,7 +448,15 @@ def handoff():
     return out
 
 
+def renamed(scenario):
+    """The scenario with every agent type `murmuration:<role>` (and the `/murmuration:lab` command) written as the plugin's current name: the old prefix is an alias of the new one, so the two must behave alike."""
+    return json.loads(json.dumps(scenario).replace('"murmuration:', '"murmuration-research:').replace('"/murmuration:', '"/murmuration-research:'))
+
+
 PAYLOADS = build()
+for _hook, _group in PAYLOADS.items():
+    if _hook in ("budget", "handback", "user_words"):
+        _group.update({n + "_renamed": renamed(sc) for n, sc in list(_group.items()) if n != "no_lab"})   # before the family scenarios: only the research ones are doubled
 PAYLOADS["git_guard"].update(git_guard_scenarios())
 for _hook, _scenarios in family_scenarios().items():
     PAYLOADS[_hook].update(_scenarios)
@@ -568,7 +602,12 @@ def record(with_binary):
     got = collect(with_binary)
     for hook, runs in got.items():
         if os.path.exists(golden_path(hook)):
-            print("kept %s: a recorded golden is never rewritten" % golden_path(hook))
+            old = json.load(open(golden_path(hook), encoding="utf-8"))
+            new = {n: r for n, r in runs.items() if n not in old}   # a recorded scenario is never rewritten (a changed one is a regression); only new ones are added
+            if new:
+                with open(golden_path(hook), "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(dump(dict(old, **new)))
+            print("kept %s: %d recorded scenarios untouched, %d added" % (golden_path(hook), len(old), len(new)))
             continue
         with open(golden_path(hook), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(dump(runs))

@@ -1,7 +1,8 @@
 {
   "$schema": "../../core/profile.schema.json",
-  "name": "murmuration",
-  "prefix": "murmuration:",
+  "name": "murmuration-research",
+  "prefix": "murmuration-research:",
+  "prefix_aliases": ["murmuration:"],
   "marker": "__statera__",
   "store": "__statera__",
   "scratch": "__instrumenta__",
@@ -19,7 +20,7 @@
     "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "w02-c8 [MEASURED] agent-cost-theory synthesis"},
     "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "budget.py PRICES sonnet row (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
     "lead.continuity": {"value": "compact", "source": "today's behaviour: PreCompact keep-list and SessionStart compact brief; Eliott 2026-12-17"},
-    "worker.turn_limit": {"value": 150, "source": "maxTurns in plugins/murmuration/agents/*.md, 2026-12-17"},
+    "worker.turn_limit": {"value": 150, "source": "maxTurns in plugins/murmuration-research/agents/*.md, 2026-12-17"},
     "cost_model": {"value": "phase_a_v0", "source": "architecture v0 §4.2, 2026-12-17"}
   }
 }

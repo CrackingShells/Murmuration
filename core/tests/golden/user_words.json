@@ -117,5 +117,111 @@
     }
    ]
   }
+ },
+ "words_renamed": {
+  "python": {
+   "files": {
+    "__statera__/user_words.md": "# The user's words\n\nPrompts as the user typed them, each under its date. Written by the lab's hook and by `/lab`. Read it; never edit it.\n\n## 2026-06-09 10:13\n\nfirst words\n\n## 2026-06-09 10:14\n\nsecond words\n\n## 2026-06-09 10:15\n\nafter a reminder, é中\n\n## 2026-06-09 10:16\n\nwith mentions\n\n## 2026-06-09 10:16\n\n/lab pasted\n\n## 2026-06-09 10:16\n\ntyped, with origin\n",
+    "t.jsonl": "{\"type\": \"user\", \"promptId\": \"p-human\", \"origin\": {\"kind\": \"human\"}}\n{\"type\": \"user\", \"promptId\": \"p-peer\", \"origin\": {\"kind\": \"peer\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "user_words",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
  }
 }

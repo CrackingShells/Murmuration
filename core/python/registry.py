@@ -27,8 +27,8 @@ def entry(event):
     aid, kind = event.get("agent_id"), event.get("agent_type")
     if event.get("hook_event_name") != "SubagentStart" or not isinstance(aid, str) or not aid or any(c in aid for c in "/\\\x00"):
         return None
-    prefix = handback.hook_profile()["prefix"]
-    role = kind[len(prefix):] if isinstance(kind, str) and kind.startswith(prefix) else (kind if isinstance(kind, str) else "")
+    part = handback.role_part(kind)
+    role = part if part is not None else (kind if isinstance(kind, str) else "")
     import datetime
     return dict(id=aid, name=handback.agent_name(event), role=role, leaf=handback.brief_line(event, "leaf"), ts=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
 
