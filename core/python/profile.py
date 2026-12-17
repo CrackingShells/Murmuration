@@ -18,6 +18,7 @@ import json  # noqa: E402
 import math  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+import stat  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OVERRIDE_PATH = os.path.join(".murmuration", "policy.json")
@@ -41,22 +42,59 @@ def load_schema():
     return read_json(schema_path())
 
 
-def read_json(path):
+READ_CAP = 1 << 20   # bytes read_json accepts
+
+
+def open_regular(path):
+    """An open read-only fd of `path`, which must be a regular file (fstat on the opened fd, so nothing can swap it in between). O_NONBLOCK keeps the open of a FIFO from
+    waiting for a writer; a FIFO, a device (/dev/zero) and a directory are refused with ProfileError, never read."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0))
+    except OSError as e:
+        raise ProfileError("cannot read %s: %s" % (path, e.strerror or e))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ProfileError("%s is not a regular file" % path)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def read_capped(path, cap=READ_CAP):
+    """The bytes of the regular file `path`, at most `cap` of them: ProfileError for a file that is not regular or is longer than `cap` (cap + 1 bytes are read at most)."""
+    fd = open_regular(path)
+    try:
+        chunks, got = [], 0
+        while got <= cap:
+            chunk = os.read(fd, min(1 << 16, cap + 1 - got))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            got += len(chunk)
+    except OSError as e:
+        raise ProfileError("cannot read %s: %s" % (path, e.strerror or e))
+    finally:
+        os.close(fd)
+    if got > cap:
+        raise ProfileError("%s is over the %d byte cap" % (path, cap))
+    return b"".join(chunks)
+
+
+def read_json(path, cap=READ_CAP):
     def no_dups(pairs):
-        keys = [k for k, _ in pairs]
-        dup = sorted({k for k in keys if keys.count(k) > 1})
+        seen, dup = set(), set()
+        for k, _ in pairs:
+            (dup if k in seen else seen).add(k)
         if dup:
-            raise ValueError("duplicate key %s" % ", ".join(repr(k) for k in dup))
+            raise ValueError("duplicate key %s" % ", ".join(repr(k) for k in sorted(dup)))
         return dict(pairs)
 
     def no_constant(name):
         raise ValueError("%s is not allowed" % name)
     try:
-        with open(path, encoding="utf-8-sig") as fh:   # a BOM is dropped, as the hooks drop it
-            return json.load(fh, object_pairs_hook=no_dups, parse_constant=no_constant)
-    except OSError as e:
-        raise ProfileError("cannot read %s: %s" % (path, e.strerror or e))
-    except ValueError as e:
+        return json.loads(read_capped(path, cap).decode("utf-8-sig"), object_pairs_hook=no_dups, parse_constant=no_constant)   # a BOM is dropped, as the hooks drop it
+    except (ValueError, RecursionError) as e:
         raise ProfileError("%s is not valid JSON: %s" % (path, e))
 
 

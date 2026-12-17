@@ -78,6 +78,20 @@ settings files still wait for your approval.
    Then ask it to begin, for example: `Frame my question and plan the first wave.`
 3. Run `/lab-status` to see open puzzles, the state of every claim, and spend per agent.
 
+## MCP server
+
+The plugin ships a read-only MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration`. Its tools: `status` (spend per agent from the budget hook's records, the policy keys the project overrides), `policy_show` (the merged policy with sources) and `cost_predict` (the cost model's prediction for a topology). It writes nothing; the hooks stay the only thing that pushes notices.
+
+Each host reads its own file, and the two files differ on purpose:
+
+| Host | File | How the path is written |
+|:--|:--|:--|
+| Claude Code | `.claude-plugin/mcp.json`, named by `mcpServers` in `.claude-plugin/plugin.json` | `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}`, which Claude Code expands |
+| Codex, VS Code, Cursor (Agent Plugins 1.0 clients) | `mcp.json` at the plugin root | `${PLUGIN_ROOT}` in `args`, which Agent Plugins 1.0 section 9.2 requires a client to expand in `args`, `env` and `cwd` |
+| Kiro | none read from a plugin | copy the `mcp.json` entry into `.kiro/settings/mcp.json` and write the absolute path to `scripts/mcp_server.py` |
+
+Expansion of `${PLUGIN_ROOT}` by the non-Claude hosts follows the specification and has not been verified on any of them; the `family_verification` leaf (L4) checks what it can. Those hosts start the server in the plugin folder, so the server takes the project from the `roots` the client offers when it declares that capability, then from `CLAUDE_PROJECT_DIR`, then from its working directory.
+
 ## Update
 
 ```bash
