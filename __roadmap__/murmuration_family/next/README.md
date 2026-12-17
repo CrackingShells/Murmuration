@@ -1,16 +1,26 @@
 # Core, cost model, software roles
 
 ## Context
-<1-2 sentences: where this node fits in the parent campaign, what it depends on, what it produces>
+Level 1 of murmuration_family. Depends on L0: the profile contract (schema, loader, research profile, split table), the brief contract skill, and the harness reach findings. Produces the profile-driven core with its vendoring tool, the cost model v0, and the software roles; L2 packages them.
+
+## Reference Documents
+- [R01 architecture v0](../../../__reports__/murmuration_family/00-architecture_v0.md) — §2 vendoring layout, §4.1–4.2 and §4.5 contracts, §5 roles
+- [R02 Phase A synthesis](/Users/hacker/Documents/src/CrackingShells/agent-cost-theory/__statera__/synthesis.md) — the numbers cost_model_v0 must reproduce
 
 ## Goal
-<One-line objective for this level>
+The research plugin runs from a profile-driven core with unchanged output, the cost model answers the synthesis rows, and the software roles are written.
 
 ## Pre-conditions
-- [ ] <Measurable entry criteria>
+- [ ] L0 merged into `feat/murmuration-family`: `core/profile.schema.json`, `core/python/profile.py`, `plugins/murmuration/profile.json`, `core/skills/brief-contract/`, `01-harness_reach_v0.md`
 
 ## Success Gates
-- ✅ <Measurable completion criteria>
+- ✅ core_extraction: golden hook outputs byte-identical; every `--selftest`, `cargo test` and `vendor_core.py --check` pass; verifier finds no silent output change
+- ✅ cost_model_v0: differential tests against the lab's scripts pass; verifier finds no port mismatch
+- ✅ After merging all three, `python3 -I scripts/vendor_core.py` re-run on the integration branch leaves the tree clean
+
+## Gotchas
+- `core_extraction` and `cost_model_v0` both add under `core/python/`, in disjoint paths (`cost_model/` is new). `vendor_core.py` arrives with core_extraction, so cost_model and the verdict parser are vendored by re-running it at integration.
+- The hook binary is installed in `${CLAUDE_PLUGIN_DATA}/bin/`, not the plugin root: it finds `profile.json` through `CLAUDE_PLUGIN_ROOT` in its environment. Confirm the variable reaches every hook event before relying on it.
 
 ## Status
 ```mermaid
