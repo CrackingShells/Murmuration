@@ -139,6 +139,86 @@
    ]
   }
  },
+ "alias_and_current_prefix": {
+  "binary": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/p1.registered": "",
+    "__statera__/.harness/p2.registered": "",
+    "__statera__/.harness/p3.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"p1\", \"name\": \"author-1\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"p2\", \"name\": \"author-2\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n{\"id\": \"p3\", \"name\": \"x-3\", \"role\": \"\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:22+00:00\"}\n",
+    "s/subagents/agent-p1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-1.\\nGo.\\n\"}}\n",
+    "s/subagents/agent-p2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-2.\\nGo.\\n\"}}\n",
+    "s/subagents/agent-p3.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is x-3.\\n\"}}\n",
+    "s/subagents/agent-p4.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is implementer-1.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/p1.registered": "",
+    "__statera__/.harness/p2.registered": "",
+    "__statera__/.harness/p3.registered": "",
+    "__statera__/agents.jsonl": "{\"id\": \"p1\", \"name\": \"author-1\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:20+00:00\"}\n{\"id\": \"p2\", \"name\": \"author-2\", \"role\": \"author\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:21+00:00\"}\n{\"id\": \"p3\", \"name\": \"x-3\", \"role\": \"\", \"leaf\": null, \"ts\": \"2026-06-09T10:13:22+00:00\"}\n",
+    "s/subagents/agent-p1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-1.\\nGo.\\n\"}}\n",
+    "s/subagents/agent-p2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-2.\\nGo.\\n\"}}\n",
+    "s/subagents/agent-p3.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is x-3.\\n\"}}\n",
+    "s/subagents/agent-p4.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is implementer-1.\\n\"}}\n"
+   },
+   "steps": [
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "registry",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
  "malformed_stdin": {
   "binary": {
    "files": {},
