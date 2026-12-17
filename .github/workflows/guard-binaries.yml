@@ -5,6 +5,7 @@
 # - an artefact under the wrong target name: assemble checks that each murmuration-<t> holds exactly <binary-name>, sources.sha256 and a file the `file` command reports as <t>'s architecture.
 # - an artefact missing or faulty (wrong name or type, other sources): assemble fails the job, Windows included; every target is required and no row has continue-on-error.
 # - a wrong-architecture binary: each build row checks `file` before upload (and assemble again); a runner label that moved to another architecture fails there.
+# - a vendored copy that differs from core/: `vendored` runs scripts/vendor_core.py --check on every event (pure Python, ubuntu only) and names the drifted file; `release` and `commit_back` wait for it.
 # - the version a binary prints: `changes` computes the version the release will cut (`cz bump --dry-run`), every row builds with it as MURMURATION_VERSION and checks its own binary, bin/manifest.json records it, and `release` cuts nothing whose binaries print another. A push that releases with no source change rebuilds for that reason alone.
 name: guard-binaries
 # No path filter on a trigger: the commit check must run on every push to main, and a workflow skipped by `paths` leaves its checks pending. `changes` filters per job instead.
@@ -99,6 +100,23 @@ jobs:
           fi
           echo "gated=$gated ($why)"
           echo "gated=$gated" >> "$GITHUB_OUTPUT"
+
+  # Every plugin's vendored files are core/'s bytes (scripts/vendor_core.py). Runs on every event, whatever changed: a docs-only PR cannot drift a copy, but a skipped check would leave the required status pending.
+  vendored:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Every vendored copy equals core/
+        run: python3 -I scripts/vendor_core.py --check
 
   build:
     needs: changes
@@ -402,10 +420,10 @@ jobs:
           done
 
   commit_back:
-    needs: [changes, install_smoke]
+    needs: [changes, vendored, install_smoke]
     timeout-minutes: 10
     # a push to main, or a dispatch on main that asked for it; never from another branch
-    if: ${{ !cancelled() && needs.install_smoke.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.commit_back)) }}
+    if: ${{ !cancelled() && needs.vendored.result == 'success' && needs.install_smoke.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.commit_back)) }}
     runs-on: ubuntu-24.04
     # the only job that can write to the repository
     permissions:
@@ -551,13 +569,14 @@ jobs:
   # Cuts the release after a merge: bump commit, tag, GitHub Release. The only job besides commit_back that may write, and it runs on main alone.
   release:
     # build is named so that a red matrix (Windows included) stops the release; install_smoke and commit_back are named so that none of them was skipped, unless `changes` found nothing to build
-    needs: [changes, commits, build, install_smoke, commit_back]
+    needs: [changes, vendored, commits, build, install_smoke, commit_back]
     # `!cancelled()` so that this job runs when a gate was skipped, and every requirement re-stated because a status function also runs the job after a failure. A manual run releases only when it also commits bin/.
     if: >-
       ${{ !cancelled()
       && github.ref == 'refs/heads/main'
       && github.event_name != 'pull_request'
       && needs.changes.result == 'success'
+      && needs.vendored.result == 'success'
       && needs.commits.result == 'success'
       && ((needs.changes.outputs.gated == 'true'
           && needs.build.result == 'success'

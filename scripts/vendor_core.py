@@ -151,6 +151,8 @@ def check():
         bad += ["%s: %s is in the manifest but core no longer provides it" % (name, rel) for rel in sorted(set(listed) - set(given))]
     for line in bad:
         print("FAIL", line)
+    if bad:
+        print("A vendored copy is never edited in place: edit core/, run `python3 -I scripts/vendor_core.py`, and commit the result.")
     print("FAIL" if bad else "PASS", "vendor_core", len(bad), "problems")
     return 1 if bad else 0
 
