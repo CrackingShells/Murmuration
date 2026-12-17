@@ -97,7 +97,7 @@ FIXTURE_PROFILE = {   # a profile of this test's own: the policy of the research
         "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "fixture"},
         "lead.continuity": {"value": "compact", "source": "fixture"},
         "worker.turn_limit": {"value": 150, "source": "fixture"},
-        "cost_model": {"value": "phase_a_v0", "source": "fixture"},
+        "cost_model": {"value": "cache_rule_v0", "source": "fixture"},
         "calibrated_as": {"value": {"implementer": {"value": "general-purpose", "basis": "measured", "source": "fixture"}, "reviewer": {"value": "spec-verifier", "basis": "measured", "source": "fixture"},
                                     "scout": {"value": "Plan", "basis": "unmeasured", "source": "fixture"}}, "source": "fixture"},
     },
@@ -183,7 +183,7 @@ def rows_1_2_restart_vs_compaction():
         near(sub["break_even"], 22 if rho == 0.05 else 20.1, 1.0 if rho == 0.05 else 0.5, "row 2 K* " + lab)
         assert lead_c["choice"] == lead_m["choice"] == "restart" and lead_c["margin"] > 0 and lead_m["margin"] > 0
         assert sub["choice"] == "restart" and sub["detail"]["thin"], "row 2 'margin thin' at " + lab
-        assert lead_c["sources"][0]["claim"] == "w02-c9"
+        assert lead_c["sources"][0]["claim"] == "breakeven_simulation"
     at_rho(chk)
     pol = merged_policy()
     pol["restart_overhead_K"] = {"low": 40, "high": 60, "source": "selftest"}
@@ -386,7 +386,7 @@ def predict_reproduces_the_m6a_scores():
     pre = fx["preregistered"]
     topo = m6a_topology(fx)
     p = pr.predict(topo, merged_policy(), PRICES)
-    assert p.model == "phase_a_v0" and len(p.per_session) == 21 and p.interval is None
+    assert p.model == "cache_rule_v0" and len(p.per_session) == 21 and p.interval is None
     truth = [[(c[5], c[6], c[7]) for c in s["calls"]] for s in fx["sessions"]]
     by, P, T = {}, [0.0] * 3, [0.0] * 3
     for sp, tr in zip(p.per_session, truth):
@@ -453,7 +453,7 @@ def predict_plans_a_topology_with_an_interval():
 @check
 def predict_selects_the_model_from_the_policy():
     """policy.cost_model picks the implementation through REGISTRY; an unknown name, an unknown role and missing prices are errors."""
-    assert set(pr.REGISTRY) == {"phase_a_v0"}
+    assert set(pr.REGISTRY) == {"cache_rule_v0"}
     topo = {"sessions": [dict(role="spec-verifier")]}
     bad = merged_policy(cost_model="phase_z")
     for call, what in ((lambda: pr.predict(topo, bad, PRICES), "unknown cost_model"), (lambda: pr.predict({"sessions": [dict(role="cook")]}, merged_policy(), PRICES), "unknown role"),
@@ -463,7 +463,7 @@ def predict_selects_the_model_from_the_policy():
         except ValueError:
             continue
         raise AssertionError(what + " was accepted")
-    assert pr.predict(topo, merged_policy(), PRICES).model == "phase_a_v0"
+    assert pr.predict(topo, merged_policy(), PRICES).model == "cache_rule_v0"
 
 
 @check
@@ -504,7 +504,7 @@ def main():
         except Exception as e:   # a failed check is reported, the rest still run
             failed += 1
             print("FAIL %s: %s" % (fn.__name__, e))
-    print("largest port-vs-lab relative difference: %.3g (%s)" % (MAX_DIFF["value"], MAX_DIFF["where"] or "exact on every compared number"))
+    print("largest relative difference from the reference numbers: %.3g (%s)" % (MAX_DIFF["value"], MAX_DIFF["where"] or "exact on every compared number"))
     print("%d/%d checks passed" % (len(CHECKS) - failed, len(CHECKS)))
     return 1 if failed else 0
 

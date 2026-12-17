@@ -9,20 +9,17 @@ them.
 2. **Read first:** the paths the agent must read (always `__design__/framing.md`; the claim file for
    a verifier; the relevant raw artifacts). Name a file to read whole only when the agent needs most
    of it; for the rest name the section, and say how to reach it (`grep -n` the heading, then
-   `sed -n`). Most whole reads by workers are of files their brief names (152 of 175 markdown reads
-   in waves 4–7, explorer-w08-b).
+   `sed -n`). Workers open whole the files their brief names, so every name adds reads.
 3. **The question,** in one or two sentences, quoting the user's words when they apply.
 4. **What to return:** the deliverable paths, and the labels the agent may use. An explorer's
    deliverable is its findings report (`__reports__/wave-NN/<name>/00-findings_v0.md`, from the
    research-loop skill's report template) plus a hand-back message that points to it; an
    author's is the claim head; a verifier's is its verdict section. Every brief asks for a
    hand-back message of at most about 1,500 characters: the path, the result in a few lines, what
-   is not covered. The PI carries every character of it for the rest of its session; with the
-   limit stated, wave 8's first hand-backs were 1,809–2,449 characters (n = 6), without it
-   3,328–5,873 (n = 6) (w08-c6).
+   is not covered. The PI carries every character of it for the rest of its session, so the limit
+   is stated.
    A brief that waives the claim file says in the same sentence that helper code is still a file in
-   `__instrumenta__/`: the one run that was told "no claim file is needed" wrote no script file, and
-   the six runs that were not told it all did (a difference seen once, not a tested cause).
+   `__instrumenta__/`.
 5. **Rules:** the project's tool and compute limits; no downloads unless allowed; commit only your
    own files, by naming them (`git add <your paths> && git commit -m "<why>" -- <your paths>`; a new
    file must be added first), since a plain commit also takes what another agent has staged;
@@ -55,7 +52,7 @@ of the two fractions decides. The defaults in the table are starting values, not
 lines replace them.
 
 **Floor: no budget under USD 0.30 and none under 3 minutes.** A worker's first request alone costs
-USD 0.03 to 0.04 (ESTIMATE from w02-c8's first-request figures), so a smaller budget is spent before
+USD 0.03 to 0.04 (ESTIMATE, about 3-4 cents), so a smaller budget is spent before
 any note can reach it. A brief below the floor is not raised; the hook writes a `warn` line to
 `__statera__/harness.jsonl`.
 

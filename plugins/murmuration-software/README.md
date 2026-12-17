@@ -1,15 +1,13 @@
 # Murmuration Software (plugin)
 
 > [!WARNING]
-> Work in progress. Verified on Claude Code with scripted hook payloads (`scripts/e2e_family.py`); no live
-> project has run it yet.
+> Work in progress. Not yet run on a live project.
 
 A software team for coding agents: a lead who designs, writes the roadmap and integrates; implementers
 who build one roadmap leaf each in its own worktree; a reviewer per leaf; a scout for design-time
 retrieval. The procedure is the `build-loop` skill; policy numbers are in `profile.json`, each with its
-source. The plugin shares its hooks, cost model and skills with the research plugin (`murmuration-research`)
-through the repository's `core/`, vendored into `scripts/`, `rust/` and `skills/`
-(`python3 -I scripts/vendor_core.py`; `.core-manifest.json` lists what is vendored).
+source. The plugin shares its hooks, cost model and base skills with the research plugin
+(`murmuration-research`).
 
 ## Install and start
 
@@ -59,8 +57,8 @@ published specs, not run.
 
 The hooks run `${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe`. The first session copies a compiled binary
 from `bin/` after checking it against `bin/manifest.json`; with no `bin/` (or any doubt) it installs a
-launcher that runs `scripts/run_hook.py`, and says so. The repository's CI builds the binaries and
-ships one build to every plugin. Python 3 is needed either way.
+launcher that runs `scripts/run_hook.py`, and says so. The binaries are prebuilt.
+Python 3 is needed either way.
 
 ## Git guard, registry, leaf report
 
@@ -80,24 +78,14 @@ in `core/vendor.json`), vendored into `skills/managing-roadmaps/`. Its `dirtree-
 macOS (arm64 and x64) only: there are no Linux or Windows binaries upstream, so on those systems the
 skill's commands that call `dirtree-rdm` do not run.
 
-## Manifests and the checker
+## Calibration
 
-`plugin.spec.json` is the spec the `spawning-agent-plugins` skill generated the manifests from. Two
-edits are by hand and a regeneration would drop them: the `com.openai` `hooks` pointer in `plugin.json`
-(the hook rows are the vendored core's, not a skill-generated script) and `${CLAUDE_PLUGIN_ROOT}` in
-`.claude-plugin/mcp.json` (the spec has no key for a Claude-only argument). The marketplace entry lives
-in the CrackingShells Nest hub, so no marketplace file is written here.
-
-`claude plugin validate` passes. `check_plugin.py` reports findings in three classes, all kept on purpose:
-
-- MCP `args` carry `${PLUGIN_ROOT}` (Agent Plugins 1.0, which the specification allows in `args`) and
-  `${CLAUDE_PLUGIN_ROOT}` (Claude Code), so the launch differs per ecosystem. The server is a script
-  inside the plugin, not a published artifact, so there is nothing to pin; a relative path would depend
-  on a working directory no host documents.
-- `hooks/hooks.json` holds `PostToolBatch`, a Claude Code event. The file is the research plugin's, which
-  Claude Code and Codex both read; Codex ignores an event it does not fire.
-- Every hook row starts with the compiled hook binary or `python3`, not `uv run`, and names two
-  placeholders (`${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`): the hooks must not depend on `uv`,
-  and the binary lives in the data folder.
+The cost model that sizes predictions and sets the defaults in `profile.json` is a per-call
+prompt-cache model. It was fitted on the recorded sessions of two multi-agent campaigns in 2026, one
+software and one research. On held-out sessions its cache reads match within 0.2%. The break-evens
+behind λ come from a simulated model, not from live runs. The restart overhead K has not been measured:
+`profile.json` holds a bracket from a probe. Every value can be overridden for a project in
+`.murmuration/policy.json`, and the ledger reports a drift notice when a level's actual spend leaves its
+predicted interval.
 
 Licence: AGPL-3.0-only.

@@ -1,6 +1,6 @@
 ---
 name: lab
-description: Start a Murmuration research lab in the current project, or add a new question to the lab that is already there. Run it as `/lab <your question>`.
+description: Starts a Murmuration research lab in the current project, or records a new question in the lab already there. Use when the user runs `/lab <question>` or wants to begin a research project, ask the lab a new question, or restore the lab's settings in a fresh clone. Needs `python3`.
 argument-hint: <your question, in your own words>
 disable-model-invocation: true
 user-invocable: true
@@ -36,31 +36,19 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/lab_init.py" <<'MURMURATION_QUESTION'
 MURMURATION_QUESTION
 ```
 
-The script decides by itself:
+The script needs `python3` and decides by itself:
 
-- **No `__statera__/` folder: it initializes the lab.** It creates `__statera__/`, `__pondus__/`,
-  `__scrupuli__/`, `__design__/` and `__instrumenta__/` (helper scripts); writes a `.ignore` (folders colgrep
-  and Grep leave out: saved hand-backs, `raw/`, `runs/`, `generated/`; added to a `.ignore` that
-  exists, never replacing it); writes a `.gitattributes` block so that git, Windows'
-  `core.autocrlf` included, never changes the line endings of the lab's files (the project may already track its own `.gitattributes`: the marked block is
-  appended to it once, never replacing it, and a file that is not UTF-8 is left untouched, with a
-  line saying so); builds the colgrep index once, and says so when `colgrep` is not installed;
-  writes `__design__/framing.md` (a stub from the
-  `research-loop` template), `__statera__/user_words.md` (the question, dated) and
-  `__statera__/wave-01.md` (the first wave note); and merges into `.claude/settings.local.json`
-  (personal settings, not shared with the team) the deny rules `Bash(pkill:*)` and
-  `Bash(killall:*)`. It never sets the main-thread `agent`: how a session opens as the research PI
-  is the user's choice. It never overwrites an existing file and never writes
-  `.claude/settings.json`. An `agent` setting that is already in either file, whatever it names, is
-  left exactly as it is, and the script says so.
-- **`__statera__/` exists: it appends the question** to `__statera__/user_words.md` under a
-  dated heading (unless it is already the newest entry). It also restores the deny rules missing
-  from `.claude/settings.local.json`, which a fresh clone of the project does not have, and says
-  what it restored; it does not set `agent`, and an existing one is left alone. It also creates
-  `__instrumenta__/`, the `.ignore` block and the `.gitattributes` block when they are missing (a
-  lab made before 0.3.3 has no `.gitattributes` block; a tracked `.gitattributes` of the project's
-  own gets it appended once). Nothing else changes.
-
+- **No `__statera__/` folder: it initializes the lab.** It creates the lab's folders, a `.ignore`
+  and a `.gitattributes` block (both added to files that exist, never replacing them), and the
+  first framing, question and wave notes. It builds the colgrep index once, and says so when
+  `colgrep` is not installed. It adds the deny rules `Bash(pkill:*)` and `Bash(killall:*)` to
+  `.claude/settings.local.json`. It never sets the main-thread `agent`: how a session opens as the
+  research PI is the user's choice, and an `agent` setting already present is left as it is. It never
+  overwrites an existing file and never writes `.claude/settings.json`.
+- **`__statera__/` exists: it appends the question** to `__statera__/user_words.md` under a dated
+  heading (unless it is already the newest entry). It also restores what a fresh clone lacks: the
+  deny rules, `__instrumenta__/`, and the `.ignore` and `.gitattributes` blocks (a lab made before
+  the `.gitattributes` block existed lacks it). It says what it restored. Nothing else changes.
 - **A folder above this one already holds a lab: it creates nothing** and says where that lab is.
   Tell the user to run `/lab` from that folder, or start Claude Code there.
 
@@ -92,8 +80,9 @@ Report the script's output in a few lines, then:
 ## 4. An agent line from before the rename
 
 The plugin was called `murmuration` before it became `murmuration-research`. A lab made then may hold
-`"agent": "murmuration:research-pi"` in `.claude/settings.local.json`. It still works for one release;
-the script reports it, in its output, whenever it runs, and never rewrites it unasked.
+`"agent": "murmuration:research-pi"` in `.claude/settings.local.json`. It still works until the
+`murmuration:` alias is removed; the script reports it, in its output, whenever it runs, and never
+rewrites it unasked.
 
 If the script's output reports that line, show the user the exact change and ask whether to make
 it:

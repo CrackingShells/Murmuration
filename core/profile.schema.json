@@ -63,7 +63,7 @@
     },
     "SourcedRoleMap": {
       "type": "object",
-      "description": "Which calibration role (a Candler agent type in the cost model's calibration) predicts each plugin role, labelled measured or unmeasured, with a source per role. A project override merges role by role.",
+      "description": "Which calibration role (a calibration agent type in the cost model) predicts each plugin role, labelled measured or unmeasured, with a source per role. A project override merges role by role.",
       "required": ["value", "source"],
       "additionalProperties": false,
       "properties": {

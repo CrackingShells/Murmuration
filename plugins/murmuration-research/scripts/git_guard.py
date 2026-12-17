@@ -1159,7 +1159,7 @@ def selftest():
     for kind, guarded in scope:
         ev = dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command="git push"), cwd="/work", agent_id="a1", agent_type=kind)
         assert (guard(ev, fake_probe(C)) is not None) == guarded, (kind, guarded)
-    # every hook row of a plugin points at an entrypoint that exists: checked by scripts/vendor_core.py --check
+    # every hook row of a plugin points at an entrypoint that exists: checked by the repository's core check
     # real events, real repositories, through the hook script itself
     def git(cwd, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}

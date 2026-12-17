@@ -480,9 +480,9 @@ def main():
     if state == "launcher":
         label = plugin_profile(root)["name"]
         if WINDOWS:
-            note = "%s: the plugin's budget and hand-back hooks are off on Windows, because %s. There is no launcher there; the hooks fail without blocking until a binary installs. The binary comes from CI (the `build(bin)` commit of the plugin's repository)." % (label, reason)
+            note = "%s: the plugin's budget and hand-back hooks are off on Windows, because %s. There is no launcher there; the hooks fail without blocking until a binary installs. A prebuilt binary ships in a later release." % (label, reason)
         else:
-            note = "%s: the plugin's budget and hand-back hooks run as the Python scripts, not the Rust binary, because %s. Decisions are the Python scripts'. The binary comes from CI (the `build(bin)` commit of the plugin's repository); until a release carries one that matches these files, the Python scripts decide, which is correct and slower." % (label, reason)
+            note = "%s: the plugin's budget and hand-back hooks run as the Python scripts, not the Rust binary, because %s. Decisions are the Python scripts'. A prebuilt binary ships in a later release; until then the Python scripts decide, which is correct and slower." % (label, reason)
         sys.stderr.write(note + "\n")
         sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
     return 0

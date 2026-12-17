@@ -780,7 +780,7 @@ _cache = []   # [Cache] while report_spend runs
 
 
 class Cache:
-    """What parse_transcript found in each transcript, kept in a JSON file and used while the file's size and modification time are the same (w05-c5). The file is replaced
+    """What parse_transcript found in each transcript, kept in a JSON file and used while the file's size and modification time are the same. The file is replaced
     atomically; one that cannot be read, or is of another version, is ignored; only the transcripts of this run are kept. Message ids are stored as pairs so that an id that
     is a number stays one."""
 
@@ -1579,7 +1579,7 @@ def selftest():
             assert main(["--spend", "--project", os.path.join(tmp, "elsewhere")]) == 0
         assert "TOTAL  USD 4.00 at least" in printed.getvalue(), printed.getvalue()
 
-        # The transcript cache (w05-c5): the same report with it and without it, cold and warm; invalidated by a change of size or of modification time; a bad file is ignored; written atomically.
+        # The transcript cache: the same report with it and without it, cold and warm; invalidated by a change of size or of modification time; a bad file is ignored; written atomically.
         cache_file = cache_path(root)
         assert cache_file == os.path.join(root, "__statera__", ".harness", "lab_status_cache.v%d.json" % CACHE_VERSION), cache_file
         spend = lambda: "\n".join(report_spend(root))

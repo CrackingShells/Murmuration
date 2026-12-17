@@ -1,6 +1,6 @@
 ---
 name: research-loop
-description: Working procedures of a Murmuration research team — roles and agent types, how to name agents and identifiers, the formats of claims, verdicts, puzzles and wave notes, the claim labels and what each verdict does to them, and the order in which an author and a verifier work. Load at the start of every session in a Murmuration lab project, and before writing a brief, a claim, a verdict, a puzzle or a wave note.
+description: Defines the working procedures of a Murmuration research team: roles and agent types, how to name agents and identifiers, the formats of claims, verdicts, puzzles and wave notes, the claim labels and what each verdict does to them, and the order in which an author and a verifier work. Use at the start of every session in a Murmuration lab project, and when writing a brief, a claim, a verdict, a puzzle or a wave note.
 ---
 
 # Research loop
@@ -158,7 +158,7 @@ or a declared assumption (`[assumption: why]`).
 A spend figure shown to a worker is the whole session's, not its own, so a worker does not report spend or
 budget use; those come from `__statera__/harness.jsonl` or `/lab-status`. A worker that hands back past
 its budget says what it has, what is missing and what more budget would buy; the PI reads that request
-and decides whether to resume it with a raise (`briefs.md`, Limits).
+and decides whether to resume it with a raise (`references/briefs.md`, Limits).
 
 ### Verdicts and the current label
 
@@ -209,17 +209,16 @@ and gives the verdict the evidence supports.
 
 ## Predict, then close
 
-Once per wave, so that the cost model is checked against what the wave really cost:
+Once per wave, follow "Predict, then close" in the `murmuration-guide` skill, with the wave as the
+level (`wave-03`), the `murmuration-research` MCP server's `ledger_predict` and `ledger_close`, and
+the roles `explorer`, `author`, `reproducer` and `proof-adversary`. Keep the level id and the returned
+`id` in the wave note. Research differs in three ways:
 
-1. Before dispatching, call `ledger_predict` with the planned topology: one session per agent and role,
-   labelled by its dispatch name, roles as this plugin names them (`explorer`, `author`, `reproducer`,
-   `proof-adversary`; `calibrated_as` resolves them to a calibration). `prices` are USD per million tokens.
-2. Keep the level id (the wave, for example `wave-03`) and the returned `id` in the wave note.
-3. After the wave is closed, call `ledger_close` with the wave's level id.
-4. A drift notice means the actual spend left the predicted interval. It is filed as a puzzle in
-   `__scrupuli__`: the PI disposes of it like any other puzzle and does not tune numbers.
-5. A session predicted through an unmeasured proxy (the record's `calibration` says `unmeasured`) is
-   a reason to measure that role, not to adjust the prediction.
+- A drift notice is filed as a puzzle in `__scrupuli__`. The PI disposes of it like any other puzzle.
+- Restarts are filed when the wave is closed, for each worker of the wave.
+- No `review` record is filed: its parser reads the software verdict words, and the verifiers' verdicts
+  (SUPPORTED, SOUND, ...) are not those. No `merge` record either: it counts calls per roadmap leaf,
+  and a research wave has none.
 
 ```json ledger_predict
 {"level": "wave-03", "topology": {"sessions": [{"role": "explorer", "label": "explorer-w03-a", "n": 35}, {"role": "author", "label": "author-w03-1", "n": 50}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
@@ -228,13 +227,6 @@ Once per wave, so that the cost model is checked against what the wave really co
 ```json ledger_close
 {"level": "wave-03"}
 ```
-
-Of the ledger's other records, one applies here. A `restart` is filed when the wave is closed, for each worker
-of the wave (not at each dispatch: K is counted over the whole first segment, complete only when the worker has
-ended), from the worker's `subagents/agent-<agent id>.jsonl` beside the session transcript; skip a worker whose
-path you cannot see. A `review` does not fit: its parser reads the software verdict words, and the verifiers'
-verdicts (SUPPORTED, SOUND, ...) are not those, so none is filed. A `merge` does not fit either: it counts
-calls per roadmap leaf, and a research wave has none.
 
 ```sh ledger_restart
 python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl

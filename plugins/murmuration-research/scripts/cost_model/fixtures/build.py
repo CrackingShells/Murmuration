@@ -1,8 +1,8 @@
-"""Regenerate the cost-model fixtures from the closed Phase A lab (read-only; no Wolfram).
+"""Regenerate the cost-model fixtures from the lab of recorded sessions they were fitted on (read-only).
 
     python3 -I -B core/python/cost_model/fixtures/build.py LAB_ROOT SCRATCH_DIR [replay|simulator|calibration|m6a ...]
 
-LAB_ROOT is agent-cost-theory at commit 691002c. Nothing is written there: the lab's replay scripts are imported with
+LAB_ROOT is the root of that lab. Nothing is written there: the lab's replay scripts are imported with
 bytecode off and run on a copy of a few ledger rows under SCRATCH_DIR. The outputs land beside this file.
 """
 import csv, json, os, statistics, sys

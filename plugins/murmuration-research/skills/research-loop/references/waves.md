@@ -18,7 +18,7 @@ it is worth this wave: the reason for the wave in plain words, not a task list.
   unique name (`explorer-w03-a`, `explorer-w03-b`, …). An explorer that reaches its budget
   hands back what it covered, what it did not, and what more budget would buy. Read that request:
   you hold the money, and you decide whether to resume the worker with a raise (`Budget:` and
-  `Time:` lines in the message; see `briefs.md`) or to let the hand-back stand.
+  `Time:` lines in the message; see [briefs.md](briefs.md)) or to let the hand-back stand.
 - **Reassess when results come back.** Each time a batch of agents returns, write one entry under
   the wave note's "Reassessments": what came back, what it changes, and what you drop. A plan that
   no result has changed by mid-wave is a sign that you are following a list, not the evidence.
@@ -33,15 +33,7 @@ it is worth this wave: the reason for the wave in plain words, not a task list.
   work.
 - **Clock times come from a tool.** A time written in a note comes from `date` or a commit
   (`git log --date=format:%H:%M`), never from your sense of how long things took: you have no clock
-  of your own (w05-c9; S-w08-research-pi-1).
-- **Landing a change on main.** Merge the branch into the lab branch and, on the merged tree, run
-  every script's `--selftest` (S-w08-research-pi-2: a change that passed its replay and its
-  verifier failed `budget.py --selftest` at the first merge). If a hook row points at a file in the
-  plugin data folder, install the new file into the running session's data folder before merging
-  to main: a reload of the hooks would otherwise run the old file, and the pre-w08-c4 binary exits 2
-  on a subcommand it lacks (`__reports__/wave-08/research-pi/old_binary_budget.txt`). Merge into
-  main with `--no-ff`, then run one headless smoke session from main's tree, and revert if it
-  blocks a call the old main allowed.
+  of your own.
 - **Your own facts are claims.** When your note states a result, a number or what an earlier wave
   established, file it as a claim (`wNN-cK`, `author: research-pi`) with its source. Give it to a
   verifier when later work depends on it.

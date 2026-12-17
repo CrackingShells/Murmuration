@@ -37,7 +37,7 @@ Usage:
 import os
 import sys
 
-_SCAN = []   # `re`, `json`, `datetime` and `hashlib` are imported where a path needs them: a check with nothing to say pays for none of them (w06-c9)
+_SCAN = []   # `re`, `json`, `datetime` and `hashlib` are imported where a path needs them: a check with nothing to say pays for none of them
 
 
 def loads(data):

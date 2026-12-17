@@ -1,7 +1,6 @@
 """The per-call cache rule and the replay of a session into token flows (u, r, w, y).
 
-Port of the lab's replay.py `predict`/`score` and replay_refined.py's tau rule and p_sh fit
-(agent-cost-theory@691002c, model.md section 2). Stdlib only.
+The cache rule's `predict`/`score`, the tau rule and the p_sh fit. Stdlib only.
 
 Rule, for call t with idle gap g since the call before it:
   C_t = C_{t-1} + y_{t-1} + e_t          the context sent (e_t: text appended before the call)

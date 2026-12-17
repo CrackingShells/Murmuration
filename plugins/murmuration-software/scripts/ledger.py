@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The prediction ledger: what the cost model predicted for a level, what the spend state says it cost, and what the family can measure besides (architecture v0 section 4.3).
+"""The prediction ledger: what the cost model predicted for a level, what the spend state says it cost, and what the family can measure besides.
 
 Python standard library only.
 
@@ -28,7 +28,7 @@ is reported on its own (`unpredicted_usd`, `unpredicted_agents`), never added to
 close makes the close `partial`. Interval edges are inclusive. The model's name and digest are compared again at close: when the model changed since the prediction, the inside or outside call stands (the
 stored interval) but no attribution or advice is given. A prediction with no planned session has no interval and so no verdict (`inside` null).
 
-A close outside the interval raises a drift notice: the model, the parameter with the largest share of the miss (for phase_a_v0, each calibrated parameter taken alone to its
+A close outside the interval raises a drift notice: the model, the parameter with the largest share of the miss (for cache_rule_v0, each calibrated parameter taken alone to its
 bound), and the advice to re-measure or swap `policy.cost_model`. Where it goes comes from the profile's `resume_brief`, not the plugin's name: a provider module
 `drift_notice_<resume_brief>` beside this file files it (the research plugin ships one that writes a puzzle); with none, the notice is in the close record and `status`. The notice is filed after the close has passed its checks, under the ledger lock, so a level
 raises one notice however many closes race. The ledger is opened without following symlinks and must lie inside its store; over CAP bytes an append is refused (no rotation in v0).
@@ -64,7 +64,7 @@ KINDS = ("predict", "close", "restart", "review", "merge")
 CAP = 1 << 25              # bytes of the ledger or of the harness log read at once; over it is an error, never a silent cut
 TRANSCRIPT_CAP = 1 << 26   # bytes of one transcript read for K
 LEVEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
-WRITE_TOOLS = ("Write", "Edit", "NotebookEdit", "MultiEdit")   # restart_overhead.py's progress tools
+WRITE_TOOLS = ("Write", "Edit", "NotebookEdit", "MultiEdit")   # the tools whose use counts as progress when K is counted
 UNTRACKED_ROLES = ("main",)   # the lead's own session: the spend hooks only see subagents
 
 
@@ -103,7 +103,7 @@ def store_of(root, profile):
 # ------------------------------------------------------------------ records
 
 def validate(rec):
-    """The record, or LedgerError naming the first field that does not fit architecture section 4.3."""
+    """The record, or LedgerError naming the first field that does not fit the record format."""
     def need(ok, what):
         if not ok:
             raise LedgerError("%s record: %s" % (rec.get("kind") if isinstance(rec, dict) else type(rec).__name__, what))
@@ -460,7 +460,7 @@ def evaluate(pred, agents):
             "unpredicted_usd": sum(a["usd"] for a in unpredicted), "partial_agents": partial_agents, "partial": bool(missing or partial_agents), "miss": miss, "matched": matched}
 
 
-def shares_phase_a_v0(pred, side):
+def shares_cache_rule_v0(pred, side):
     """{parameter: share of the miss}: each calibrated parameter (P0, L, delta, y; every role) taken alone from the point to its p90 (above) or p10 (below), the others at the point, by the model's own code."""
     from cost_model import predict as pm
     cal = pm.calibration()["roles"]
@@ -482,7 +482,7 @@ def shares_phase_a_v0(pred, side):
     return {k: v / tot for k, v in sorted(pos.items(), key=lambda kv: -kv[1])} if tot > 0 else {}
 
 
-ATTRIBUTION = {"phase_a_v0": shares_phase_a_v0}
+ATTRIBUTION = {"cache_rule_v0": shares_cache_rule_v0}
 
 
 def excluded_of(pred):
@@ -607,7 +607,7 @@ def last_pair(recs):
 
 # ------------------------------------------------------------------ K, catches, merge savings
 
-SEGMENT_TRIGGERS = ("meta", "peer_message", "task_notification", "user_prompt", "peer_subagent_handback", "scheduled", "host_synthetic")   # restart_overhead.py's resume causes
+SEGMENT_TRIGGERS = ("meta", "peer_message", "task_notification", "user_prompt", "peer_subagent_handback", "scheduled", "host_synthetic")   # the causes that start a new segment
 
 
 def _trigger_of(user, first):
@@ -633,7 +633,7 @@ def _trigger_of(user, first):
 
 
 def calls_of(transcript, cap=TRANSCRIPT_CAP):
-    """[{trigger, tools, files, commit}] per API call of a Claude Code transcript, as restart_overhead.py reads it. The assistant records of one message id are one call, in order of first appearance. `trigger` is
+    """[{trigger, tools, files, commit}] per API call of a Claude Code transcript. The assistant records of one message id are one call, in order of first appearance. `trigger` is
     the cause (see _trigger_of: the user record the call answers, found up the parent chain past attachments and system records); `tools` is whether the call used a tool; `files` are the paths of its Write,
     Edit, NotebookEdit and MultiEdit blocks; `commit` is a Bash block whose command contains `git commit`. The first call after a compaction boundary (it re-reads the summary) is left out, as the lab leaves
     out `is_compaction`. Only lines that start `{"parentUuid"` are read, as in the lab."""
@@ -686,7 +686,7 @@ def calls_of(transcript, cap=TRANSCRIPT_CAP):
 
 
 def segments(calls, seen=()):
-    """The segments of one worker's calls (as calls_of returns them, compaction calls out), with their K, as restart_overhead.py cuts them: a segment starts at the first call and at a call that a resume cause
+    """The segments of one worker's calls (as calls_of returns them, compaction calls out), with their K: a segment starts at the first call and at a call that a resume cause
     (SEGMENT_TRIGGERS) opened after a call that used no tool, that is, after the worker stopped to wait. K is the 0-based index, in its segment, of the first call that writes a path no earlier segment of the worker
     touched (`seen` adds paths known from elsewhere) or commits; None when the segment ends first: it is censored, never a fresh start. Rows: {seg, kind (fresh, resume_fix on meta or peer_message, else resume_wake),
     trigger, seg_calls, prev_calls, K, prog_type, prev_files}."""
@@ -882,7 +882,7 @@ def selftest():
         # predict: the model's output as it is, name and version, the policy with its sources, the interval untouched
         p = predict_level(path, "L1", topo, policy, prices, at=iso(0))
         want = cost_model.predict.predict(topo, policy, prices)
-        assert p["model"] == "phase_a_v0" and p["model_version"].startswith("phase_a_v0+sha256:") and p["policy"] == policy and all("source" in v for v in p["policy"].values())
+        assert p["model"] == "cache_rule_v0" and p["model_version"].startswith("cache_rule_v0+sha256:") and p["policy"] == policy and all("source" in v for v in p["policy"].values())
         assert p["prediction"]["interval"] == list(want.interval) and p["prediction"]["total"]["usd"] == want.total["usd"], "the interval is recorded as the model gave it"
         sel = [s for s in p["prediction"]["per_session"] if s["tracked"]]
         assert [s["role"] for s in sel] == ["general-purpose", "spec-verifier"] and p["compared"]["sessions"] == ["implementer", "reviewer"]
@@ -1004,13 +1004,13 @@ def selftest():
         real_version, real_attr = globals()["model_version"], dict(ATTRIBUTION)
         try:
             globals()["model_version"] = lambda model, folder=None: model + "+sha256:changedmodel"
-            ATTRIBUTION["phase_a_v0"] = lambda *a: (_ for _ in ()).throw(AssertionError("attribution ran under a changed model"))
+            ATTRIBUTION["cache_rule_v0"] = lambda *a: (_ for _ in ()).throw(AssertionError("attribution ran under a changed model"))
             c10 = close_level(path, store, "L10", {"name": "t", "resume_brief": "fake"}, agents=["i1"], at=iso(1900), root=tmp)
         finally:
             globals()["model_version"] = real_version
             ATTRIBUTION.update(real_attr)
         assert c10["inside"] is False and c10["drift"]["side"] == "above" and c10["drift"]["parameter"] is None and c10["drift"]["shares"] == {}, c10
-        assert c10["model_version"] == "phase_a_v0+sha256:changedmodel" and c10["model_version"] != l10["model_version"] and any("model changed" in n for n in c10["notes"])
+        assert c10["model_version"] == "cache_rule_v0+sha256:changedmodel" and c10["model_version"] != l10["model_version"] and any("model changed" in n for n in c10["notes"])
         assert "model changed between predict and close" in c10["drift"]["text"] and "swap `policy.cost_model`" not in c10["drift"]["text"] and "largest share" not in c10["drift"]["text"], c10["drift"]["text"]
 
         # racing closes: one close line, one notice
@@ -1133,20 +1133,20 @@ def selftest():
         # the model version covers the fixtures: a changed calibration is a changed model
         cm = os.path.join(tmp, "cm")
         shutil.copytree(os.path.join(HERE, "cost_model"), cm, ignore=shutil.ignore_patterns("__pycache__"))
-        v0 = model_version("phase_a_v0", cm)
-        assert v0 == model_version("phase_a_v0"), "the copy is the model"
+        v0 = model_version("cache_rule_v0", cm)
+        assert v0 == model_version("cache_rule_v0"), "the copy is the model"
         fixtures_json = sorted(os.path.join(h, n) for h, _, ns in os.walk(cm) for n in ns if n.endswith(".json"))
         assert fixtures_json, "the cost model has fixtures to hash"
         for fx_path in fixtures_json:
             orig = open(fx_path, "rb").read()
             open(fx_path, "wb").write(orig + b" ")
-            assert model_version("phase_a_v0", cm) != v0, "an edit to %s does not change the model version" % os.path.basename(fx_path)
+            assert model_version("cache_rule_v0", cm) != v0, "an edit to %s does not change the model version" % os.path.basename(fx_path)
             open(fx_path, "wb").write(orig)
-        assert model_version("phase_a_v0", cm) == v0
+        assert model_version("cache_rule_v0", cm) == v0
         open(os.path.join(cm, "selftest.py"), "ab").write(b"# a test edit\n")
-        assert model_version("phase_a_v0", cm) == v0, "the model's own selftest is not the model"
+        assert model_version("cache_rule_v0", cm) == v0, "the model's own selftest is not the model"
         open(os.path.join(cm, "closed_forms.py"), "ab").write(b"# a code edit\n")
-        assert model_version("phase_a_v0", cm) != v0
+        assert model_version("cache_rule_v0", cm) != v0
 
         # the cap: a refused append says which cap and which file, writes nothing, files no notice; status-side warning near the cap
         capped = os.path.join(store, "capped.jsonl")
@@ -1167,7 +1167,7 @@ def selftest():
         append(capped, {"kind": "merge", "child": "c2", "leaves": ["a", "b"], "calls_per_leaf": 3})   # under the real cap it goes in
         assert full_notice(capped) == ""
 
-        # K as restart_overhead.py defines it: calls before the first write to a new path, or a commit, in a segment cut at the prompts
+        # K: calls before the first write to a new path, or a commit, in a segment cut at the prompts
         def transcript(*items):
             """lines of a transcript: each record's parent is the one before it. items: ("u", text, extra), ("a", message id, *blocks), ("sys", subtype)"""
             lines, prev = [], None
@@ -1216,7 +1216,7 @@ def selftest():
         write_tr(full[0], ("a", "m1", tool("Read", file_path="/a")), ("sys", "compact_boundary"), ("u", "summary", {"isCompactSummary": True}), ("a", "m2", tool("Read", file_path="/b")),
                  ("a", "m3", tool("Write", file_path="/w/y.py")))
         assert len(calls_of(tr)) == 2 and k_calls(tr)["K"] == 1, "the compaction call is out, as the lab drops is_compaction"
-        # the lab's own inputs and output: restart_overhead.py's segments for a few workers of its corpus, compaction workers among them
+        # recorded inputs and the expected segments of a few workers, compaction workers among them
         fx = json.load(open(os.path.join(HERE, "ledger_fixtures", "restart_overhead.json"), encoding="utf-8"))
         same = total = 0
         for w in fx["workers"]:
@@ -1225,7 +1225,7 @@ def selftest():
             same += sum(1 for g, wa in zip(got, w["want"]) if g == wa) if len(got) == len(w["want"]) else 0
             total += len(w["want"])
         assert total >= 20 and same == total and any(comp for w in fx["workers"] for *_, comp in w["calls"]) and sum(1 for w in fx["workers"] if any(c[4] for c in w["calls"])) >= 3, (same, total)
-        print("K fixture: %d/%d segments of %d workers equal to restart_overhead.py" % (same, total, len(fx["workers"])))
+        print("K fixture: %d/%d segments of %d workers equal to the recorded ones" % (same, total, len(fx["workers"])))
         write_tr(*full)
         r1 = file_restart(path, "s1", tr, at=iso(2000))
         assert (r1["K_calls"], r1["brief_files"], r1["brief_tokens_basis"], r1["brief_files_basis"]) == (3, 2, "estimated", "estimated") and r1["brief_tokens"] > 0 and "brief_basis" not in r1, r1
