@@ -50,6 +50,7 @@
   "scripts/run_hook.py": "d55f7e3788e20ffe7e835d97b3fa991fad104886ed3e90b73df8f01aa3de987b",
   "scripts/user_words.py": "29a0c5dddff21754f7b67de64a2a2b08ecbb26cf1e469a41736ae805b0b42638",
   "scripts/verdict.py": "dc598767263b9a26db085c18fb57d8760a6e832c66f3ce5c589f623eea51ba20",
-  "skills/brief-contract/SKILL.md": "7f5ac86eea5d12b1c44c0ce5605a96a32ce479b75a090d73a1148ddc21d8c20f"
+  "skills/brief-contract/SKILL.md": "7f5ac86eea5d12b1c44c0ce5605a96a32ce479b75a090d73a1148ddc21d8c20f",
+  "skills/murmuration-guide/SKILL.md": "8bfe62bc17bd3b75459874f3a2f77c1f295a11cc4f28015cc8cb365eadfd6808"
  }
 }
