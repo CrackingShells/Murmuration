@@ -27,7 +27,7 @@ The research plugin runs from a profile-driven core with unchanged output, the c
 graph TD
     next[Vendoring, scaffold, MCP server]:::planned
     core_extraction[Core extraction]:::inprogress
-    cost_model_v0[Cost model v0]:::inprogress
+    cost_model_v0[Cost model v0]:::done
     software_roles_design[Software roles design]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -41,7 +41,7 @@ graph TD
 |:-----|:-----|:-------|
 | `next/` | 📁 Directory | ⬜ Planned |
 | `core_extraction.md` | 📄 Leaf Task | 🔄 In Progress |
-| `cost_model_v0.md` | 📄 Leaf Task | 🔄 In Progress |
+| `cost_model_v0.md` | 📄 Leaf Task | ✅ Done |
 | `software_roles_design.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
