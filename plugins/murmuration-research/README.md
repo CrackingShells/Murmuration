@@ -17,7 +17,7 @@ colleagues who explore, prove, measure and check each other's work.
 
 ## The plugin was renamed
 
-Until version 0.3.3 this plugin was `murmuration` (agents `murmuration:<role>`). It is now `murmuration-research` (agents `murmuration-research:<role>`). The Nest marketplace carries a `renames` entry, so an install enabled as `murmuration@cracking-shells` moves to the new name by itself. The hooks still budget agents typed `murmuration:<role>` for one release, through `prefix_aliases` in `profile.json`; the alias goes in the next minor release. Run `/lab` in a lab made before the rename: it offers to rewrite `"agent": "murmuration:research-pi"` in `.claude/settings.local.json`.
+Until version 0.3.3 this plugin was `murmuration` (agents `murmuration:<role>`). It is now `murmuration-research` (agents `murmuration-research:<role>`). The Nest marketplace carries a `renames` entry, so an install enabled as `murmuration@cracking-shells` moves to the new name by itself. The hooks still budget agents typed `murmuration:<role>`, through `prefix_aliases` in `profile.json`. Run `/lab` in a lab made before the rename: it offers to rewrite `"agent": "murmuration:research-pi"` in `.claude/settings.local.json`.
 
 ## Install on macOS
 
@@ -50,7 +50,7 @@ against `bin/manifest.json`. If no binary fits, the Python hooks run instead.
 
 ## Hardening
 
-Murmuration no longer ships a permission guard. To stop Claude from switching to bypass mode, where
+Murmuration ships no permission guard. To stop Claude from switching to bypass mode, where
 every tool runs without asking, set this in `~/.claude/settings.json`:
 
 ```json
@@ -66,7 +66,8 @@ settings files still wait for your approval.
    - `__statera__/`, holding `user_words.md` (your question, dated, kept as you typed it) and
      `wave-01.md`, the first wave note;
    - `__design__/framing.md`, a framing stub for the principal investigator;
-   - `__pondus__/` (claims), `__scrupuli__/` (puzzles) and `__instrumenta__/` (helper scripts);   - a block in `.ignore` that leaves hand-backs and raw data out of search;
+   - `__pondus__/` (claims), `__scrupuli__/` (puzzles) and `__instrumenta__/` (helper scripts);
+   - a block in `.ignore` that leaves hand-backs and raw data out of search;
    - a block in `.gitattributes` that keeps the lab's files LF in a clone on any OS;
    - the deny rules `Bash(pkill:*)` and `Bash(killall:*)` in `.claude/settings.local.json`
      (personal settings; keep that file out of version control).
@@ -94,7 +95,17 @@ Each host reads its own file, and the two files differ on purpose:
 | Codex, VS Code, Cursor (Agent Plugins 1.0 clients) | `mcp.json` at the plugin root | `${PLUGIN_ROOT}` in `args`, which Agent Plugins 1.0 section 9.2 requires a client to expand in `args`, `env` and `cwd` |
 | Kiro | none read from a plugin | copy the `mcp.json` entry into `.kiro/settings/mcp.json` and write the absolute path to `scripts/mcp_server.py` |
 
-Expansion of `${PLUGIN_ROOT}` by the non-Claude hosts follows the specification and has not been verified on any of them; the `family_verification` leaf (L4) checks what it can. Those hosts start the server in the plugin folder, so the server takes the project from the `roots` the client offers when it declares that capability, then from `CLAUDE_PROJECT_DIR`, then from its working directory.
+Expansion of `${PLUGIN_ROOT}` by the non-Claude hosts follows the specification and has not been verified on any of them. Those hosts start the server in the plugin folder, so the server takes the project from the `roots` the client offers when it declares that capability, then from `CLAUDE_PROJECT_DIR`, then from its working directory.
+
+## Calibration
+
+The cost model that sizes predictions and sets the defaults in `profile.json` is a per-call
+prompt-cache model. It was fitted on the recorded sessions of two multi-agent campaigns in 2026, one
+software and one research. On held-out sessions its cache reads match within 0.2%. The break-evens
+behind λ come from a simulated model, not from live runs. The restart overhead K has not been measured:
+`profile.json` holds a bracket from a probe. Every value can be overridden for a project in
+`.murmuration/policy.json`, and the ledger reports a drift notice when a level's actual spend leaves its
+predicted interval.
 
 ## Update
 
@@ -126,5 +137,4 @@ nothing is shown and your words go unrecorded. The budget and hand-back hooks ru
 binary: once a session with `python3` has installed it, only the rare event the binary hands to the
 Python hooks needs Python; until then they fail without blocking.
 
-Source, documentation and the research record of how the plugin was designed:
-<https://github.com/CrackingShells/Murmuration>. Licence: AGPL-3.0-only (`LICENSE`).
+Source and documentation: <https://github.com/CrackingShells/Murmuration>. Licence: AGPL-3.0-only (`LICENSE`).
