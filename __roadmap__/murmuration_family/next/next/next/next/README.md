@@ -1,16 +1,20 @@
 # End-to-end verification and pilot
 
 ## Context
-<1-2 sentences: where this node fits in the parent campaign, what it depends on, what it produces>
+Level 4 of murmuration_family. Depends on L3: both plugins at their final names and behaviour. Produces the end-to-end verification of the family; its `next/` holds the Candler pilot.
 
 ## Goal
-<One-line objective for this level>
+Every end-to-end check of the plan passes on the integrated branch, with results on record.
 
 ## Pre-conditions
-- [ ] <Measurable entry criteria>
+- [ ] All L3 leaves merged and their gates re-run on `feat/murmuration-family`
 
 ## Success Gates
-- ✅ <Measurable completion criteria>
+- ✅ family_verification's gates pass and `04-verification_v0.md` is committed
+- ✅ The tree after verification holds no scratch repository, config directory or build directory
+
+## Gotchas
+- Install checks use a temporary `CLAUDE_CONFIG_DIR`, never the user's own configuration.
 
 ## Status
 ```mermaid

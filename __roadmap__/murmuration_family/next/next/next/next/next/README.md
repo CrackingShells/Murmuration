@@ -1,16 +1,20 @@
 # Candler pilot
 
 ## Context
-<1-2 sentences: where this node fits in the parent campaign, what it depends on, what it produces>
+Level 5 of murmuration_family, the last. Depends on L4: a verified family. Produces the first field test of the cost model: a real milestone predicted before it runs and scored after.
 
 ## Goal
-<One-line objective for this level>
+The cost model's prediction for a real campaign is on record, scored, and the model kept or replaced on that evidence.
 
 ## Pre-conditions
-- [ ] <Measurable entry criteria>
+- [ ] family_verification merged
+- [ ] Eliott's go on the milestone, the budget cap and the install in Candler
 
 ## Success Gates
-- ✅ <Measurable completion criteria>
+- ✅ candler_pilot's gates pass and `05-candler_pilot_v0.md` is committed
+
+## Gotchas
+- This level spends real money on someone's campaign: it does not start without Eliott's explicit go in chat.
 
 ## Status
 ```mermaid
