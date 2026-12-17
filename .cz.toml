@@ -5,14 +5,14 @@
 [tool.commitizen]
 name = "cz_customize"
 
-# the version is the latest `v*` tag; the only file the bump rewrites is the plugin manifest below
+# the version is the latest `v*` tag; the only files the bump rewrites are the manifests of every plugin below (a glob: one version for the family, no plugin named)
 version_provider = "scm"
 version_scheme = "semver"
 tag_format = "v$version"
 annotated_tag = true
 major_version_zero = true
 update_changelog_on_bump = false
-version_files = ['plugins/murmuration/.claude-plugin/plugin.json:"version"']
+version_files = ['plugins/*/.claude-plugin/plugin.json:"version"']
 bump_message = "chore(release): murmuration $new_version [skip ci]"
 
 # the schema_pattern below is the only authority: no `Merge`, `Revert`, `fixup!` or `squash!` shortcut (git's own `Merge ...` subjects are in the pattern)
