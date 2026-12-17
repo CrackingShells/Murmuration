@@ -204,8 +204,16 @@ def hook_profile():
 
 def pin_selftest_profile():
     """For a selftest: CLAUDE_PLUGIN_ROOT becomes a temporary folder whose profile.json holds RESEARCH_FALLBACK's values, and the profile is read afresh, so that this process and
-    its children run on a profile without a problem. Returns STORE, the research store folder."""
+    its children run on a profile without a problem. Returns STORE, the research store folder.
+
+    The values the script computed at import (the tables read from the profile) come from whatever CLAUDE_PLUGIN_ROOT said then. A selftest started with it set (as in an installed plugin)
+    therefore runs itself again, once, without it, so that it tests this code on the research fixture whatever plugin it sits in."""
     import atexit
+    if os.environ.get("CLAUDE_PLUGIN_ROOT") and not os.environ.get("HOOK_SELFTEST_FIXTURE"):
+        import subprocess
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+        env["HOOK_SELFTEST_FIXTURE"] = "1"
+        sys.exit(subprocess.run([sys.executable] + (["-I"] if sys.flags.isolated else []) + sys.argv, env=env).returncode)
     import json
     import shutil
     import tempfile

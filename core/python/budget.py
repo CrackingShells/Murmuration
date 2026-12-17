@@ -642,10 +642,13 @@ def selftest():
     handback.pin_selftest_profile()
 
     sys.path.insert(0, HERE)
-    import lab_status
+    try:
+        import lab_status   # the research plugin's own script; a plugin without it has no second copy of the price table to compare
+    except ImportError:
+        lab_status = None
 
     # 1. the price table and the formula are the ones of lab_status
-    assert PRICES == lab_status.PRICES and LONG_HAIKU == lab_status.LONG_HAIKU, "price tables drifted"
+    assert lab_status is None or (PRICES == lab_status.PRICES and LONG_HAIKU == lab_status.LONG_HAIKU), "price tables drifted"
     for model, use in [
         ("claude-sonnet-5-5", dict(input_tokens=7, output_tokens=1234, cache_read_input_tokens=56789, cache_creation_input_tokens=4321)),
         ("claude-opus-5-5-20260101", dict(input_tokens=1, output_tokens=2000, cache_read_input_tokens=9000,
@@ -657,7 +660,7 @@ def selftest():
         req = dict(model=model, **{"in": use.get("input_tokens", 0), "out": use.get("output_tokens", 0), "cr": use.get("cache_read_input_tokens", 0),
                                    "cw": use.get("cache_creation_input_tokens", 0), "cw5": cc.get("ephemeral_5m_input_tokens", 0),
                                    "cw1": cc.get("ephemeral_1h_input_tokens", 0), "fast": use.get("speed") == "fast"})
-        assert abs(usd_of(model, req) - lab_status.message_usd(model, use)) < 1e-12, (model, use)
+        assert lab_status is None or abs(usd_of(model, req) - lab_status.message_usd(model, use)) < 1e-12, (model, use)
 
     # 2. a transcript: a streamed request counts once, with the largest output; the brief is the first user message
     def rec_user(text):
@@ -728,7 +731,7 @@ def selftest():
     py = [sys.executable, os.path.abspath(__file__)]
 
     def fire(cwd, prog=py, **kw):   # prog: this script, or the binary's `[exe, "budget"]`, which needs the plugin root
-        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=os.path.dirname(HERE))
+        env = dict(os.environ)   # CLAUDE_PLUGIN_ROOT is the pinned research fixture, not the plugin this file sits in
         env.pop("CLAUDE_PROJECT_DIR", None)
         proc = subprocess.run(prog, input=json.dumps(dict(cwd=cwd, **kw)), capture_output=True, text=True, env=env, encoding="utf-8")
         assert proc.returncode == 0 and not proc.stderr, (proc.returncode, proc.stderr)
@@ -742,6 +745,26 @@ def selftest():
 
     def ctx(answer):
         return answer["hookSpecificOutput"]["additionalContext"]
+
+    # a plugin of another prefix: its role gets its own budget and an agent of the research prefix is not its business
+    with tempfile.TemporaryDirectory() as tmp:
+        plug, lab = os.path.join(tmp, "plugin"), os.path.join(tmp, "lab")
+        os.makedirs(plug)
+        os.makedirs(os.path.join(lab, "__roadmap__"))
+        with open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(dict(name="murmuration-software", prefix="murmuration-software:", marker="__roadmap__", store="__instrumenta__", scratch="__instrumenta__", resume_brief="software",
+                           other_role=dict(budget_usd=2.0, time_min=15.0), roles=dict(implementer=dict(budget_usd=6.0, time_min=60.0, handback_check="none"))), fh)
+        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=plug)
+        env.pop("CLAUDE_PROJECT_DIR", None)
+
+        def other_start(agent_type):
+            ev = dict(hook_event_name="SubagentStart", cwd=lab, agent_id="a1", agent_type=agent_type, transcript_path=os.path.join(tmp, "s.jsonl"), permission_mode="auto")
+            proc = subprocess.run(py, input=json.dumps(ev), capture_output=True, text=True, env=env, encoding="utf-8")
+            assert proc.returncode == 0 and not proc.stderr, (proc.returncode, proc.stderr)
+            return ctx(json.loads(proc.stdout)) if proc.stdout.strip() else None
+        note = other_start("murmuration-software:implementer")
+        assert note and "USD 6.00 and 60 minutes" in note, note
+        assert other_start("murmuration:" + "implementer") is None, "an agent of another prefix: no-op"
 
     with tempfile.TemporaryDirectory() as tmp:
         sess = os.path.join(tmp, "s")

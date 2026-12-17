@@ -652,9 +652,10 @@ jobs:
           fi
           tag=$(git describe --tags --exact-match HEAD)
           files=$(git diff --name-only HEAD~1 HEAD | LC_ALL=C sort)
-          want=$(python3 -I .github/scripts/ci_plugins.py | sed 's|$|/.claude-plugin/plugin.json|' | LC_ALL=C sort)
-          if [ "$files" != "$want" ]; then
-            echo "::error::the bump commit changed more than the manifests of the plugins (one version for the family): $files"
+          # the files the bump may change: the globs of .cz.toml version_files (the `:pattern` suffix dropped), expanded here, not listed
+          want=$(python3 -I -c 'import glob, tomllib; v = tomllib.load(open(".cz.toml", "rb"))["tool"]["commitizen"]["version_files"]; print("\n".join(sorted({f for e in v for f in glob.glob(e.split(":")[0])})))')
+          if [ -z "$files" ] || [ -n "$(comm -23 <(printf '%s\n' "$files") <(printf '%s\n' "$want"))" ]; then
+            echo "::error::the bump commit changed more than the manifests of .cz.toml version_files: $files"
             exit 1
           fi
           # the binaries print the version they were built with; main may have gained a release-type commit since this run computed it. Nothing is pushed: the run of that newer push builds and releases.

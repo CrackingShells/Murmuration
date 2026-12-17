@@ -1,0 +1,22 @@
+{
+  "name": "murmuration-software",
+  "displayName": "Murmuration Software",
+  "version": "0.3.3",
+  "description": "A software team for coding agents: a lead who designs and integrates, implementers who build one roadmap leaf each, reviewers who check it, and a design-time scout. Agents, hooks and budgets run on Claude Code; the skills and the MCP server are portable to Agent Plugins 1.0 clients; Codex reads the same hooks through its trust review, not exercised live.",
+  "author": {
+    "name": "Eliott Jacopin",
+    "email": "eliott.jacopin@riken.jp"
+  },
+  "homepage": "https://github.com/CrackingShells/Murmuration",
+  "repository": "https://github.com/CrackingShells/Murmuration",
+  "license": "AGPL-3.0-only",
+  "keywords": [
+    "software",
+    "agents",
+    "roadmap",
+    "multi-agent",
+    "review"
+  ],
+  "mcpServers": "./.claude-plugin/mcp.json",
+  "skills": "./skills/"
+}

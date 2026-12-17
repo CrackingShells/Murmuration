@@ -1,0 +1,28 @@
+{
+  "$schema": "../../core/profile.schema.json",
+  "name": "murmuration-software",
+  "prefix": "murmuration-software:",
+  "marker": "__roadmap__",
+  "store": "__instrumenta__",
+  "scratch": "__instrumenta__",
+  "roles": {
+    "implementer": {"budget_usd": 6.0, "time_min": 60.0, "model": "sonnet", "handback_check": "none"},
+    "reviewer": {"budget_usd": 2.0, "time_min": 20.0, "model": "sonnet", "handback_check": "none"},
+    "scout": {"budget_usd": 2.0, "time_min": 15.0, "model": "sonnet", "handback_check": "none"}
+  },
+  "other_role": {"budget_usd": 2.0, "time_min": 15.0, "source": "same as the research plugin's other_role (the reproducer row), Eliott 2026-12-17"},
+  "resume_brief": "software",
+  "policy": {
+    "lambda": {"value": 9, "source": "Eliott 2026-12-17; λ* ≈ 9 from w02-c9"},
+    "restart_overhead_K": {"low": 3, "high": 20, "source": "probe bracket 3–20, unmeasured; synthesis row 1"},
+    "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "w02-c8 [MEASURED] agent-cost-theory synthesis"},
+    "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "budget.py PRICES sonnet row (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
+    "lead.continuity": {"value": "handoff", "source": "architecture v0 §5, 2026-12-17"},
+    "lead.handoff_at": {"value": 200000, "source": "just under the realised auto-compact point ~218k (w02-c10); architecture v0 §6, 2026-12-17"},
+    "worker.turn_limit": {"value": null, "source": "architecture v0 §5: no turn limit for implementers, 2026-12-17"},
+    "reviewers.per_leaf": {"value": 1, "source": "architecture v0 §5, 2026-12-17"},
+    "reviewers.on_tie": {"value": 1, "source": "architecture v0 §5: ties at λ = λ* go to one reviewer, 2026-12-17"},
+    "cost_model": {"value": "phase_a_v0", "source": "architecture v0 §4.2, 2026-12-17"},
+    "scout.when": {"value": "design_time", "source": "architecture v0 §5, 2026-12-17"}
+  }
+}

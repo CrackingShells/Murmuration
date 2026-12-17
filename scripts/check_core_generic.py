@@ -25,6 +25,7 @@ FOLDERS = ("__statera__", "__reports__", "__scrupuli__", "__instrumenta__", "__p
 ROLES = ("explorer", "author", "reproducer", "proof-adversary", "depth-reviewer")
 TEST_FUNCTIONS = ("hook_selftest", "compare_research", "budget_explorer", "research_profile_matches_budget_tables")
 BEHAVIOURS = {"report": ("report_path", "has_report"), "research": ("research_brief",)}
+RESEARCH_PREFIX = "murmuration:"
 FALLBACK_PY, FALLBACK_RS = "RESEARCH_FALLBACK", "RESEARCH_"
 SKIP_DIRS = ("tests", "fixtures", "target", "__pycache__")
 PROVENANCE = "agent-cost-theory"   # a folder right after "agent-cost-theory/" or "agent-cost-theory " cites the lab's repository, not this plugin
@@ -32,14 +33,16 @@ SKIP_FILES = ("README.md",)
 TEXT_SUFFIXES = (".py", ".rs", ".md", ".json", ".toml")
 
 
-def research_roles():
-    """The role names to look for: the fixed list and the roles of every plugin profile."""
+def research_roles(plugins=None):
+    """The role names to look for: the fixed list and the roles of the research profile (the plugin whose prefix is RESEARCH_PREFIX), not of another plugin's."""
     names = set(ROLES)
-    plugins = os.path.join(REPO, "plugins")
+    plugins = plugins or os.path.join(REPO, "plugins")
     for entry in sorted(os.listdir(plugins)) if os.path.isdir(plugins) else []:
         try:
             with open(os.path.join(plugins, entry, "profile.json"), encoding="utf-8-sig") as fh:
-                names |= set(json.load(fh).get("roles", {}))
+                profile = json.load(fh)
+            if profile.get("prefix") == RESEARCH_PREFIX:
+                names |= set(profile.get("roles", {}))
         except (OSError, ValueError, AttributeError):
             pass
     return sorted(names)
@@ -139,6 +142,14 @@ def selftest():
     assert [(n, k) for _, n, k, _ in got] == [(1, "research folder"), (9, "role name")], got
     assert scan("a.md", "the `__statera__` folder", roles) and not scan("a.md", "nothing", roles)
     assert not scan("a.py", 'W = "agent-cost-theory/__reports__/wave-02/"', roles) and scan("a.py", 'W = "__reports__/wave-02/"', roles)
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, prefix, role in (("r", RESEARCH_PREFIX, "explorer2"), ("s", "murmuration-software:", "scout")):
+            os.makedirs(os.path.join(tmp, name))
+            with open(os.path.join(tmp, name, "profile.json"), "w", encoding="utf-8") as fh:
+                json.dump({"prefix": prefix, "roles": {role: {}}}, fh)
+        names = research_roles(tmp)
+        assert "explorer2" in names and "scout" not in names, names
     print("PASS check_core_generic selftest")
     return 0
 

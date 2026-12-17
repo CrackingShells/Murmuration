@@ -86,19 +86,41 @@ def tier_rule():
 
 # ---- Step 2: closed forms and decisions ------------------------------------------------------------------------------
 
+FIXTURE_PROFILE = {   # a profile of this test's own: the policy of the research plugin, whatever plugin this file is vendored into
+    "name": "fixture", "prefix": "fixture:", "marker": "__m__", "store": "__m__", "scratch": "__s__", "resume_brief": "none",
+    "roles": {"w": {"budget_usd": 1.0, "time_min": 1.0, "model": "sonnet", "handback_check": "none"}},
+    "other_role": {"budget_usd": 1.0, "time_min": 1.0, "source": "fixture"},
+    "policy": {
+        "lambda": {"value": 9, "source": "fixture"},
+        "restart_overhead_K": {"low": 3, "high": 20, "source": "fixture"},
+        "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "fixture"},
+        "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "fixture"},
+        "lead.continuity": {"value": "compact", "source": "fixture"},
+        "worker.turn_limit": {"value": 150, "source": "fixture"},
+        "cost_model": {"value": "phase_a_v0", "source": "fixture"},
+    },
+}
+
+
 def plugin_root():
-    """The plugin whose profile the selftest reads: CLAUDE_PLUGIN_ROOT if set; else, vendored, the plugin holding scripts/cost_model;
-    else, in core/python/cost_model, the research plugin of the repository."""
-    if os.environ.get("CLAUDE_PLUGIN_ROOT"):
-        return os.environ["CLAUDE_PLUGIN_ROOT"]
-    vendored = os.path.normpath(os.path.join(HERE, "..", ".."))
-    if os.path.isfile(os.path.join(vendored, "profile.json")):
-        return vendored
-    return os.path.normpath(os.path.join(HERE, "..", "..", "..", "plugins", "murmuration"))
+    """A temporary plugin folder holding FIXTURE_PROFILE (removed at exit): the selftest never reads the profile of the plugin it sits in."""
+    if "root" not in FIXTURE_PROFILE_DIR:
+        import atexit
+        import shutil
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="cost-model-profile-")
+        atexit.register(shutil.rmtree, folder, True)
+        with open(os.path.join(folder, "profile.json"), "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(FIXTURE_PROFILE, fh)
+        FIXTURE_PROFILE_DIR["root"] = folder
+    return FIXTURE_PROFILE_DIR["root"]
+
+
+FIXTURE_PROFILE_DIR = {}
 
 
 def merged_policy(**over):
-    """The default profile's policy (core/python/profile.py), with `over` entries replaced by {value, source}."""
+    """The fixture profile's policy (core/python/profile.py), with `over` entries replaced by {value, source}."""
     import profile as profmod   # core/python/profile.py: sys.path[0] is core/python, ahead of the stdlib module of the same name
     prof, _ = profmod.load_profile(plugin_root())
     pol = dict(prof["policy"])

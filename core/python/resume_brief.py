@@ -80,6 +80,13 @@ def selftest():
 
         assert run() == "", "must be silent outside a lab"
         os.makedirs(os.path.join(tmp, "__statera__"))
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import lab_status  # noqa: F401  (the research plugin's own script, which the research provider needs)
+        except ImportError:
+            assert run() == "", "a provider whose script this plugin lacks prints nothing and does not fail"
+            print("PASS resume_brief (the research provider is not tested here: no lab_status.py in this plugin)")
+            return
         out = run()
         assert "No wave note yet" in out and "none" in out
         with open(os.path.join(tmp, "__statera__", "wave-01.md"), "w", encoding="utf-8", newline="\n") as fh:
