@@ -1,10 +1,12 @@
-# Builds the `murmuration` hook binary on five runners, checks each against the Python hooks, and commits bin/ back to main when everything agrees. Cases:
+# Builds the `murmuration` hook binary once per target from core/rust on five runners, checks each against the Python hooks, and commits bin/ back to main, into every plugin (plugins/*/profile.json), when everything agrees. Cases:
+# - the plugins: none is named here. Every step finds them with .github/scripts/ci_plugins.py, and .github/scripts/ship_bin.py copies the one build into each plugin's bin/ and writes each plugin's manifest from that plugin's own sources, so a plugin that was added or renamed changes no line below.
 # - main moves during the run: commit_back fetches origin/main, builds on that tip, commits only if the hashed sources (rust_sources_sha256, scripts_sha256) are unchanged, else exits 0 (the newer push runs its own build); it retries a rejected push 3 times.
 # - commit-back loop: a GITHUB_TOKEN push starts no workflow, and the bump commit carries [skip ci].
 # - token scope: contents: read everywhere; only commit_back and release have contents: write, and only on refs/heads/main; commit_back's concurrency group bin-commit serialises commits without cancelling one.
 # - an artefact under the wrong target name: assemble checks that each murmuration-<t> holds exactly <binary-name>, sources.sha256 and a file the `file` command reports as <t>'s architecture.
 # - an artefact missing or faulty (wrong name or type, other sources): assemble fails the job, Windows included; every target is required and no row has continue-on-error.
 # - a wrong-architecture binary: each build row checks `file` before upload (and assemble again); a runner label that moved to another architecture fails there.
+# - a vendored copy that differs from core/: `vendored` runs scripts/vendor_core.py --check on every event (pure Python, ubuntu only) and names the drifted file; `release` and `commit_back` wait for it.
 # - the version a binary prints: `changes` computes the version the release will cut (`cz bump --dry-run`), every row builds with it as MURMURATION_VERSION and checks its own binary, bin/manifest.json records it, and `release` cuts nothing whose binaries print another. A push that releases with no source change rebuilds for that reason alone.
 name: guard-binaries
 # No path filter on a trigger: the commit check must run on every push to main, and a workflow skipped by `paths` leaves its checks pending. `changes` filters per job instead.
@@ -28,7 +30,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PLUGIN: plugins/murmuration
   # the contract's ALL_TARGETS, in the order the matrix lists them
   ALL_TARGETS: "aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc"
 
@@ -87,18 +88,35 @@ jobs:
           gated=true
           why="no base to compare with (a manual run, a new branch or a rewritten history): everything is gated"
           if [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null && files=$(git diff --name-only "$BASE...$HEAD" 2>/dev/null); then
-            if grep -Eq '^(plugins/murmuration/(rust|scripts|hooks)/|\.github/workflows/guard-binaries\.yml$)' <<< "$files"; then
-              why="plugins/murmuration/{rust,scripts,hooks}/** or this workflow changed"
+            if grep -Eq '^(core/|plugins/[^/]+/(rust|scripts|hooks)/|\.github/workflows/guard-binaries\.yml$|\.github/scripts/(ship_bin|ci_plugins)\.py$)' <<< "$files"; then
+              why="core/**, plugins/*/{rust,scripts,hooks}/** or the build scripts of this workflow changed"
             elif [ "$GITHUB_EVENT_NAME" != pull_request ] && ! python3 -I .github/scripts/manifest_matches.py --version "$VERSION"; then
               # the build run of an earlier push was replaced or lost, so bin/ is behind its sources; or this push releases a version the binaries do not print: build now, or the release would fail closed
               why="bin/manifest.json does not match the sources at this commit or the version $VERSION"
             else
               gated=false
-              why="nothing under plugins/murmuration/{rust,scripts,hooks}/** or this workflow changed"
+              why="nothing under core/**, plugins/*/{rust,scripts,hooks}/** or in this workflow changed"
             fi
           fi
           echo "gated=$gated ($why)"
           echo "gated=$gated" >> "$GITHUB_OUTPUT"
+
+  # Every plugin's vendored files are core/'s bytes (scripts/vendor_core.py). Runs on every event, whatever changed: a docs-only PR cannot drift a copy, but a skipped check would leave the required status pending.
+  vendored:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Every vendored copy equals core/
+        run: python3 -I scripts/vendor_core.py --check
 
   build:
     needs: changes
@@ -139,15 +157,16 @@ jobs:
       # the scripts must read and write UTF-8 under a Windows code page; no other row can show it (the install_binary self-test is POSIX-only: its stand-in binary is a shell script)
       - name: The scripts do text I/O as UTF-8
         if: ${{ matrix.target == 'x86_64-pc-windows-msvc' }}
-        run: '"$PY" -I "$PLUGIN/scripts/check_text_io.py"'
-      - run: cargo test --manifest-path "$PLUGIN/rust/Cargo.toml" --target "$TARGET"
-      - run: cargo build --release --manifest-path "$PLUGIN/rust/Cargo.toml" --target "$TARGET"
-      - name: Copy the binary to bin/<target>/
+        run: '"$PY" -I core/python/check_text_io.py'
+      - run: cargo test --manifest-path core/rust/Cargo.toml --target "$TARGET"
+      - run: cargo build --release --manifest-path core/rust/Cargo.toml --target "$TARGET"
+      # one build for every plugin: core/rust is what each plugin's rust/ is a copy of (the `vendored` job)
+      - name: Copy the binary to stage/<target>/
         run: |
-          name=$("$PY" -I "$PLUGIN/scripts/build_manifest.py" binary-name "$TARGET" | tr -d '\r')
-          mkdir -p "$PLUGIN/bin/$TARGET"
-          cp "$PLUGIN/rust/target/$TARGET/release/$name" "$PLUGIN/bin/$TARGET/$name"
-          echo "BIN=$PLUGIN/bin/$TARGET/$name" >> "$GITHUB_ENV"
+          name=$("$PY" -I core/python/build_manifest.py binary-name "$TARGET" | tr -d '\r')
+          mkdir -p "stage/$TARGET"
+          cp "core/rust/target/$TARGET/release/$name" "stage/$TARGET/$name"
+          echo "BIN=stage/$TARGET/$name" >> "$GITHUB_ENV"
       - name: The binary has the architecture of the triple
         run: |
           desc=$(file -b "$BIN")
@@ -159,18 +178,18 @@ jobs:
           got=$("$BIN" --version | tr -d '\r')
           echo "$got"
           [ "$got" = "murmuration $MURMURATION_VERSION" ] || { echo "::error::$BIN prints '$got', expected 'murmuration $MURMURATION_VERSION'"; exit 1; }
-          printf '%s\n' "$MURMURATION_VERSION" > "$PLUGIN/bin/$TARGET/version"
+          printf '%s\n' "$MURMURATION_VERSION" > "stage/$TARGET/version"
       - name: Record the sources the binary was built from
         run: |
-          h=$("$PY" -I "$PLUGIN/scripts/build_manifest.py" sources-hash | tr -d '\r')
-          printf '%s\n' "$h" > "$PLUGIN/bin/$TARGET/sources.sha256"
+          h=$("$PY" -I core/python/build_manifest.py --root core sources-hash | tr -d '\r')
+          printf '%s\n' "$h" > "stage/$TARGET/sources.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: murmuration-${{ matrix.target }}
           path: |
             ${{ env.BIN }}
-            ${{ env.PLUGIN }}/bin/${{ matrix.target }}/sources.sha256
-            ${{ env.PLUGIN }}/bin/${{ matrix.target }}/version
+            stage/${{ matrix.target }}/sources.sha256
+            stage/${{ matrix.target }}/version
           if-no-files-found: error
           retention-days: 14
 
@@ -197,7 +216,7 @@ jobs:
         run: |
           python3 -I -c '
           import os, sys
-          sys.path.insert(0, os.path.join(os.environ["PLUGIN"], "scripts"))
+          sys.path.insert(0, "core/python")
           from build_manifest import ALL_TARGETS
           mine = os.environ["ALL_TARGETS"].split()
           if sorted(mine) != sorted(ALL_TARGETS) or len(mine) != len(set(mine)):
@@ -209,7 +228,7 @@ jobs:
           VERSION: ${{ needs.changes.outputs.version }}
         run: |
           set -euo pipefail
-          want_hash=$(python3 -I "$PLUGIN/scripts/build_manifest.py" sources-hash)
+          want_hash=$(python3 -I core/python/build_manifest.py --root core sources-hash)
           # what `file` must say for each triple; a universal Mach-O starts with "Mach-O universal" and so fails these; keep in step with the matrix of `build`
           pattern() {
             case "$1" in
@@ -227,12 +246,12 @@ jobs:
             echo "::error::$1: $2"
             failed=1
           }
-          rm -rf "${PLUGIN:?}"/bin/*/
+          rm -rf staged
           expected=()
           for t in $ALL_TARGETS; do
             dir="artifacts/murmuration-$t"
             if [ ! -d "$dir" ]; then reject "$t" "no artefact murmuration-$t (its row did not finish)"; continue; fi
-            name=$(python3 -I "$PLUGIN/scripts/build_manifest.py" binary-name "$t")
+            name=$(python3 -I core/python/build_manifest.py binary-name "$t")
             if [ ! -f "$dir/$name" ] || [ ! -f "$dir/sources.sha256" ] || [ ! -f "$dir/version" ] || [ "$(find "$dir" -type f | wc -l)" -ne 3 ]; then
               reject "$t" "the artefact is not exactly $name, sources.sha256 and version: $(cd "$dir" && echo *)"; continue
             fi
@@ -248,19 +267,20 @@ jobs:
             if [ "$have_hash" != "$want_hash" ]; then
               reject "$t" "built from other sources ($have_hash, this checkout has $want_hash)"; continue
             fi
-            mkdir -p "$PLUGIN/bin/$t"
-            cp "$dir/$name" "$PLUGIN/bin/$t/$name"
-            if [ "$t" != x86_64-pc-windows-msvc ]; then chmod +x "$PLUGIN/bin/$t/$name"; fi
+            mkdir -p "staged/$t"
+            cp "$dir/$name" "staged/$t/$name"
             expected+=("$t")
           done
           if [ "$failed" -ne 0 ]; then exit 1; fi
-          list=$(IFS=,; echo "${expected[*]}")
-          echo "targets: $list"
-          python3 -I "$PLUGIN/scripts/build_manifest.py" --expect-targets "$list" --version "$VERSION"
+          echo "targets: ${expected[*]}"
+          # into every plugin: each manifest hashes that plugin's own sources, which must be the ones built (exit 3 otherwise)
+          python3 -I .github/scripts/ship_bin.py --from staged --version "$VERSION" --sources-hash "$want_hash"
+          # the manifests of all plugins are equal (ship_bin checks it), so the first one stands for them in the artefact the later jobs take
+          echo "FIRST_BIN=$(python3 -I .github/scripts/ci_plugins.py | sed -n 1p)/bin" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-and-manifest
-          path: ${{ env.PLUGIN }}/bin
+          path: ${{ env.FIRST_BIN }}
           if-no-files-found: error
           retention-days: 14
 
@@ -301,27 +321,32 @@ jobs:
         with:
           name: bin-and-manifest
           path: assembled
+      # for every plugin: the same assembled bin/ and the plugin's own hooks.json, profile and sources, in a copy at a path with spaces
       - name: The install and a budget hook run as Claude Code spawns them
         run: |
           set -euo pipefail
+          for plugin in $(python3 -I .github/scripts/ci_plugins.py | tr -d '\r'); do
+          echo "::group::$plugin"
           # the checkout holds the previously committed bin/: replace it with what this run assembled (artefacts lose the executable bit)
-          rm -rf "${PLUGIN:?}/bin"
-          cp -R assembled "$PLUGIN/bin"
-          find "$PLUGIN/bin" -mindepth 2 -type f ! -name '*.exe' -exec chmod +x {} +
+          rm -rf "${plugin:?}/bin"
+          cp -R assembled "$plugin/bin"
+          find "$plugin/bin" -mindepth 2 -type f ! -name '*.exe' -exec chmod +x {} +
           # paths with a space, as a user's profile folder can have
           root="$RUNNER_TEMP/plugin root"
           data="$RUNNER_TEMP/plugin data"
           lab="$RUNNER_TEMP/plugin lab"
           rm -rf "$root" "$data" "$lab"
-          cp -R "$PLUGIN" "$root"
+          cp -R "$plugin" "$root"
           mkdir -p "$data" "$lab"
-          name=$(python3 -I "$PLUGIN/scripts/build_manifest.py" binary-name "$TARGET" | tr -d '\r')
+          name=$(python3 -I "$plugin/scripts/build_manifest.py" binary-name "$TARGET" | tr -d '\r')
           export ROOT="$root" DATA="$data" LAB="$lab" ARTEFACT="assembled/$TARGET/$name"
           # the replay reads hooks.json and spawns the rows in exec form: argv from `command` and `args`, ${CLAUDE_PLUGIN_ROOT} and ${CLAUDE_PLUGIN_DATA} replaced (native paths, backslashes on Windows), no shell
           python3 -I - <<'PY'
           import glob, json, os, shutil, subprocess, sys, time
           root, data, lab, artefact = (os.path.normpath(os.environ[k]) for k in ("ROOT", "DATA", "LAB", "ARTEFACT"))
           hooks = json.load(open(os.path.join(root, "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
+          profile = json.load(open(os.path.join(root, "profile.json"), encoding="utf-8"))
+          role = next(iter(profile["roles"]))   # any role of the plugin: the budget row reads the brief's own ceiling
           errors = []
           sub = lambda s: s.replace("${CLAUDE_PLUGIN_ROOT}", root).replace("${CLAUDE_PLUGIN_DATA}", data)
 
@@ -374,14 +399,15 @@ jobs:
                   for h in g["hooks"]:
                       if h["command"].startswith("${CLAUDE_PLUGIN_DATA}") and not os.path.isfile(sub(h["command"])):
                           errors.append("%s row: %s is not a file" % (event, sub(h["command"])))
-          os.makedirs(os.path.join(lab, "__statera__"), exist_ok=True)
-          brief = "Your name is reproducer-w09-1.\nBudget: USD 1.00\nTime: min 100\nGo.\n"
-          call = dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="tu1", tool_input=dict(subagent_type="murmuration:reproducer", prompt=brief, name="reproducer-w09-1"), transcript_path=os.path.join(lab, "s.jsonl"))
+          # the plugin acts only in a project that has its marker folder, and keeps its records in its store
+          os.makedirs(os.path.join(lab, profile["marker"]), exist_ok=True)
+          brief = "Your name is %s-w09-1.\nBudget: USD 1.00\nTime: min 100\nGo.\n" % role
+          call = dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="tu1", tool_input=dict(subagent_type=profile["prefix"] + role, prompt=brief, name=role + "-w09-1"), transcript_path=os.path.join(lab, "s.jsonl"))
           budget = spawn("PreToolUse Agent budget row", row("PreToolUse", lambda g, h: g.get("matcher") == "Agent|Task" and h.get("args") == ["budget"]), call)
           if budget is not None and budget.returncode != 0:
               errors.append("the budget row exited %d" % budget.returncode)
           # the budget hook recorded the dispatch: the ceiling of the brief (USD 1.00) is in its pending record
-          pending = glob.glob(os.path.join(lab, "__statera__", ".harness", "pending", "*-tu1.json"))
+          pending = glob.glob(os.path.join(lab, profile["store"], ".harness", "pending", "*-tu1.json"))
           print("pending records:", pending, flush=True)
           if len(pending) != 1 or json.load(open(pending[0], encoding="utf-8")).get("B") != 1.0:
               errors.append("the budget row left no pending record with B 1.0 for tu1")
@@ -389,23 +415,29 @@ jobs:
               print("::error::" + e)
           sys.exit(1 if errors else 0)
           PY
+          echo "::endgroup::"
+          done
       # the scripts' self-tests under a Windows code page, `\` paths, CRLF text mode and no fcntl, which only this row has; the budget one also runs its parallel ceiling case against the binary assembled above. install_binary's is POSIX-only (its stand-in binary is a shell script)
       - name: The script self-tests pass (Windows)
         if: ${{ runner.os == 'Windows' }}
         run: |
           set -euo pipefail
-          export MURMURATION_EXE="$GITHUB_WORKSPACE/$PLUGIN/bin/$TARGET/murmuration.exe"
-          for s in user_words lab_init lab_status budget handback resume_brief build_manifest; do
-            start=$SECONDS
-            python3 -I "$PLUGIN/scripts/$s.py" --selftest
-            echo "== $s: $((SECONDS - start)) s"
+          for plugin in $(python3 -I .github/scripts/ci_plugins.py | tr -d '\r'); do
+            export MURMURATION_EXE="$GITHUB_WORKSPACE/$plugin/bin/$TARGET/murmuration.exe"
+            for s in user_words lab_init lab_status budget handback resume_brief build_manifest; do
+              # lab_init and lab_status belong to the plugins that have a lab
+              [ -f "$plugin/scripts/$s.py" ] || continue
+              start=$SECONDS
+              python3 -I "$plugin/scripts/$s.py" --selftest
+              echo "== $plugin $s: $((SECONDS - start)) s"
+            done
           done
 
   commit_back:
-    needs: [changes, install_smoke]
+    needs: [changes, vendored, install_smoke]
     timeout-minutes: 10
     # a push to main, or a dispatch on main that asked for it; never from another branch
-    if: ${{ !cancelled() && needs.install_smoke.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.commit_back)) }}
+    if: ${{ !cancelled() && needs.vendored.result == 'success' && needs.install_smoke.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.commit_back)) }}
     runs-on: ubuntu-24.04
     # the only job that can write to the repository
     permissions:
@@ -433,9 +465,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          want=""
-          for d in "$ASSEMBLED"/*/; do want="${want:+$want,}$(basename "$d")"; done
-          echo "targets: $want"
+          echo "targets: $(cd "$ASSEMBLED" && echo */)"
           for attempt in 1 2 3; do
             git fetch --no-tags origin main
             tip=$(git rev-parse origin/main)
@@ -447,22 +477,16 @@ jobs:
               echo "::notice::main moved from $GITHUB_SHA to $tip during the run"
             fi
             git checkout -q -f -B main "$tip"
-            rm -rf "${PLUGIN:?}"/bin/*/
-            mkdir -p "$PLUGIN/bin"
-            for d in "$ASSEMBLED"/*/; do cp -R "${d%/}" "$PLUGIN/bin/"; done
-            find "$PLUGIN/bin" -mindepth 2 -type f ! -name '*.exe' -exec chmod +x {} +
-            python3 -I "$PLUGIN/scripts/build_manifest.py" --expect-targets "$want" --version "$VERSION"
-            # the binaries stand only while the sources they were built from are still the sources on main
-            if ! python3 -I -c '
-          import json, sys
-          a, b = (json.load(open(f)) for f in sys.argv[1:3])
-          keys = ("rust_sources_sha256", "scripts_sha256")
-          sys.exit(0 if all(a.get(k) == b.get(k) for k in keys) else 1)
-          ' "$ASSEMBLED/manifest.json" "$PLUGIN/bin/manifest.json"; then
+            # every plugin of this tip gets the binaries, with a manifest of its own sources; they stand only while those are still the sources the build hashed (exit 3)
+            rc=0
+            python3 -I .github/scripts/ship_bin.py --from "$ASSEMBLED" --version "$VERSION" || rc=$?
+            if [ "$rc" = 3 ]; then
               echo "::notice::the hashed sources changed between $GITHUB_SHA and $tip; nothing committed, the newer push runs its own build"
               exit 0
+            elif [ "$rc" != 0 ]; then
+              exit "$rc"
             fi
-            git add "$PLUGIN/bin"
+            python3 -I .github/scripts/ci_plugins.py | while read -r plugin; do git add "${plugin%$'\r'}/bin"; done
             if git diff --cached --quiet; then
               echo "::notice::bin/ on main already holds these binaries; nothing to commit"
               exit 0
@@ -475,7 +499,7 @@ jobs:
           echo "::error::main kept moving; bin/ not committed"
           exit 1
 
-  # Every commit in the range is a valid message of the vocabulary (.cz.toml), and no trace type touches the shipped plugin (D4). Runs on every event, whatever changed.
+  # Every commit in the range is a valid message of the vocabulary (.cz.toml), and no trace type touches a shipped tree, plugins/ or core/ (D4). Runs on every event, whatever changed.
   commits:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -520,7 +544,7 @@ jobs:
         env:
           RANGE: ${{ steps.range.outputs.range }}
         run: cz check --rev-range "$RANGE"
-      - name: No trace type touches plugins/murmuration/** (D4)
+      - name: No trace type touches plugins/** or core/** (D4)
         if: steps.range.outputs.count != '0'
         env:
           RANGE: ${{ steps.range.outputs.range }}
@@ -551,13 +575,14 @@ jobs:
   # Cuts the release after a merge: bump commit, tag, GitHub Release. The only job besides commit_back that may write, and it runs on main alone.
   release:
     # build is named so that a red matrix (Windows included) stops the release; install_smoke and commit_back are named so that none of them was skipped, unless `changes` found nothing to build
-    needs: [changes, commits, build, install_smoke, commit_back]
+    needs: [changes, vendored, commits, build, install_smoke, commit_back]
     # `!cancelled()` so that this job runs when a gate was skipped, and every requirement re-stated because a status function also runs the job after a failure. A manual run releases only when it also commits bin/.
     if: >-
       ${{ !cancelled()
       && github.ref == 'refs/heads/main'
       && github.event_name != 'pull_request'
       && needs.changes.result == 'success'
+      && needs.vendored.result == 'success'
       && needs.commits.result == 'success'
       && ((needs.changes.outputs.gated == 'true'
           && needs.build.result == 'success'
@@ -627,9 +652,11 @@ jobs:
             exit 0
           fi
           tag=$(git describe --tags --exact-match HEAD)
-          files=$(git diff --name-only HEAD~1 HEAD)
-          if [ "$files" != "plugins/murmuration/.claude-plugin/plugin.json" ]; then
-            echo "::error::the bump commit changed more than the plugin manifest: $files"
+          files=$(git diff --name-only HEAD~1 HEAD | LC_ALL=C sort)
+          # the files the bump may change: the globs of .cz.toml version_files (the `:pattern` suffix dropped), expanded here, not listed
+          want=$(python3 -I -c 'import glob, tomllib; v = tomllib.load(open(".cz.toml", "rb"))["tool"]["commitizen"]["version_files"]; print("\n".join(sorted({f for e in v for f in glob.glob(e.split(":")[0])})))')
+          if [ -z "$files" ] || [ -n "$(comm -23 <(printf '%s\n' "$files") <(printf '%s\n' "$want"))" ]; then
+            echo "::error::the bump commit changed more than the manifests of .cz.toml version_files: $files"
             exit 1
           fi
           # the binaries print the version they were built with; main may have gained a release-type commit since this run computed it. Nothing is pushed: the run of that newer push builds and releases.

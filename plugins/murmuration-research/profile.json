@@ -1,0 +1,32 @@
+{
+  "$schema": "../../core/profile.schema.json",
+  "name": "murmuration-research",
+  "prefix": "murmuration-research:",
+  "prefix_aliases": ["murmuration:"],
+  "marker": "__statera__",
+  "store": "__statera__",
+  "scratch": "__instrumenta__",
+  "roles": {
+    "explorer": {"budget_usd": 3.0, "time_min": 20.0, "model": "sonnet", "handback_check": "report"},
+    "author": {"budget_usd": 3.0, "time_min": 20.0, "model": "sonnet", "handback_check": "none"},
+    "reproducer": {"budget_usd": 2.0, "time_min": 15.0, "model": "sonnet", "handback_check": "none"},
+    "proof-adversary": {"budget_usd": 2.0, "time_min": 15.0, "model": "sonnet", "handback_check": "none"}
+  },
+  "other_role": {"budget_usd": 2.0, "time_min": 15.0, "source": "same budget as the reproducer row"},
+  "resume_brief": "research",
+  "policy": {
+    "lambda": {"value": 9, "source": "break-even from a simulated cost model, 2026; see README, Calibration"},
+    "restart_overhead_K": {"low": 3, "high": 20, "source": "bracket 3–20 from a probe, unmeasured; to be re-measured"},
+    "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "measured on 2 multi-agent campaigns, 2026; see README, Calibration"},
+    "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "budget.py PRICES sonnet row (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
+    "lead.continuity": {"value": "compact", "source": "plugin default: the host compacts the session"},
+    "worker.turn_limit": {"value": 150, "source": "the agents' maxTurns"},
+    "cost_model": {"value": "cache_rule_v0", "source": "plugin default; see README"},
+    "calibrated_as": {"value": {
+      "explorer": {"value": "general-purpose", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"},
+      "author": {"value": "general-purpose", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"},
+      "reproducer": {"value": "general-purpose", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"},
+      "proof-adversary": {"value": "spec-verifier", "basis": "unmeasured", "source": "nearest measured agent type, 2026; see README, Calibration"}},
+      "source": "nearest measured agent type, 2026; see README, Calibration"}
+  }
+}

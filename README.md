@@ -20,6 +20,13 @@ them change what the team does next. Murmuration is part of the Cracking Shells 
 repositories, alongside [Nest](https://github.com/CrackingShells/Nest), the org's plugin
 marketplace.
 
+The repository ships two plugins built from one shared core: `murmuration-research`, the research
+team this README describes, and `murmuration-software`, a software team (a lead who designs and
+integrates, one implementer per roadmap leaf, a reviewer per leaf, a scout for design-time retrieval).
+Both price their teams with the same cost model and check each prediction against the actual spend.
+The software plugin is not listed in Nest yet; its [README](plugins/murmuration-software/README.md) says
+how to load it.
+
 ## The team
 
 | Role | Model | Does |
@@ -37,21 +44,21 @@ marketplace:
 
 ```bash
 claude plugin marketplace add CrackingShells/Nest
-claude plugin install murmuration@cracking-shells --scope project
+claude plugin install murmuration-research@cracking-shells --scope project
 ```
 
 Run the install from each research project's folder, at project scope. Its hooks act only in a lab
 folder, so at user scope every other session would start them for nothing. To update:
 `claude plugin marketplace update cracking-shells`, then
-`claude plugin update murmuration@cracking-shells --scope project`, then start a new session. The
-[plugin README](plugins/murmuration/README.md) has the details.
+`claude plugin update murmuration-research@cracking-shells --scope project`, then start a new session. The
+[plugin README](plugins/murmuration-research/README.md) has the details.
 
-The plugin lives in [`plugins/murmuration/`](plugins/murmuration/); the marketplace installs that
+The plugin lives in [`plugins/murmuration-research/`](plugins/murmuration-research/); the marketplace installs that
 folder only. To work on it from a clone, load it directly:
 
 ```bash
 git clone https://github.com/CrackingShells/Murmuration.git
-claude --plugin-dir Murmuration/plugins/murmuration
+claude --plugin-dir Murmuration/plugins/murmuration-research
 ```
 
 ## Hardening
@@ -72,7 +79,7 @@ settings files still wait for your approval.
    and writes `.claude/settings.local.json`, which denies process kills by name pattern. It does
    not choose the session's main agent.
 2. Start a new Claude Code session in that folder as the principal investigator, with
-   `claude --agent murmuration:research-pi`. Or add `"agent": "murmuration:research-pi"` to
+   `claude --agent murmuration-research:research-pi`. Or add `"agent": "murmuration-research:research-pi"` to
    `.claude/settings.local.json` so every new session there opens as the PI. In the Claude
    desktop app, use the settings line: its `@` agent menu offers only agents kept as files in
    `~/.claude/agents/` or `.claude/agents/`, so it does not list plugin agents. Then ask it to begin.
@@ -158,14 +165,17 @@ does not happen in every run, and runs whose workers finish sooner are not affec
 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (no ceiling) and cap the spend instead:
 
 ```bash
-CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent murmuration:research-pi --max-budget-usd 20 "<your question>"
+CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent murmuration-research:research-pi --max-budget-usd 20 "<your question>"
 ```
 
 ## Repository layout
 
 | Path | Holds |
 |:--|:--|
-| `plugins/murmuration/` | The plugin: agents, skills, hooks, the hook scripts, the Rust source of the hook binary, and the binaries CI built (`bin/`) |
+| `plugins/murmuration-research/` | The research plugin: agents, skills, hooks, the hook scripts, the Rust source of the hook binary, and the binaries CI built (`bin/`) |
+| `plugins/murmuration-software/` | The software plugin, laid out the same way |
+| `core/` | What both plugins share (hooks, cost model, prediction ledger, MCP server, the brief-contract skill), vendored into each by `scripts/vendor_core.py`; see [core/README.md](core/README.md) |
+| `scripts/` | The repository's gates: vendoring check, research hook goldens, hand-off and family end-to-end checks |
 | `.github/workflows/guard-binaries.yml` | Builds, checks and commits the hook binaries, checks every commit, and cuts the release after a merge to `main` (its helpers are in `.github/scripts/`) |
 | `.github/workflows/pr-title.yml` | Checks that a pull request's title is a valid commit subject, since it becomes the merge commit's |
 | `CONTRIBUTING.md` | The commit vocabulary, the integration lanes, how versions are cut, and branch rules |
@@ -193,7 +203,7 @@ the repository root until this release).
 
 ## Maintainers
 
-- **CI owns `plugins/murmuration/bin/`.** A push to `main` that touches `plugins/murmuration/rust/`,
+- **CI owns `plugins/murmuration-research/bin/`.** A push to `main` that touches `plugins/murmuration-research/rust/`,
   `scripts/` or `hooks/`, or that cuts a release, builds the binary for five targets, checks each one
   against the Python hooks, smoke-installs it, and commits the result as `build(bin): …`. Do not
   commit binaries by hand.
@@ -202,11 +212,11 @@ the repository root until this release).
   binaries print another. Never edit `version` in `plugin.json`: CI bumps it (`CONTRIBUTING.md`).
 - **Dev copy beside the published one.** In this repository and its worktrees, load the working
   tree through a local, untracked marketplace (for example `murmuration-local`, a root
-  `.claude-plugin/marketplace.json` whose source is `./plugins/murmuration`), installed at local
-  scope. Never enable `murmuration@cracking-shells` here. Both copies are named `murmuration`, so
+  `.claude-plugin/marketplace.json` whose source is `./plugins/murmuration-research`), installed at local
+  scope. Never enable `murmuration-research@cracking-shells` here. Both copies are named `murmuration-research`, so
   with both enabled every hook runs twice and the agent names collide. Other projects use only
-  `murmuration@cracking-shells`, at project scope. Nothing is installed at user scope.
-- **Selftests:** each script under `plugins/murmuration/scripts/` has a `--selftest` mode
+  `murmuration-research@cracking-shells`, at project scope. Nothing is installed at user scope.
+- **Selftests:** each script under `plugins/murmuration-research/scripts/` has a `--selftest` mode
   (`python3 -I <script> --selftest`).
 
 ## Contributing

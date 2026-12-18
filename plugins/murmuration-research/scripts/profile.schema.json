@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://murmuration.local/profile.schema.json",
+  "title": "Murmuration plugin profile",
+  "description": "What differs between plugins of the family: names, roles and a sourced policy block. A project override (.murmuration/policy.json) is the Override def.",
+  "type": "object",
+  "required": ["name", "prefix", "marker", "store", "scratch", "roles", "other_role", "resume_brief", "policy"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "prefix": {"type": "string", "pattern": "^[a-z][a-z0-9-]*:$"},
+    "prefix_aliases": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*:$"}, "description": "Older agent type prefixes the hooks still budget as this plugin's, for the one release after a rename. Remove the key in the next minor release."},
+    "marker": {"type": "string", "pattern": "\\S", "description": "The folder whose presence makes a directory a project of this plugin."},
+    "store": {"type": "string", "pattern": "\\S", "description": "The folder, under the project, where the hooks keep their records (log, hand-backs, state)."},
+    "scratch": {"type": "string", "pattern": "\\S", "description": "The folder, under the project, that the start note names as the agents' scratch space."},
+    "roles": {"type": "object", "minProperties": 1, "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "additionalProperties": {"$ref": "#/$defs/Role"}},
+    "other_role": {"$ref": "#/$defs/OtherRole"},
+    "resume_brief": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
+    "policy": {"$ref": "#/$defs/Policy"}
+  },
+  "$defs": {
+    "Role": {
+      "type": "object",
+      "required": ["budget_usd", "time_min", "model", "handback_check"],
+      "additionalProperties": false,
+      "properties": {
+        "budget_usd": {"type": "number", "minimum": 0},
+        "time_min": {"type": "number", "minimum": 0},
+        "model": {"type": "string", "minLength": 1},
+        "handback_check": {"type": "string", "enum": ["report", "leaf_report", "none"]}
+      }
+    },
+    "OtherRole": {
+      "type": "object",
+      "required": ["budget_usd", "time_min", "source"],
+      "additionalProperties": false,
+      "description": "The budget and the time of an agent type of this plugin whose role the profile does not list.",
+      "properties": {
+        "budget_usd": {"type": "number", "minimum": 0},
+        "time_min": {"type": "number", "minimum": 0},
+        "source": {"$ref": "#/$defs/Source"}
+      }
+    },
+    "Source": {"type": "string", "pattern": "\\S", "description": "A claim id or a person, a label and a date."},
+    "Policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lambda": {"$ref": "#/$defs/SourcedNumber"},
+        "restart_overhead_K": {"$ref": "#/$defs/SourcedRange"},
+        "compaction_floor": {"$ref": "#/$defs/SourcedPair_main_subagent"},
+        "price_ratios": {"$ref": "#/$defs/SourcedPair_rho_alpha"},
+        "lead.continuity": {"$ref": "#/$defs/SourcedContinuity"},
+        "lead.handoff_at": {"description": "A context size in tokens at which the lead writes its hand-off note; no unit field.", "$ref": "#/$defs/SourcedNumber"},
+        "worker.turn_limit": {"$ref": "#/$defs/SourcedNumberOrNull"},
+        "reviewers.per_leaf": {"$ref": "#/$defs/SourcedNumber"},
+        "reviewers.on_tie": {"$ref": "#/$defs/SourcedNumber"},
+        "cost_model": {"$ref": "#/$defs/SourcedString"},
+        "scout.when": {"$ref": "#/$defs/SourcedString"},
+        "calibrated_as": {"$ref": "#/$defs/SourcedRoleMap"}
+      }
+    },
+    "SourcedRoleMap": {
+      "type": "object",
+      "description": "Which calibration role (a calibration agent type in the cost model) predicts each plugin role, labelled measured or unmeasured, with a source per role. A project override merges role by role.",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {"type": "object", "minProperties": 1, "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "additionalProperties": {"$ref": "#/$defs/CalibratedRole"}},
+        "source": {"$ref": "#/$defs/Source"}
+      }
+    },
+    "CalibratedRole": {
+      "type": "object",
+      "required": ["value", "basis", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "basis": {"type": "string", "enum": ["measured", "unmeasured"]},
+        "source": {"$ref": "#/$defs/Source"}
+      }
+    },
+    "SourcedNumber": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {"value": {"type": "number", "minimum": 0}, "source": {"$ref": "#/$defs/Source"}}
+    },
+    "SourcedNumberOrNull": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {"value": {"type": ["number", "null"], "minimum": 0}, "source": {"$ref": "#/$defs/Source"}}
+    },
+    "SourcedString": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {"value": {"type": "string", "minLength": 1}, "source": {"$ref": "#/$defs/Source"}}
+    },
+    "SourcedContinuity": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {"value": {"type": "string", "enum": ["handoff", "compact"]}, "source": {"$ref": "#/$defs/Source"}}
+    },
+    "SourcedRange": {
+      "type": "object",
+      "required": ["low", "high", "source"],
+      "additionalProperties": false,
+      "properties": {"low": {"type": "number", "minimum": 0}, "high": {"type": "number", "minimum": 0}, "source": {"$ref": "#/$defs/Source"}}
+    },
+    "SourcedPair_main_subagent": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "object",
+          "required": ["main", "subagent"],
+          "additionalProperties": false,
+          "properties": {"main": {"type": "number", "minimum": 0}, "subagent": {"type": "number", "minimum": 0}}
+        },
+        "source": {"$ref": "#/$defs/Source"}
+      }
+    },
+    "SourcedPair_rho_alpha": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "object",
+          "required": ["rho", "alpha"],
+          "additionalProperties": false,
+          "properties": {"rho": {"type": "number", "minimum": 0}, "alpha": {"type": "number", "minimum": 0}}
+        },
+        "source": {"$ref": "#/$defs/Source"}
+      }
+    },
+    "Override": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {"type": "string"},
+        "policy": {"$ref": "#/$defs/Policy"},
+        "plugins": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"policy": {"$ref": "#/$defs/Policy"}}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1054 @@
+{
+ "a_float_threshold": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1500, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1500.0, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 1498, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1500, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1500.0, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 1498, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "a_project_without_the_marker": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "a_second_session_has_its_own_notice": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/.harness/handoff-sess2.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 2000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n{\"context_tokens\": 3000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess2\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 2998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/.harness/handoff-sess2.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 2000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n{\"context_tokens\": 3000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess2\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 2998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "a_threshold_in_the_override_ends_the_misconfiguration": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 3000, \"source\": \"golden\"}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 4000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 3000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 3998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 3000, \"source\": \"golden\"}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 4000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 3000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 3998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "a_worker_batch_is_not_the_lead": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/w1.lock": "",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/w1.lock": "",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "an_unreadable_profile": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "below_at_above_and_once": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "compact_mode_is_silent": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 89998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 89998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "compact_without_a_threshold_is_silent": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "handoff_without_a_threshold_is_logged_once": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-misconfigured-sess1.done": "",
+    "__soft_store__/.harness/handoff-misconfigured-sess2.done": "",
+    "__soft_store__/harness.jsonl": "{\"continuity\": \"handoff\", \"event\": \"handoff_misconfigured\", \"missing\": \"lead.handoff_at\", \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n{\"continuity\": \"handoff\", \"event\": \"handoff_misconfigured\", \"missing\": \"lead.handoff_at\", \"session_id\": \"sess2\", \"t\": \"2026-06-09T10:13:22.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-misconfigured-sess1.done": "",
+    "__soft_store__/.harness/handoff-misconfigured-sess2.done": "",
+    "__soft_store__/harness.jsonl": "{\"continuity\": \"handoff\", \"event\": \"handoff_misconfigured\", \"missing\": \"lead.handoff_at\", \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n{\"continuity\": \"handoff\", \"event\": \"handoff_misconfigured\", \"missing\": \"lead.handoff_at\", \"session_id\": \"sess2\", \"t\": \"2026-06-09T10:13:22.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "handoff_without_a_threshold_needs_a_safe_session": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/w1.lock": "",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/w1.lock": "",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "no_policy_in_the_profile": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "no_session_or_an_unsafe_one": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "no_usage_in_the_transcript": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\nnot json\n{\"usage\": 5}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\nnot json\n{\"usage\": 5}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "other_events_do_not_fire": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "override_invalid_entries_are_skipped": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": -5, \"source\": \"golden\"}, \"lead.continuity\": {\"value\": \"never\", \"source\": \"golden\"}}, \"plugins\": {\"soft\": {\"policy\": {\"lead.handoff_at\": {\"value\": \"big\", \"source\": \"golden\"}}}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": -5, \"source\": \"golden\"}, \"lead.continuity\": {\"value\": \"never\", \"source\": \"golden\"}}, \"plugins\": {\"soft\": {\"policy\": {\"lead.handoff_at\": {\"value\": \"big\", \"source\": \"golden\"}}}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "override_malformed_is_ignored": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{not json",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{not json",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "override_plugin_layer_wins": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 5000, \"source\": \"golden\"}}, \"plugins\": {\"soft\": {\"policy\": {\"lead.handoff_at\": {\"value\": 1500, \"source\": \"golden\"}}}, \"other\": {\"policy\": {\"lead.handoff_at\": {\"value\": 1, \"source\": \"golden\"}}}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1500, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1500, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 1498, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 5000, \"source\": \"golden\"}}, \"plugins\": {\"soft\": {\"policy\": {\"lead.handoff_at\": {\"value\": 1500, \"source\": \"golden\"}}}, \"other\": {\"policy\": {\"lead.handoff_at\": {\"value\": 1, \"source\": \"golden\"}}}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1500, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1500, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 1498, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "override_raises_the_threshold": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 5000, \"source\": \"golden\"}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 5000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 5000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 5000, \"source\": \"golden\"}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 5000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 5000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "override_switches_the_mode_off": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.continuity\": {\"value\": \"compact\", \"source\": \"golden\"}}}",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.continuity\": {\"value\": \"compact\", \"source\": \"golden\"}}}",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "override_switches_the_mode_on": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"plugins\": {\"soft\": {\"policy\": {\"lead.continuity\": {\"value\": \"handoff\", \"source\": \"golden\"}}}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 5000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{\"plugins\": {\"soft\": {\"policy\": {\"lead.continuity\": {\"value\": \"handoff\", \"source\": \"golden\"}}}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 5000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "override_with_a_duplicate_key_is_ignored": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 9, \"source\": \"x\"}}, \"policy\": {}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 9, \"source\": \"x\"}}, \"policy\": {}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:20.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "profile_unset": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "research_compact_is_silent_and_leaves_nothing": {
+  "binary": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 4998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
+ "sidechain_synthetic_and_zero_records_do_not_count": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 498, \"cache_creation_input_tokens\": 500}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  },
+  "python": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-sess1.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"sess1\", \"t\": \"2026-06-09T10:13:21.000+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 498, \"cache_creation_input_tokens\": 500}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ }
+}
