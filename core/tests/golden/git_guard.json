@@ -113,37 +113,37 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash push -m x`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash push -m x`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore a.txt`: 2 path(s) have uncommitted changes in <LAB>/. (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore a.txt`: 1 path(s) have uncommitted changes in <LAB>/. (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -161,13 +161,13 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -c alias.x=restore x .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -c alias.x=restore x .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -185,7 +185,7 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -197,7 +197,7 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -209,13 +209,13 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git --git-dir=.git --work-tree=. restore .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git --git-dir=.git --work-tree=. restore .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     }
    ]
   },
@@ -238,37 +238,37 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash push -m x`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash push -m x`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore a.txt`: 2 path(s) have uncommitted changes in <LAB>/. (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore a.txt`: 1 path(s) have uncommitted changes in <LAB>/. (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -286,13 +286,13 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -c alias.x=restore x .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -c alias.x=restore x .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -310,7 +310,7 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -322,7 +322,7 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -334,13 +334,13 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git --git-dir=.git --work-tree=. restore .`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git --git-dir=.git --work-tree=. restore .`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     }
    ]
   }
@@ -371,7 +371,7 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -412,7 +412,7 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git restore`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; `git restore --staged <path>` only unstages and is allowed; `git show <rev>:<path>` reads an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -751,145 +751,145 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash ;`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash ;`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch -f main`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch -f main`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch --discard-changes main`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch --discard-changes main`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout --pathspec-from-file=list.txt`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout --pathspec-from-file=list.txt`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash push -m -h`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash push -m -h`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -901,13 +901,13 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -986,145 +986,145 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash ;`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash ;`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch -f main`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch -f main`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch --discard-changes main`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch --discard-changes main`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout --pathspec-from-file=list.txt`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git checkout --pathspec-from-file=list.txt`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; use `git switch <branch>` to change branch and `git show <rev>:<path>` to read an old version.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash push -m -h`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash push -m -h`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -1136,13 +1136,13 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash`: 2 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git -C . stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
     },
     {
      "hook": "git_guard",
@@ -1197,7 +1197,7 @@
     ".git/refs/heads/.keep": "",
     "__statera__/.harness/.gitignore": "*\n",
     "__statera__/.harness/profile.logged": "",
-    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git switch -f main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git switch that discards changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
    },
    "steps": [
     {
@@ -1210,19 +1210,19 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": ""
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": ""
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch -f main`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
+     "stdout": ""
     }
    ]
   },
@@ -1233,7 +1233,7 @@
     ".git/refs/heads/.keep": "",
     "__statera__/.harness/.gitignore": "*\n",
     "__statera__/.harness/profile.logged": "",
-    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git switch -f main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git switch that discards changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
    },
    "steps": [
     {
@@ -1246,19 +1246,19 @@
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": ""
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git stash`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first (`git add -A && git commit`), or leave the tree as it is; `git stash list` and `git stash show` are allowed.\"}}\n"
+     "stdout": ""
     },
     {
      "hook": "git_guard",
      "rc": 0,
      "stderr": "",
-     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Git guard (genuine, sent by the hook that runs you): denied `git switch -f main`: 1 path(s) have uncommitted changes in <LAB> (`git status --porcelain`). Safe form: commit the work first; a plain `git switch <branch>` refuses when it would overwrite changes.\"}}\n"
+     "stdout": ""
     }
    ]
   }

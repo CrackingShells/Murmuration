@@ -28,7 +28,7 @@
   "scripts/cost_model/providers.py": "0d81f13eafc83661a5ab0be9a69fb5409e37024f7004e223a9e94c4f0e4e544b",
   "scripts/cost_model/replay.py": "c8b2f7a8b83044b37f7888f739378818012896597f3bb2e5a7f3c8fbe412de14",
   "scripts/cost_model/selftest.py": "92fcd90248d5c0a34a8f869d3f67abbcac07330c710d770e1304b488ec83e498",
-  "scripts/git_guard.py": "569693d07af0243368463fa4dc0574196d48ad71b995daa3d3f5395e800a8bad",
+  "scripts/git_guard.py": "994a38aa5635906ad7ec1f08c037ae7344d5c4a112672b7204847399e237fa08",
   "scripts/handback.py": "b9130fd82fbfed227bd26e0ea8e4bdaaad2e798a6d03ac15ce34b7813cb17998",
   "scripts/install_binary.py": "cf8b3a0903a06c90efe2620ca3278a1889f26b97b64515b290133d64f42b25af",
   "scripts/leaf.py": "d820afe7b904d6e9d0fabafa461d4767cd1743f8ea4e4768fe5b0a01bd2a2350",
