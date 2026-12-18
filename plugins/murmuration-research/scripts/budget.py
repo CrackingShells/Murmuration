@@ -1147,19 +1147,20 @@ def selftest():
             assert n > 0
             open(binp, "wb").write(b"\0" * n)
             assert scan_load(tmp, "a1") is None and scan_agent(tmp, "a1", f) == cold() and scan_load(tmp, "a1")
-            # a resume file that is a symlink or a FIFO is refused: no read through it, no write, no wait
-            target = os.path.join(tmp, "target")
-            open(target, "wb").write(b"keep")
-            for ext in ("bin", "json"):
-                path_ = scan_path(tmp, "a1", ext)
-                os.unlink(path_)
-                os.symlink(target, path_)
-                assert scan_agent(tmp, "a1", f) == cold() and open(target, "rb").read() == b"keep" and os.path.islink(path_), ext
-                os.unlink(path_)
-                os.mkfifo(path_)
-                assert scan_agent(tmp, "a1", f) == cold(), ext
-                os.unlink(path_)
-                assert scan_agent(tmp, "a1", f) == cold(), ext
+            # a resume file that is a symlink or a FIFO is refused: no read through it, no write, no wait (POSIX: symlinks and FIFOs need it)
+            if os.name == "posix":
+                target = os.path.join(tmp, "target")
+                open(target, "wb").write(b"keep")
+                for ext in ("bin", "json"):
+                    path_ = scan_path(tmp, "a1", ext)
+                    os.unlink(path_)
+                    os.symlink(target, path_)
+                    assert scan_agent(tmp, "a1", f) == cold() and open(target, "rb").read() == b"keep" and os.path.islink(path_), ext
+                    os.unlink(path_)
+                    os.mkfifo(path_)
+                    assert scan_agent(tmp, "a1", f) == cold(), ext
+                    os.unlink(path_)
+                    assert scan_agent(tmp, "a1", f) == cold(), ext
             # lines that do not parse are skipped, a lone CR ends a line, and a last line without a newline waits
             open(f, "w", encoding="utf-8", newline="").write(rec_asst("c1", 10).rstrip("\n") + "\r" + "not json\n" + rec_asst("c2", 10) + rec_asst("c3", 5)[:40])
             got = scan(f)
