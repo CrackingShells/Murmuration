@@ -17,6 +17,9 @@ The command is read as a shell would read it: simple commands split at `; & | ( 
 (`git -c alias.x=restore x`, or one in the user's config, looked up with `git config`) is resolved to what it runs. What cannot be read, a command name or subcommand built from
 an expansion that is not known, is denied. Not read: a script file, or an inline program of another language, beyond the git words it spells.
 
+A deny is also one `deny` line in the lab's `harness.jsonl` (`guard: "git"`, `rule`, `command` as the deny shows it, `tool`, and `session_id`, `agent_id`, `type`, `tool_use_id` when the event has
+them), written after the deny is printed and only when the lab's store folder exists already: before it, the hook stays silent and makes no folder.
+
     git_guard.py             read a hook event from stdin, print the deny (nothing when allowed)
     git_guard.py --selftest  the table of spellings, then real events against temporary repositories
 """
@@ -31,6 +34,8 @@ MAX_DEPTH = 8
 PROBE_SECONDS = 4   # the bound on each question put to git (status, alias lookup, ref lookup); a probe that takes longer is a failed probe
 PROBE_TOTAL = 6     # and on all of them in one hook run (the hook has 10 s): once spent, every further probe fails at once
 SPENT = [0.0]
+UNREADABLE = "a command the guard could not read"   # the rule of the deny for a command that cannot be read
+SHOWN_MAX = 500   # the longest command a `deny` line of the log carries
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh")
 WRAPPERS = ("command", "builtin", "exec", "nohup", "time", "nice", "ionice", "timeout", "stdbuf", "setsid", "sudo", "doas", "xargs", "find", "watch", "caffeinate",
             "unbuffer", "chronic", "parallel", "busybox", "strace", "flock", "taskset", "chrt", "su", "runuser", "chroot", "nsenter", "firejail", "script")
@@ -726,21 +731,48 @@ def tool_verdict(event, probe=None):
     return None
 
 
-def guard(event, probe=None):
-    """The hook's answer for a PreToolUse event: the deny JSON object, or None."""
+def decide(event, probe=None):
+    """(answer, rule, shown) for a PreToolUse event: the deny JSON object with the rule that fired and the command as the deny shows it, or (None, None, None) when it may run."""
     if event.get("hook_event_name") != "PreToolUse" or not handback.ours(event.get("agent_type")):
-        return None
+        return None, None, None
     try:
         d = tool_verdict(event, probe)
     except Exception:   # a command the reader cannot read is denied when it could be git
         text = (event.get("tool_input") or {}).get("command") if isinstance(event.get("tool_input"), dict) else None
         if not (isinstance(text, str) and ("git" in text.lower() or any(c in text for c in "'\"\\$`"))):
-            return None
-        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                       "permissionDecisionReason": "Git guard (genuine, sent by the hook that runs you): the git guard could not read this command. Safe form: write the git command plainly."}}
+            return None, None, None
+        return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                        "permissionDecisionReason": "Git guard (genuine, sent by the hook that runs you): the git guard could not read this command. Safe form: write the git command plainly."}},
+                UNREADABLE, text)
     if d is None:
+        return None, None, None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": message(d)}}, d[0], d[1]
+
+
+def guard(event, probe=None):
+    """The hook's answer for a PreToolUse event: the deny JSON object, or None."""
+    return decide(event, probe)[0]
+
+
+def deny_record(event, rule, shown):
+    """The `harness.jsonl` line of a deny. The command is the one the deny shows (cut at SHOWN_MAX characters); the ids are those the event carries (the main thread has no `agent_id`),
+    and `tool_use_id` ties the line to the denied tool result of the transcript. `guard` tells it from the hand-back check's `deny` line, which has `expected` and no `rule`."""
+    shown = shown if isinstance(shown, str) else ""
+    rec = dict(event="deny", guard="git", rule=rule, command=shown if len(shown) <= SHOWN_MAX else shown[:SHOWN_MAX] + "...", tool=event.get("tool_name"))
+    for key, field in (("session_id", "session_id"), ("agent_id", "agent_id"), ("type", "agent_type"), ("tool_use_id", "tool_use_id")):
+        if isinstance(event.get(field), str) and event[field]:
+            rec[key] = event[field]
+    return rec
+
+
+def log_deny(event, rule, shown):
+    """One `deny` line in the lab's log. Only in a lab whose store folder exists: `handback.log_line` makes the store when it is missing, and the hooks stay silent until the project
+    has one (as the budget hooks do, through `lab_root`). Returns the path written, or None."""
+    root = handback.lab_root(event)
+    if not root:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": message(d)}}
+    handback.log_line(root, deny_record(event, rule, shown))
+    return root
 
 
 def _utf8_stdio():
@@ -756,9 +788,14 @@ def main():
     _utf8_stdio()
     try:
         event = handback.loads(sys.stdin.buffer.read() or b"{}")
-        answer = guard(event) if isinstance(event, dict) else None
+        answer, rule, shown = decide(event) if isinstance(event, dict) else (None, None, None)
         if answer:
             print(handback.dumps(answer))
+            sys.stdout.flush()   # the deny is out before the log is touched: a log that fails or hangs cannot lose it
+            try:
+                log_deny(event, rule, shown)
+            except Exception:
+                pass
     except Exception:
         pass
     return 0
@@ -1167,7 +1204,7 @@ def selftest():
         subprocess.run(["git"] + list(args), cwd=cwd, env=env, check=True, capture_output=True)
 
     def fire(cwd, command, **kw):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "CLAUDE_PROJECT_DIR"}   # a lab of the caller's own is not a place for these denies
         env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
         proc = subprocess.run([sys.executable, os.path.abspath(__file__)], input=json.dumps(dict(hook_event_name="PreToolUse", tool_name="Bash", cwd=cwd, tool_input=dict(command=command), **kw)),
                               capture_output=True, text=True, env=env, encoding="utf-8")
@@ -1198,6 +1235,47 @@ def selftest():
         assert fire(repo, "git push", agent_id="a1", agent_type="x:y") is None, "another family's subagent is none of this guard's business"
         assert fire(repo, "git push", agent_id="a1", agent_type="general-purpose"), "a built-in subagent is guarded"
         assert fire(repo, "git checkout feature") is None and fire(repo, "git switch -f main") and fire(repo, "git stash --help") is None, "false denials gone, switch -f denied"
+        # the log: a deny is one `deny` line when the lab's store exists, and nothing at all (no line, no folder) when it does not
+        before = sorted(os.listdir(repo))
+        store = os.path.join(repo, handback.hook_profile()["store"])
+        log = os.path.join(store, handback.LOG)
+        assert fire(repo, "git stash", session_id="s1", tool_use_id="toolu_1") and not os.path.exists(store) and sorted(os.listdir(repo)) == before, "no store: the deny is silent in the log and makes no folder"
+        os.makedirs(store)
+
+        def lines():
+            if not os.path.exists(log):
+                return []
+            with open(log, encoding="utf-8") as fh:
+                return [json.loads(line) for line in fh.read().splitlines()]
+        assert lines() == [], "a store with no deny yet has no line"
+        assert fire(repo, "git status") is None and fire(repo, "git push", agent_id="a1", agent_type="x:y") is None and lines() == [], "an allowed command logs nothing"
+        assert fire(repo, "git stash", session_id="s1", tool_use_id="toolu_1")
+        (one,) = lines()
+        assert (one["event"], one["guard"], one["rule"], one["command"], one["tool"]) == ("deny", "git", "git stash over uncommitted changes", "git stash", "Bash"), one
+        assert (one["session_id"], one["tool_use_id"]) == ("s1", "toolu_1") and "agent_id" not in one and "type" not in one and one["t"], "the main thread has no agent id: %s" % one
+        assert fire(repo, "git push", agent_id="a1", agent_type="murmuration:author", session_id="s1")
+        assert fire(repo, "true && git restore a.txt")
+        got = lines()
+        assert len(got) == 3 and (got[1]["rule"], got[1]["agent_id"], got[1]["type"]) == ("git push from a subagent", "a1", "murmuration:author"), got
+        assert got[2]["command"] == "git restore a.txt" and got[2]["rule"] == "git restore over uncommitted changes", "the command is the one the deny shows: %s" % got[2]
+        assert sorted(os.listdir(store)) == [handback.LOG], "the log is the only thing a deny makes in the store"
+        os.remove(log)
+        os.mkdir(log)   # a log that cannot be written must not lose the deny
+        out = fire(repo, "git stash")
+        assert out and out["permissionDecision"] == "deny" and "Safe form" in out["permissionDecisionReason"], "a log that fails does not lose the deny"
+        os.rmdir(log)
+        os.rmdir(store)
+        # the line of a command the guard cannot read, and a long command
+        rec = deny_record(dict(tool_name="Bash", session_id="s9", agent_id="a2", agent_type="general-purpose"), UNREADABLE, "x" * 2000)
+        assert rec["rule"] == UNREADABLE and rec["command"] == "x" * SHOWN_MAX + "..." and rec["agent_id"] == "a2" and rec["tool"] == "Bash", rec
+        tool_verdict_was = tool_verdict
+        try:
+            globals()["tool_verdict"] = lambda event, probe=None: 1 / 0
+            ans, rule, shown = decide(dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command="git 'stash"), cwd=repo))
+            assert ans and rule == UNREADABLE and shown == "git 'stash" and "could not read" in ans["hookSpecificOutput"]["permissionDecisionReason"], (ans, rule, shown)
+            assert decide(dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input=dict(command="ls"), cwd=repo)) == (None, None, None)
+        finally:
+            globals()["tool_verdict"] = tool_verdict_was
         git(repo, "stash")
         assert fire(repo, "echo x > a.txt && git stash") and fire(repo, "git status && git stash") is None, "a clean tree that a chain may dirty is not clean"
         os.environ.pop("CLAUDE_PLUGIN_ROOT", None)   # no profile: the hooks act on every agent

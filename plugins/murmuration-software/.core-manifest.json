@@ -28,7 +28,7 @@
   "scripts/cost_model/providers.py": "0d81f13eafc83661a5ab0be9a69fb5409e37024f7004e223a9e94c4f0e4e544b",
   "scripts/cost_model/replay.py": "c8b2f7a8b83044b37f7888f739378818012896597f3bb2e5a7f3c8fbe412de14",
   "scripts/cost_model/selftest.py": "92fcd90248d5c0a34a8f869d3f67abbcac07330c710d770e1304b488ec83e498",
-  "scripts/git_guard.py": "85d8467a8444c554300d445c2790ae07702eda282a605dadbeee82eb3374ad4a",
+  "scripts/git_guard.py": "569693d07af0243368463fa4dc0574196d48ad71b995daa3d3f5395e800a8bad",
   "scripts/handback.py": "b9130fd82fbfed227bd26e0ea8e4bdaaad2e798a6d03ac15ce34b7813cb17998",
   "scripts/install_binary.py": "cf8b3a0903a06c90efe2620ca3278a1889f26b97b64515b290133d64f42b25af",
   "scripts/leaf.py": "d820afe7b904d6e9d0fabafa461d4767cd1743f8ea4e4768fe5b0a01bd2a2350",
@@ -50,6 +50,6 @@
   "scripts/user_words.py": "285c62cba4c2778b824ba77f9d8446c070ac5ed70cc3dab1df3cf4369f4ae28c",
   "scripts/verdict.py": "dc598767263b9a26db085c18fb57d8760a6e832c66f3ce5c589f623eea51ba20",
   "skills/brief-contract/SKILL.md": "9724f96b996e110628be87bf26665fb01b95a6d73c8a22756a5d2f626043be01",
-  "skills/murmuration-guide/SKILL.md": "5ee721d488c4e1b1b777e4b7bc32a88af2bada3d39d176888b5865a598b9eca4"
+  "skills/murmuration-guide/SKILL.md": "395c7ece446758c999ad6ff75c8c4e1fa45f5ea42c10627b09b67afe059276d8"
  }
 }
