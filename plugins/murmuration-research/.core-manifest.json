@@ -44,7 +44,7 @@
   "scripts/mcp_tools/status.py": "b051dc8cefc6562bfc118a3715cf5c530b50b7d10d04fc1ac1f55982ef0c489c",
   "scripts/profile.py": "d9562e0ecb03327e2fd25eea1515e7d109a4c220bc59d6c03c57f2b5bdd9446a",
   "scripts/profile.schema.json": "29271257732e666dc7c89c3fe1e56641ab453a3d32cde39d50a9ab9572513ff0",
-  "scripts/record_guard.py": "28472014b856794ea769ea4e6cc861adf59653caa54f253a28598b38fe139516",
+  "scripts/record_guard.py": "bc1905f27aed8d4c878d74755f017f1f63df9b0eee8f447454aae369fa317b34",
   "scripts/registry.py": "9477616c1deb4a86397401d3a6be4767ea463fb78d7f6e3fd84a599c8c8ad89a",
   "scripts/report_check.py": "a85a9d9e3d4a86d2ad8e5268c143353b62a739584f3d1c95c20636b11543ba13",
   "scripts/resume_brief.py": "1955f1de4f64e6c16d2ae0d1a01204c1aeed43c60d593d4b96dceaa508eb7f28",

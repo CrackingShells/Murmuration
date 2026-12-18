@@ -14,7 +14,8 @@ and `eval` strings, heredocs) and denied when it
   - runs an interpreter (python, perl, ruby, node, php, lua, awk, ...) on a program, given inline or on stdin, that names a record and also writes a file (`open(.., 'w'|'a'|'r+')`,
     `write_text`, `os.remove`, `unlink`, `writeFile`, ...). A program that reads a record and writes another file is denied too: print to stdout and redirect, in a command that does not
     name the record.
-A path is read from the words of the command, a `{a,b}` expansion and a glob over the store included, against the event's cwd and the project root (and the store folder after a `cd`).
+A path is read from the words of the command (option words such as `-rf` are not paths), a `{a,b}` expansion and a glob over the store included, against the event's cwd and the project root,
+and against the target of a `cd` or `pushd` that leads into the store or one of its folders (a `cd` anywhere else changes nothing). A `>` counts only outside quotes and heredoc bodies.
 Reads (`cat`, `grep`, `tail`, `jq`, `open(p)`, `cp record elsewhere`) are allowed.
 
 What it cannot catch, being a heuristic on text and not a sandbox: a program in a file (`python3 fix.py`), a path built at run time (`'harness' + '.jsonl'`, a variable set by a program
@@ -56,9 +57,10 @@ WRITE_API = handback.Lazy(
     r"""|\bshutil\.(?:move|copy|copy2|copyfile|rmtree)\s*\(|\bfileinput\b|\binplace\b|\bO_(?:WRONLY|RDWR|TRUNC|APPEND)\b"""
     r"""|\b(?:writeFile|appendFile|createWriteStream|unlink|rm|rename|truncate|copyFile)(?:Sync)?\s*\("""   # node
     r"""|\bFile\.(?:write|delete|rename|truncate|open\s*\(.*?['"][wa])|\bFileUtils\.|\bIO\.write"""            # ruby
-    r"""|\b(?:unlink|rename|file_put_contents|fopen\s*\(.*?['"][wax])\b|\bio\.open\s*\(.*?['"][wa]""")       # perl, php, lua
+    r"""|\b(?:unlink|rename|file_put_contents|fopen\s*\(.*?['"][wax])\b|\bio\.open\s*\(.*?['"][wa]"""        # perl, php, lua
+    r"""|\bprintf?\b[^\n;}]*>>?\s*["$]""")                                                                    # awk: print "x" > "file"
 TOKEN = handback.Lazy(r"[^\s'\"`<>|;&()=]+")
-REDIRECT = handback.Lazy(r"""(?<![-=<>])(?:\d*|&)>>?\|?[ \t]*["']?([^\s"'`;&|()<>]+)""")
+HEREDOC = handback.Lazy(r"""<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_]\w*))""")
 ASSIGN = handback.Lazy(r"""(?:^|[;&|\s])(?:export\s+|declare\s+(?:-\w+\s+)?|local\s+)?([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&|()<>"']+)""", "M")
 BRACE = handback.Lazy(r"\{([^{}]*,[^{}]*)\}")
 
@@ -166,6 +168,81 @@ def substitute(text):
     return text
 
 
+def shell_only(text):
+    """`text` without the bodies of its heredocs: what a shell parses, not what a program reads."""
+    out, waiting = [], []
+    for line in text.split("\n"):
+        if waiting:
+            if line.strip("\t") == waiting[0] or line == waiting[0]:
+                waiting.pop(0)
+            continue
+        out.append(line)
+        waiting.extend(next(g for g in m.groups() if g) for m in HEREDOC.finditer(line))
+    return "\n".join(out)
+
+
+def redirects(text):
+    """The targets of the redirections `>`, `>>`, `>|`, `&>`, `2>` of `text` that stand outside quotes (a `>` in a quoted string or a heredoc body is no redirection)."""
+    text, out, i, n, quote = shell_only(text), [], 0, 0, None
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if quote:
+            if c == "\\" and quote == '"':
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            quote = c
+        elif c == ">" and not (i and text[i - 1] in "-=<>") and text[i + 1:i + 2] != "(":
+            j = i
+            while j < n and text[j] in ">|":
+                j += 1
+            while j < n and text[j] in " \t":
+                j += 1
+            if text[j:j + 1] == "&" and text[j + 1:j + 2].isdigit():   # 2>&1
+                i = j
+                continue
+            if text[j:j + 1] in "'\"" and j < n:
+                k = text.find(text[j], j + 1)
+                k = n if k < 0 else k
+                out.append(text[j + 1:k])
+                i = k
+            else:
+                k = j
+                while k < n and text[k] not in " \t\n;&|()<>":
+                    k += 1
+                if k > j:
+                    out.append(text[j:k])
+                i = k
+            continue
+        i += 1
+    return out
+
+
+def inner_texts(text, depth=0):
+    """The strings that `sh -c` and `eval` run, nested ones too."""
+    out = []
+    if depth >= MAX_DEPTH:
+        return out
+    for c in git_guard.parse_commands(text):
+        prog, args = program(c.words)
+        inner = None
+        if prog in git_guard.SHELLS:
+            for i, a in enumerate(args):
+                if a.startswith("-") and not a.startswith("--") and "c" in a[1:] and i + 1 < len(args):
+                    inner = args[i + 1]
+                    break
+        elif prog == "eval":
+            inner = " ".join(args)
+        if inner:
+            out.append(inner)
+            out.extend(inner_texts(inner, depth + 1))
+    return out
+
+
 def program(words):
     """(program, its arguments) of a simple command: assignments, `env`, `sudo`, `timeout 5` ... skipped."""
     ws = list(words)
@@ -213,11 +290,18 @@ def verdict_text(command, lab):
     bases = [lab.cwd, lab.root]
     text = substitute(command)
     cmds = commands(command)
-    if "cd " in command or "pushd " in command:
-        bases = bases + [lab.store, os.path.join(lab.store, handback.FOLDER), os.path.join(lab.store, handback.HARNESS)]
+    for c in cmds:   # a `cd` into the store or one of its folders makes the relative words after it stand there; a `cd` anywhere else changes nothing here
+        prog, args = program(c.words)
+        if prog in ("cd", "pushd") and args:
+            target = next((a for a in args if not a.startswith("-")), None)
+            for real in (lab.resolve(target, [lab.cwd, lab.root]) if target else []):
+                if lab.where(real) is not None and real not in bases:
+                    bases.append(real)
 
     def words_hit(words, folders=False):
         for w in words:
+            if w.startswith("-"):   # an option word (`-rf`, `--force`), not a path
+                continue
             for piece in ([w.split("=", 1)[1]] if "=" in w and not w.startswith("=") and not w.startswith("-") else []) + [w]:
                 if lab.hit(piece, bases, folders):
                     return piece
@@ -228,8 +312,7 @@ def verdict_text(command, lab):
         if lab.hit(tok, bases):
             named = tok
             break
-    for m in REDIRECT.finditer(text):
-        target = m.group(1)
+    for target in [t for part in [text] + [substitute(x) for x in inner_texts(command)] for t in redirects(part)]:
         if target.startswith("&") or target == "/dev/null":
             continue
         if lab.hit(target, bases):
@@ -416,6 +499,9 @@ def selftest():
             "bash -c 'echo x >> %s/harness.jsonl'" % S, "sh -c \"rm %s/ledger.jsonl\"" % S, "eval 'rm %s/ledger.jsonl'" % S, "sudo rm %s/ledger.jsonl" % S, "env A=1 rm %s/ledger.jsonl" % S,
             "timeout 5 sed -i 1d %s/ledger.jsonl" % S, "echo ok && echo x >> %s/harness.jsonl" % S, "(echo x >> %s/harness.jsonl)" % S, "echo $(echo x >> %s/harness.jsonl)" % S,
             "cat > %s/sub.jsonl <<EOF\n{}\nEOF" % S, "echo x >> %s/runs/r1/events.jsonl" % S, "echo x >> %s/HARNESS.JSONL" % S if sys.platform in ("darwin", "win32") else "echo x >> %s/z.jsonl" % S,
+            "cd /tmp && echo x >> %s/ledger.jsonl" % S, "grep 'a>b' f && echo x >> %s/ledger.jsonl" % S, "cd %s && rm -rf -f harness.jsonl" % S, "cd %s/.harness && : > a1.state" % S,
+            "cd sub && cd %s && rm -rf agents.jsonl" % P, "pushd %s && echo x >> ledger.jsonl" % S, "cd %s && sed -i 1d ledger.jsonl" % S, "sh -c \"echo x >> %s/ledger.jsonl\"" % S,
+            "bash -c 'cd %s && echo x > harness.jsonl'" % S,
             "gawk -i inplace '1' %s/ledger.jsonl" % S, "awk 'BEGIN{print \"x\" > \"%s/ledger.jsonl\"}'" % S, "rm -rf ../proj/%s" % S,
         ]
         ALLOW = [   # reads, other files, the plugin's own scripts
@@ -430,6 +516,13 @@ def selftest():
             "python3 -I /plugin/scripts/ledger.py review leaf-alpha %s/handbacks/reviewer-alpha.md" % S, "python3 -I /plugin/scripts/ledger.py restart a1 subagents/agent-a1.jsonl",
             "python3 -I /plugin/scripts/ledger.py merge a1 leaf-alpha --transcript subagents/agent-a1.jsonl", "python3 -I /plugin/scripts/leaf.py new alpha", "node -e \"console.log(require('fs').readFileSync('%s/ledger.jsonl','utf8'))\"" % S,
             "echo 'a > b'", "if [ 3 -gt 2 ]; then echo yes; fi", "ruby -e \"puts File.read('%s/ledger.jsonl')\"" % S, "mkdir -p %s/handoffs && echo x > %s/handoffs/n1.md" % (S, S),
+            # the live run 2 commands: a `cd` elsewhere, a quoted `>`, option words, a heredoc body
+            "cd /work-worktrees/inbox-edit-edit-flags/skills/umbod/scripts/umbod && grep -n \"impl From<TopicsError>\\|TopicsError>\" src/ux/error.rs; echo ---; sed -n 1,40p src/cli.rs | grep -n \"use \\|ArgGroup\"",
+            "cd /work-worktrees/inbox-edit-entry-key/skills/umbod/scripts/umbod && cat >> src/questions.rs <<'EOF'\nfn f() -> Result<(), E> { if a > b { x } }\nEOF",
+            "rm -rf /tmp/umbod-base && mkdir -p /tmp/umbod-base && cd /work-worktrees/inbox-edit-entry-key && git archive HEAD | tar -x -C /tmp/umbod-base && echo done",
+            "cd /tmp && rm -rf -f build out", "cd sub && cat x >> notes.txt", "cd sub && echo x > handbacks.txt", "cd %s/.. && echo x >> src/lib.rs" % S, "cd -- /tmp && rm -rf a b",
+            "grep 'a>b' f; echo \"x > y\"", "echo 'x >> %s/ledger.jsonl'" % S, "cat <<'EOF' > /tmp/o.txt\nx >> %s/ledger.jsonl\nEOF" % S, "cd /tmp; echo x 2>&1 | cat", "pushd /tmp && echo x > y.md",
+            "echo x >> %s/notes.txt" % S, "cd %s && echo x >> notes.txt" % S, "cd %s && cat harness.jsonl | tail" % S, "cd %s/handbacks && cat a1.md > /tmp/o" % S,
             "echo %s" % S, "echo x >> %s" % os.path.join("/tmp", store, "harness.jsonl"), "ls link", "cat link/harness.jsonl", "", "true",
         ]
 
