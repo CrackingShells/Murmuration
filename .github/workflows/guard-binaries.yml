@@ -399,14 +399,15 @@ jobs:
                   for h in g["hooks"]:
                       if h["command"].startswith("${CLAUDE_PLUGIN_DATA}") and not os.path.isfile(sub(h["command"])):
                           errors.append("%s row: %s is not a file" % (event, sub(h["command"])))
-          os.makedirs(os.path.join(lab, "__statera__"), exist_ok=True)
+          # the plugin acts only in a project that has its marker folder, and keeps its records in its store
+          os.makedirs(os.path.join(lab, profile["marker"]), exist_ok=True)
           brief = "Your name is %s-w09-1.\nBudget: USD 1.00\nTime: min 100\nGo.\n" % role
           call = dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="tu1", tool_input=dict(subagent_type=profile["prefix"] + role, prompt=brief, name=role + "-w09-1"), transcript_path=os.path.join(lab, "s.jsonl"))
           budget = spawn("PreToolUse Agent budget row", row("PreToolUse", lambda g, h: g.get("matcher") == "Agent|Task" and h.get("args") == ["budget"]), call)
           if budget is not None and budget.returncode != 0:
               errors.append("the budget row exited %d" % budget.returncode)
           # the budget hook recorded the dispatch: the ceiling of the brief (USD 1.00) is in its pending record
-          pending = glob.glob(os.path.join(lab, "__statera__", ".harness", "pending", "*-tu1.json"))
+          pending = glob.glob(os.path.join(lab, profile["store"], ".harness", "pending", "*-tu1.json"))
           print("pending records:", pending, flush=True)
           if len(pending) != 1 or json.load(open(pending[0], encoding="utf-8")).get("B") != 1.0:
               errors.append("the budget row left no pending record with B 1.0 for tu1")
