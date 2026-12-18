@@ -45,6 +45,7 @@
   "scripts/profile.py": "d9562e0ecb03327e2fd25eea1515e7d109a4c220bc59d6c03c57f2b5bdd9446a",
   "scripts/profile.schema.json": "29271257732e666dc7c89c3fe1e56641ab453a3d32cde39d50a9ab9572513ff0",
   "scripts/registry.py": "9477616c1deb4a86397401d3a6be4767ea463fb78d7f6e3fd84a599c8c8ad89a",
+  "scripts/report_check.py": "a85a9d9e3d4a86d2ad8e5268c143353b62a739584f3d1c95c20636b11543ba13",
   "scripts/resume_brief.py": "1955f1de4f64e6c16d2ae0d1a01204c1aeed43c60d593d4b96dceaa508eb7f28",
   "scripts/run_hook.py": "d55f7e3788e20ffe7e835d97b3fa991fad104886ed3e90b73df8f01aa3de987b",
   "scripts/user_words.py": "285c62cba4c2778b824ba77f9d8446c070ac5ed70cc3dab1df3cf4369f4ae28c",
