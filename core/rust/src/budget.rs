@@ -839,7 +839,7 @@ const OPEN_SAFE: i32 = 0x0100 | 0x0004;
 const OPEN_SAFE: i32 = 0o400_000 | 0o4000;
 #[cfg(all(unix, target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
 const OPEN_SAFE: i32 = 0o100_000 | 0o4000;
-#[cfg(not(any(all(unix, any(target_os = "macos", target_os = "ios")), all(unix, target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm")))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm"))))))]
 const OPEN_SAFE: i32 = 0;
 
 /// Opens a regular file that is not reached through a symlink and cannot block (a FIFO is refused).
@@ -2125,21 +2125,24 @@ mod tests {
         std::fs::write(&bin, vec![0u8; usize::try_from(n).unwrap()]).unwrap();
         assert!(n > 0 && load_resume(&root, aid).unwrap().is_none());
         call("a zeroed .bin");
-        // a symlink or a FIFO in place of a resume file is refused: no write through it, no wait
-        let target = dir.join("target");
-        std::fs::write(&target, "keep").unwrap();
-        for ext in ["bin", "json"] {
-            let path = scan_path(&root, aid, ext).unwrap();
-            std::fs::remove_file(&path).unwrap();
-            std::os::unix::fs::symlink(&target, &path).unwrap();
-            call(ext);
-            assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep", "{ext}");
-            assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
-            std::fs::remove_file(&path).unwrap();
-            assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
-            call(ext);
-            std::fs::remove_file(&path).unwrap();
-            call(ext);
+        // a symlink or a FIFO in place of a resume file is refused: no write through it, no wait (Unix: symlinks and FIFOs need it)
+        #[cfg(unix)]
+        {
+            let target = dir.join("target");
+            std::fs::write(&target, "keep").unwrap();
+            for ext in ["bin", "json"] {
+                let path = scan_path(&root, aid, ext).unwrap();
+                std::fs::remove_file(&path).unwrap();
+                std::os::unix::fs::symlink(&target, &path).unwrap();
+                call(ext);
+                assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep", "{ext}");
+                assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
+                std::fs::remove_file(&path).unwrap();
+                assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+                call(ext);
+                std::fs::remove_file(&path).unwrap();
+                call(ext);
+            }
         }
         // a line that is not JSON is skipped, a lone CR ends a line, a last line without a newline waits
         let (a, b, c) = (asst("c1", 10, 0), asst("c2", 10, 0), asst("c3", 5, 0));
