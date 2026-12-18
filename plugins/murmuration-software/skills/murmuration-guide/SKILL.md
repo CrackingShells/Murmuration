@@ -67,7 +67,7 @@ Everything is under the plugin's store folder (`status` prints its path), except
 
 | File | Written by | One line or file is |
 |---|---|---|
-| `harness.jsonl` | the hooks | an event of one agent: `start`, `note` (a budget note sent), `deny` (the git guard: `rule`, `command`, `tool`, ids; the hand-back check's `deny` has `expected` instead), `end`, `handoff`, `warn` |
+| `harness.jsonl` | the hooks | an event of one agent: `start`, `note` (a budget note sent), `deny` (the git guard's and the record guard's: `guard`, `rule`, `command`, `tool`, ids, and the record guard's `path`; the hand-back check's `deny` has `expected` instead), `end`, `handoff`, `warn` |
 | `agents.jsonl` | the SubagentStart hook | one started agent: id, name, role, leaf |
 | `ledger.jsonl` | `ledger_predict`, `ledger_close`, `ledger.py` | a `predict`, `close`, `review`, `restart` or `merge` record. Append-only, capped at 32 MiB (archive it then) |
 | `handbacks/` | the hand-back hook | one file per finished agent: its report, verbatim |
@@ -77,7 +77,10 @@ Everything is under the plugin's store folder (`status` prints its path), except
 | `.murmuration/policy.json` (project root) | you | the policy override (below) |
 
 Nothing here is edited by hand except the override. A wrong record is corrected by a new record, not
-by rewriting a line.
+by rewriting a line. A hook denies an agent's write, append, truncation, move or delete of a `.jsonl` here, of
+`handbacks/` and of `.harness/` (a `Bash` command that names one, or a `Write` or `Edit` of one) and logs the deny
+(`guard: "records"`); reading them is allowed. It reads command text and is no sandbox: a program kept in a
+file, or a path built at run time, is not seen.
 
 ## Reading a drift notice
 
