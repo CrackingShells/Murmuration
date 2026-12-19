@@ -9,7 +9,8 @@ The line is appended in one write, so agents that start together never interleav
 Claude Code writes the subagent's transcript after its SubagentStart hooks have run, and gives the hook no `agent_transcript_path`: at the start the brief is not on disk. The brief is
 read from the dispatch instead: the PreToolUse on the Agent tool keeps the leaf and the name of the brief it sends in `<store>/.harness/briefs/`, the PostToolUse ties that record to the
 agent id the answer names (as the budget hook does for its figures), and the start claims it, by id, else as the one fresh record of its agent type. When several records of the type are
-fresh and unbound and differ, the start cannot tell which is its own: the leaf is then null and the name the agent type's (a wrong leaf is worse than none). A brief read from a transcript
+fresh and unbound and differ, the start cannot tell which is its own: the leaf is then null and the name the agent type's (a wrong leaf is worse than none), and the answer that names
+the agent completes the line later: the line is appended again with the leaf and the name, and readers keep the last line of an id. A brief read from a transcript
 that is already there (a hook run offline, an older Claude Code) fills what the dispatch did not. The `registry_list` MCP tool and the resume brief read the file.
 
 The file is a record for the lead and the humans, not an instruction: nothing in it is written by a model except the name and the leaf path, which come from the brief.
@@ -26,6 +27,7 @@ import handback  # noqa: E402  (a sibling script: the hooks' JSON reader and wri
 
 FILE = "agents.jsonl"
 BRIEFS = "briefs"   # in the harness folder: `<t>-<tool_use_id>.json` per dispatch, and `bound/<agent_id>.json` once the answer has named the agent
+TAIL = 1 << 20   # bytes of the registry's end read to find an agent's line
 TTL = 600   # seconds a dispatch record waits for its start (the budget hook's PENDING_TTL)
 TOOLS = ("Agent", "Task")
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -102,20 +104,23 @@ def dispatch(event):
 
 
 def bind(event):
-    """PostToolUse on the Agent tool: the answer names the new agent (`tool_response.agentId`). The dispatch's record moves to that id, which the start claims; when the agent has started
-    already the record is its own and is dropped."""
+    """PostToolUse on the Agent tool: the answer names the new agent (`tool_response.agentId`). The dispatch's record moves to that id, which the start claims. When the agent has started
+    already (its start saw several unbound records and could not tell its own) the record completes its line instead."""
     resp = event.get("tool_response")
     aid = resp.get("agentId") if isinstance(resp, dict) else None
     root = handback.lab_root(event) if event.get("tool_name") in TOOLS and safe_id(aid) else None
     if not root:
         return None
     import glob
-    started = os.path.exists(os.path.join(handback.harness_dir(root), "%s.registered" % aid))
+    marker = os.path.join(handback.harness_dir(root), "%s.registered" % aid)
     for path in sorted(glob.glob(os.path.join(glob.escape(briefs_dir(root)), "*-%s.json" % use_id(event)))):
         rec = read_record(path)
         try:
-            if rec is not None and not started:
-                put_record(briefs_dir(root, "bound", aid + ".json"), rec)
+            if rec is not None:
+                bound = briefs_dir(root, "bound", aid + ".json")
+                put_record(bound, rec)   # first, so that a start at work now finds it after it has written its line
+                if os.path.exists(marker) and complete(root, aid, rec):
+                    os.unlink(bound)
             os.unlink(path)
         except OSError:
             pass
@@ -187,6 +192,25 @@ def register(event):
     except OSError:
         return None
     line = entry(event, claim(root, event.get("agent_type"), line["id"]))   # only the first start of an agent claims a dispatch: a resumed one would take another agent's
+    text = append_line(root, line)
+    if text:
+        finish(root, line["id"])
+    return text
+
+
+def finish(root, aid):
+    """After a start has written its line: complete it from a record the answer bound meanwhile (the answer came while the start was at work, after the claim had looked)."""
+    path = briefs_dir(root, "bound", aid + ".json")
+    rec = read_record(path)
+    if rec is not None and complete(root, aid, rec):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def append_line(root, line):
+    """Append `line` to the registry in one write; the text written, or None when the file is a link or leaves the store (logged)."""
     text = handback.dumps(line) + "\n"
     path = os.path.join(handback.store_dir(root), FILE)
     try:
@@ -201,6 +225,45 @@ def register(event):
     finally:
         os.close(fd)
     return text
+
+
+def latest(root, aid):
+    """The last registry line of agent `aid` in the last TAIL bytes of the file, or None."""
+    path = os.path.join(handback.store_dir(root), FILE)
+    try:
+        if os.path.islink(path):
+            return None
+        with open(path, "rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - TAIL))
+            data = fh.read(TAIL)
+    except OSError:
+        return None
+    found = None
+    for raw in data.split(b"\n")[1 if size > TAIL else 0:]:
+        try:
+            rec = handback.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and rec.get("id") == aid:
+            found = rec
+    return found
+
+
+def complete(root, aid, rec):
+    """The agent started before its answer named it, so its start could not tell its dispatch: its line has a null leaf and the type's name. Append the line again with what the dispatch says
+    (readers keep the last line of an id). True when the agent has a line (completed or nothing to add), False when it has none yet."""
+    line = latest(root, aid)
+    if line is None:
+        return False
+    fix = {}
+    if isinstance(rec.get("leaf"), str) and rec["leaf"] and not line.get("leaf"):
+        fix["leaf"] = rec["leaf"]
+    if isinstance(rec.get("name"), str) and rec["name"] and isinstance(line.get("name"), str) and line["name"].endswith("-" + aid[:8]) and line["name"] != rec["name"]:
+        fix["name"] = rec["name"]   # a name that ends in the agent's id is the type's, made up by the start
+    if fix:
+        append_line(root, dict(line, **fix))
+    return True
 
 
 def _utf8_stdio():
@@ -311,11 +374,33 @@ def selftest():
         sent("t7", "Your name is author-d7.\nleaf: /w/seven\n")
         began("d6")
         assert last()["d6"][1] is None and len(left()) == 2, (last()["d6"], left())
-        answered("t6", "d6")
+        answered("t6", "d6")   # the answer completes the line of the agent that has started
         answered("t7", "d7")
-        assert left() == ["bound/d7.json"], left()   # d6 had started: its record is dropped; d7 waits for its start
+        assert last()["d6"] == ("author-d6", "/w/six") and sum(x["id"] == "d6" for x in lines()) == 2 and left() == ["bound/d7.json"], (last()["d6"], left())   # d7 waits for its start
         began("d7")
         assert last()["d7"] == ("author-d7", "/w/seven") and left() == [], (last()["d7"], left())
+        # the order of a live run: both dispatches, the start of the first, its answer, the start of the second, its answer
+        sent("t20", "Your name is impl-one.\nleaf: /w/one-e\n")
+        sent("t21", "Your name is impl-two.\nleaf: /w/two-e\n")
+        began("e1")
+        answered("t20", "e1")
+        began("e2")
+        answered("t21", "e2")
+        assert (last()["e1"], last()["e2"]) == (("impl-one", "/w/one-e"), ("impl-two", "/w/two-e")), (last()["e1"], last()["e2"])
+        assert [x["id"] for x in lines()].count("e1") == 2 and [x["id"] for x in lines()].count("e2") == 1 and left() == [], (lines()[-4:], left())
+        done = [x for x in lines() if x["id"] == "e1"]
+        assert done[0]["ts"] == done[1]["ts"] and done[0]["role"] == done[1]["role"], done   # the completing line keeps the time and the role of the start
+        answered("t20", "e1")   # an answer heard twice adds nothing
+        assert [x["id"] for x in lines()].count("e1") == 2, lines()
+        # the answer between a start's marker and its line: it binds, the start finishes its line from it
+        open(os.path.join(tmp, store, handback.HARNESS, "e3.registered"), "w", encoding="utf-8", newline="\n").close()
+        sent("t22", "Your name is impl-three.\nleaf: /w/three-e\n")
+        answered("t22", "e3")
+        assert left() == ["bound/e3.json"], left()
+        root = os.path.realpath(tmp)
+        append_line(root, dict(id="e3", name="murmuration-x-implementer-e3", role="implementer", leaf=None, ts="2026-01-01T00:00:00+00:00"))
+        finish(root, "e3")
+        assert last()["e3"] == ("impl-three", "/w/three-e") and left() == [], (last()["e3"], left())
         # two at once that say the same: the start takes it, whichever it is
         sent("t8", "leaf: /w/same\n")
         sent("t9", "leaf: /w/same\n")

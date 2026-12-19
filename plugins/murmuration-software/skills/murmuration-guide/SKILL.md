@@ -68,7 +68,7 @@ Everything is under the plugin's store folder (`status` prints its path), except
 | File | Written by | One line or file is |
 |---|---|---|
 | `harness.jsonl` | the hooks | an event of one agent: `start`, `note` (a budget note sent), `deny` (the git guard's and the record guard's: `guard`, `rule`, `command`, `tool`, ids, and the record guard's `path`; the hand-back check's `deny` has `expected` instead), `end`, `handoff`, `warn` |
-| `agents.jsonl` | the SubagentStart hook | one started agent: id, name, role, leaf |
+| `agents.jsonl` | the SubagentStart hook | one started agent: id, name, role, leaf (a line may come again with the leaf and name added: the last line of an id counts) |
 | `ledger.jsonl` | `ledger_predict`, `ledger_close`, `ledger.py` | a `predict`, `close`, `review`, `restart` or `merge` record. Append-only, capped at 32 MiB (archive it then) |
 | `handbacks/` | the hand-back hook | one file per finished agent: its report, verbatim |
 | `leaves.jsonl` | `/leaf` (murmuration-software only) | a leaf's worktree, branch and target dir when created (`new`) and removed (`done`) |

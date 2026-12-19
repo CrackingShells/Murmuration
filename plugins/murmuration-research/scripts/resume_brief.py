@@ -63,15 +63,15 @@ def read_registry(root, store):
             data = fh.read(REGISTRY_TAIL)
     except OSError:
         return []
-    out = []
+    out = {}   # the last line of an id wins (the registry completes a line by appending it again), at the place of its first
     for raw in data.split(b"\n")[1 if size > REGISTRY_TAIL else 0:]:
         try:
             rec = json.loads(raw.decode("utf-8"))
         except ValueError:
             continue
         if isinstance(rec, dict) and isinstance(rec.get("id"), str):
-            out.append(rec)
-    return out
+            out[rec["id"]] = rec
+    return list(out.values())
 
 
 def registry_partial(root, store):
@@ -288,7 +288,7 @@ def selftest_software():
                dict(id="a2", name="reviewer-1", role="reviewer", leaf="camp/a", ts="2026-12-17T10:01:00+09:00"),
                dict(id="a3", name="reviewer-2", role="reviewer", leaf=None, ts="2026-12-17T10:02:00+09:00"),
                dict(id="a4", name="reviewer-3", role="reviewer", leaf=None, ts="2026-12-17T10:03:00+09:00")]
-        put(os.path.join(lab, store, "agents.jsonl"), "\n".join(json.dumps(r) for r in reg) + "\nnot json\n")
+        put(os.path.join(lab, store, "agents.jsonl"), "\n".join(json.dumps(r) for r in reg + [dict(reg[0], leaf="camp/b")]) + "\nnot json\n")
         put(os.path.join(lab, store, "handbacks", "reviewer-1.md"), section("a2", "reviewer-1", "x:reviewer", "looked at it.\n\nverdict: ACCEPT\n"), True)
         put(os.path.join(lab, store, "handbacks", "reviewer-2.md"), section("a3", "reviewer-2", "x:reviewer", "I looked at it and it seems fine.\n"), True)
         os.chdir(tmp)
