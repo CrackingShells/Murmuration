@@ -66,7 +66,7 @@ Python 3 is needed either way.
   over uncommitted changes, `git rebase -x` without `env -u GIT_DIR -u GIT_WORK_TREE`, `git config` writes, and `git push` from a subagent. It reads the command as a shell would (quotes, `${IFS}`,
   wrappers, `sh -c`, functions, aliases) and asks `git status --porcelain` about the tree, with 4 s per question and 6 s in all: a probe that fails or times out denies the command and the
   deny says so. It acts on this plugin's agents and on unprefixed built-ins, not on another family's `x:y` agent types; with no readable profile it acts on every agent.
-- The registry (SubagentStart) appends one line per agent to `__opificium__/agents.jsonl` and never writes through a link. A `leaf_report` role is blocked once at hand-back when the file named by
+- The registry (SubagentStart) appends one line per agent to `__opificium__/agents.jsonl` and never writes through a link. It takes the leaf and the name from the dispatch (the Agent call's brief, kept by a PreToolUse and a PostToolUse hook on the Agent tool), because Claude Code writes the agent's transcript only after the start hooks have run. A `leaf_report` role is blocked once at hand-back when the file named by
   the brief's `report:` line is missing, empty or not a regular file inside the project; with no usable `report:` line it is let through and `harness.jsonl` records `leaf_report_unchecked`.
 - Out of scope: PowerShell (a command run by `pwsh` or `powershell` is read only for the word `git`, as for any other interpreter), scripts that call git (`bash x.sh`, `make`) and remote shells.
 
