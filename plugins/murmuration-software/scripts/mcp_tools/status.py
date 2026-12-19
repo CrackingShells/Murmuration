@@ -11,6 +11,7 @@ MAX_ENTRIES = 5000        # directory entries looked at
 MAX_TEXT = 200            # characters of a name or a type
 MAX_STATE = 1 << 16       # bytes of one state file
 LOG_TAIL = 1 << 18        # bytes read from the end of the log
+SCAN = ".scan.json"       # the budget hook's `<agent>.scan.json` (its read offset and open requests) lives in the same folder: it is no agent state
 
 TOOL = {
     "name": "status",
@@ -24,7 +25,7 @@ TOOL = {
 
 
 def read_states(folder, ctx, lab):
-    """({agent_id: state}, truncated, skipped): the `<agent_id>.json` files of the folder, at most MAX_AGENTS. A file whose realpath leaves the lab is not read (skipped counts them); one that is not a
+    """({agent_id: state}, truncated, skipped): the `<agent_id>.json` files of the folder (not the budget hook's `<agent_id>.scan.json`, which is no state and can pass MAX_STATE), at most MAX_AGENTS. A file whose realpath leaves the lab is not read (skipped counts them); one that is not a
     regular file, or is over MAX_STATE, raises ProfileError; one that is not a JSON object is left out."""
     found, truncated, skipped = {}, False, 0
     try:
@@ -33,7 +34,7 @@ def read_states(folder, ctx, lab):
     except OSError:
         return found, truncated, skipped
     truncated = len(entries) > MAX_ENTRIES
-    for n in sorted(n for n in entries[:MAX_ENTRIES] if n.endswith(".json")):
+    for n in sorted(n for n in entries[:MAX_ENTRIES] if n.endswith(".json") and not n.endswith(SCAN)):
         if len(found) >= MAX_AGENTS:
             return found, True, skipped
         path = os.path.join(folder, n)

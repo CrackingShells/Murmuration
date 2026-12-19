@@ -493,6 +493,7 @@ def selftest():
         harness = os.path.join(proj, "__demo__", ".harness")
         put(os.path.join(harness, "a1.json"), json.dumps({"role": "worker", "B": 2.0, "T": 15.0, "acc": 61.5, "run_open": False}))
         put(os.path.join(harness, "a2.json"), "{broken")
+        put(os.path.join(harness, "a1.scan.json"), json.dumps({"off": 7, "pad": "x" * (1 << 17)}))   # the budget hook's scan file beside the state: over the state cap, and no agent of its own
         put(os.path.join(harness, "a1.lock"), "")
         put(os.path.join(proj, "__demo__", "harness.jsonl"), "\n".join([
             "not json", json.dumps({"event": "start", "agent_id": "a1", "name": "worker-1", "type": "demo:worker", "t": "2026-12-17T10:00:00+09:00"}),
