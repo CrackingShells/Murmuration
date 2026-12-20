@@ -70,8 +70,8 @@ and label must both match). Software differs in three ways:
 
 ## Script steps
 
-These steps have no MCP tool; why, once, is in the `murmuration-guide` skill ("Tool or script").
-Every other step of this skill is a tool or the agents' own work.
+These steps have no MCP tool (the `murmuration-guide` skill, "Tool or script", says why). Every
+other step of this skill is a tool or the agents' own work.
 
 | Step | Command | Described in |
 |:--|:--|:--|

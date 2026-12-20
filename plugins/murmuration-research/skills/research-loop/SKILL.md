@@ -231,8 +231,8 @@ the roles `explorer`, `author`, `reproducer` and `proof-adversary`. Keep the lev
 
 ## Script steps
 
-Every step that has an MCP tool goes through it; why the steps below are not tools is said once, in
-the `murmuration-guide` skill ("Tool or script"). They are slash commands the person or the PI runs.
+These steps have no MCP tool (the `murmuration-guide` skill, "Tool or script", says why). They are
+slash commands the person or the PI runs.
 
 | Step | Command | Described in |
 |:--|:--|:--|

@@ -85,7 +85,7 @@ settings files still wait for your approval.
 
 ## MCP server
 
-The plugin ships an MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration-research`. Its tools: `status` (spend per agent from the budget hook's records, the last prediction against its actuals, the policy keys the project overrides), `policy_show` (the merged policy with sources), `registry_list` (the agents started, with their leaf), `cost_predict` (the cost model's prediction for a topology), and `ledger_predict` and `ledger_close` (record a wave's prediction, then close it on the actual spend). The two ledger tools append to the prediction ledger; the others write nothing, and the hooks stay the only thing that pushes notices. Which tool serves which purpose, and why the few remaining steps are slash commands, is the `murmuration-guide` skill.
+The plugin ships an MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration-research`. Its tools: `status` (spend per agent from the budget hook's records, the last prediction against its actuals, the policy keys the project overrides), `policy_show` (the merged policy with sources), `registry_list` (the agents started, with their leaf), `cost_predict` (the cost model's prediction for a topology), and `ledger_predict` and `ledger_close` (record a wave's prediction, then close it on the actual spend). The two ledger tools append to the prediction ledger; the others write nothing, and the hooks stay the only thing that pushes notices. Which tool serves which purpose, and why a few steps are slash commands, is in the `murmuration-guide` skill.
 
 Each host reads its own file, and the two files differ on purpose:
 

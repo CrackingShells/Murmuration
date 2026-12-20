@@ -13,17 +13,15 @@ to use them. The tools belong to the plugin's own MCP server, the one named afte
 
 ## Tool or script
 
-Every step that has a tool goes through the tool, also when a shell is at hand. The tool reads the
-merged policy and finds the lab as the hooks do, checks its arguments against its schema, and
-returns a structured result; the scripts under `${CLAUDE_PLUGIN_ROOT}/scripts/` back the tools and
-the hooks, and running one for a step a tool covers skips those checks. So this guide gives no shell
-command for a step in the table below.
+Every step that has a tool goes through the tool, even when a shell is at hand. The tool reads the
+merged policy, finds the lab as the hooks do, checks its arguments against its schema and returns a
+structured result. The scripts under `${CLAUDE_PLUGIN_ROOT}/scripts/` back the tools and the hooks;
+running one for a step a tool covers skips those checks.
 
-A step is a script only when the server has no tool for it. The server is read-only apart from the
-two ledger tools, by design, so steps that create or remove git worktrees and branches, or write a
-note file and print a command for the person, are the plugin's scripts or slash commands. A record
-no tool files yet is a script until one does. Each loop skill lists its script steps, with the
-command, in one table.
+A step is a script only when the server has no tool for it. The server writes nothing but the two
+ledger tools' records, so creating or removing git worktrees and branches, writing a note file,
+printing a command for the person, and filing a record no tool files are the plugin's scripts or
+slash commands. Each loop skill lists its script steps, with the command, in one table.
 
 ## The tools, by purpose
 
