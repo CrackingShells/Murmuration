@@ -31,8 +31,14 @@ research plugin, a roadmap level in the software plugin.
 Do this once per level, so that the cost model is checked against what the level really cost.
 
 1. Before dispatching, call the MCP server's `ledger_predict` with the planned topology: one session
-   per agent and role, labelled by its dispatch name, with the roles as the plugin names them
-   (`calibrated_as` resolves each to a calibration). `prices` are USD per million tokens.
+   per agent and role, with the roles as the plugin names them (`calibrated_as` resolves each to a
+   calibration). `prices` are USD per million tokens. Label each session so that `ledger_close` can
+   find its agent: an agent answers a session when its role is the session's `role` **and** the label
+   is its leaf (the `leaf:` line of its brief, which the registry keeps: write the path as it is there
+   or its last component, the leaf's slug), its dispatch name (`Your name is ...`), its type or the type after the prefix. A leaf's implementer and reviewer share the leaf and
+   differ in role, so each takes its own session; a role-only session (no label) takes any agent of
+   that role; an agent of another role never takes a label. A session no agent answers is a
+   `missing_agent`; an agent no session names is `unpredicted`, and its spend is reported apart.
 2. Keep the level id and the returned `id` in the level's notes.
 3. After the level is closed, call `ledger_close` with the level id.
 4. A drift notice means the actual spend left the predicted interval. Handle it as the loop skill
@@ -42,7 +48,7 @@ Do this once per level, so that the cost model is checked against what the level
    reason to measure that role, not to adjust the prediction.
 
 ```json ledger_predict
-{"level": "<level id>", "topology": {"sessions": [{"role": "<role>", "label": "<dispatch name>", "n": 40}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
+{"level": "<level id>", "topology": {"sessions": [{"role": "<role>", "label": "<leaf or dispatch name>", "n": 40}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
 ```
 
 ```json ledger_close
@@ -67,8 +73,8 @@ Everything is under the plugin's store folder (`status` prints its path), except
 
 | File | Written by | One line or file is |
 |---|---|---|
-| `harness.jsonl` | the hooks | an event of one agent: `start`, `note` (a budget note sent), `deny` (the git guard), `end`, `handoff`, `warn` |
-| `agents.jsonl` | the SubagentStart hook | one started agent: id, name, role, leaf |
+| `harness.jsonl` | the hooks | an event of one agent: `start`, `note` (a budget note sent), `deny` (the git guard's and the record guard's: `guard`, `rule`, `command`, `tool`, ids, and the record guard's `path`; the hand-back check's `deny` has `expected` instead), `end`, `handoff`, `warn` |
+| `agents.jsonl` | the SubagentStart hook | one started agent: id, name, role, leaf (a line may come again with the leaf and name added: the last line of an id counts) |
 | `ledger.jsonl` | `ledger_predict`, `ledger_close`, `ledger.py` | a `predict`, `close`, `review`, `restart` or `merge` record. Append-only, capped at 32 MiB (archive it then) |
 | `handbacks/` | the hand-back hook | one file per finished agent: its report, verbatim |
 | `leaves.jsonl` | `/leaf` (murmuration-software only) | a leaf's worktree, branch and target dir when created (`new`) and removed (`done`) |
@@ -77,7 +83,10 @@ Everything is under the plugin's store folder (`status` prints its path), except
 | `.murmuration/policy.json` (project root) | you | the policy override (below) |
 
 Nothing here is edited by hand except the override. A wrong record is corrected by a new record, not
-by rewriting a line.
+by rewriting a line. A hook denies an agent's write, append, truncation, move or delete of a `.jsonl` here, of
+`handbacks/` and of `.harness/` (a `Bash` command that names one, or a `Write` or `Edit` of one) and logs the deny
+(`guard: "records"`); reading them is allowed. It reads command text and is no sandbox: a program kept in a
+file, or a path built at run time, is not seen.
 
 ## Reading a drift notice
 

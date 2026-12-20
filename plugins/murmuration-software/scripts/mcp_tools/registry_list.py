@@ -1,4 +1,4 @@
-"""registry_list: the agents the SubagentStart hook registered in the lab (`<store>/agents.jsonl`), newest last. Reads that file, never writes, never creates a folder."""
+"""registry_list: the agents the SubagentStart hook registered in the lab (`<store>/agents.jsonl`), newest last (the last line of an id counts: the hook completes a line by appending it again). Reads that file, never writes, never creates a folder."""
 import json
 import os
 
@@ -62,14 +62,15 @@ def call(args, ctx):
         return out
     data, cut = read_tail(path)
     lines = data.split(b"\n")
-    found = []
+    kept = {}   # the last line of an id wins (the registry completes a line by appending it again), at the place of its first
     for raw in lines[1:] if cut else lines:   # the first line of a tail may be half a line
         try:
             rec = json.loads(raw.decode("utf-8"))
         except ValueError:
             continue
         if isinstance(rec, dict) and isinstance(rec.get("id"), str):
-            found.append({"id": text(rec["id"]), "name": text(rec.get("name")), "role": text(rec.get("role")), "leaf": text(rec.get("leaf")), "ts": text(rec.get("ts"))})
+            kept[rec["id"]] = {"id": text(rec["id"]), "name": text(rec.get("name")), "role": text(rec.get("role")), "leaf": text(rec.get("leaf")), "ts": text(rec.get("ts"))}
+    found = list(kept.values())
     if role is not None:
         found = [a for a in found if a["role"] == role]
     out["count"], out["truncated"], out["agents"] = len(found), cut or len(found) > limit, found[-limit:]

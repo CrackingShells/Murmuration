@@ -23,7 +23,8 @@ The interval is never widened, narrowed or tuned here; the v0 interval assumes f
 
 Actuals are USD only (the spend state holds no token flows): per agent, the last `used` of each run of the agent after the prediction in `<store>/harness.jsonl`.
 Sessions the hooks do not track (the lead's own, `tracked: false`, and role `main`) are left out of the comparison and listed in `excluded` with the reason: the interval compared is the sum of the tracked
-sessions' own bounds (`compared`), and equals the model's interval when every session is tracked. The decision compares only the agents a predicted session matches. Spend of an agent no session matches
+sessions' own bounds (`compared`), and equals the model's interval when every session is tracked. The decision compares only the agents a predicted session matches: an agent matches a session when its role equals the session's role AND the session's label is its leaf (from the registry's
+`agents.jsonl`, joined by agent id; the path or its last component, the slug), its name, its type or the type after the prefix (a session with no label is labelled by its role). A leaf's implementer and reviewer therefore take their own sessions. Spend of an agent no session matches
 is reported on its own (`unpredicted_usd`, `unpredicted_agents`), never added to the actual and never attributed to a parameter. A tracked session no agent matches is a `missing_agent`; an agent still running at
 close makes the close `partial`. Interval edges are inclusive. The model's name and digest are compared again at close: when the model changed since the prediction, the inside or outside call stands (the
 stored interval) but no attribution or advice is given. A prediction with no planned session has no interval and so no verdict (`inside` null).
@@ -328,8 +329,8 @@ def label(session):
 
 
 def predict_level(path, level, topology, policy, prices, at=None):
-    """Run the model the policy selects, file the `predict` record and return it. `topology` is cost_model's, and each session may add `label` (what an agent is called: a profile role, a name or a type; default
-    the model's role) and `tracked` (False for a session the spend hooks do not see; default: False for role `main`)."""
+    """Run the model the policy selects, file the `predict` record and return it. `topology` is cost_model's, and each session may add `label` (what the agent is called: its leaf, its name, its type or the type after the prefix; default
+    the session's role; the agent must also be of the session's role to match) and `tracked` (False for a session the spend hooks do not see; default: False for role `main`)."""
     import cost_model
     if not isinstance(level, str) or not LEVEL.match(level):
         raise LedgerError("level must match %s" % LEVEL.pattern)
@@ -385,8 +386,29 @@ def role_of(store, aid):
     return st.get("role") if isinstance(st, dict) and isinstance(st.get("role"), str) else None
 
 
+def leaves_of(store):
+    """{agent_id: leaf} from `<store>/agents.jsonl`, the registry's file: the last line of an id counts (the registry completes a line by appending it again). {} when the file is missing or unreadable.
+    The spend log carries no leaf; the registry is where the brief's `leaf:` line is kept."""
+    path = os.path.join(store, "agents.jsonl")
+    if not os.path.lexists(path):
+        return {}
+    try:
+        data = profile_mod.read_capped(path, CAP)
+    except profile_mod.ProfileError:
+        return {}
+    out = {}
+    for raw in data.split(b"\n"):
+        try:
+            r = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            continue
+        if isinstance(r, dict) and isinstance(r.get("id"), str):
+            out[r["id"]] = r["leaf"] if isinstance(r.get("leaf"), str) and r["leaf"] else None
+    return out
+
+
 def actuals(store, since, agents=None):
-    """[{agent_id, name, type, role, usd, runs, running}] for the agents the log shows after `since` (an ISO time); `running` is an agent whose last event since then is not an `end`: its spend is partial. An agent's spend is the sum, over its runs (a `start` begins one) that began at or after
+    """[{agent_id, name, type, role, leaf, usd, runs, running}] for the agents the log shows after `since` (an ISO time); `running` is an agent whose last event since then is not an `end`: its spend is partial. An agent's spend is the sum, over its runs (a `start` begins one) that began at or after
     `since`, of the last `used` recorded in the run. `agents` limits it to those ids; one with no run after `since` comes back with usd 0 and runs 0. Sorted by first start."""
     t0 = when(since)
     recs, _ = read_log(store)
@@ -405,37 +427,52 @@ def actuals(store, since, agents=None):
             a["runs"][-1]["used"] = r["used"]
         if a["runs"] and when(r["t"]) >= t0:
             a["last"] = r.get("event")
-    out = []
+    out, leaf = [], leaves_of(store)
     for aid, a in runs.items():
         if (agents is not None and aid not in agents) or (agents is None and not a["runs"]):
             continue
-        out.append({"agent_id": aid, "name": a["name"], "type": a["type"], "role": role_of(store, aid), "usd": round(sum(x["used"] for x in a["runs"]), 6), "runs": len(a["runs"]),
+        out.append({"agent_id": aid, "name": a["name"], "type": a["type"], "role": role_of(store, aid), "leaf": leaf.get(aid), "usd": round(sum(x["used"] for x in a["runs"]), 6), "runs": len(a["runs"]),
                     "running": bool(a["runs"]) and a["last"] != "end", "first": a["runs"][0]["t"] if a["runs"] else ""})
     for aid in sorted((agents or set()) - {x["agent_id"] for x in out}):
-        out.append({"agent_id": aid, "name": None, "type": None, "role": None, "usd": 0.0, "runs": 0, "running": False, "first": ""})
+        out.append({"agent_id": aid, "name": None, "type": None, "role": None, "leaf": leaf.get(aid), "usd": 0.0, "runs": 0, "running": False, "first": ""})
     out.sort(key=lambda x: (x["first"], x["agent_id"]))
     for x in out:
         del x["first"]
     return out
 
 
+def agent_role(agent):
+    """The role of an agent record: the spend state's `role`, else the type after the plugin's prefix (`x:implementer` is `implementer`; `Explore` is `Explore`)."""
+    return agent.get("role") or (agent.get("type") or "").split(":")[-1] or None
+
+
 def names_of(agent):
-    t = agent.get("type") or ""
-    return {x for x in (agent.get("role"), agent.get("name"), t, t.split(":")[-1]) if x}
+    """What a label may call an agent: its leaf (from the registry) as written, or the leaf's last path component (its slug: `leaf.py` names a leaf's worktree by it), its name, its type, or the type
+    after the prefix."""
+    t, leaf = agent.get("type") or "", agent.get("leaf") or ""
+    slug = leaf.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    return {x for x in (leaf, slug, agent.get("name"), t, t.split(":")[-1]) if x}
 
 
-def match_agents(labels, agents):
-    """(missing, matched, unpredicted): each label takes the first unclaimed agent that answers to it (its role, name, type or the type after the prefix). Labels left over are `missing` (names), the agents
-    that took one are `matched` (records) and the agents left over are `unpredicted` (records)."""
+def answers(session, agent):
+    """A predicted session `(role, label)` is answered by an agent of that role the label calls: the role AND (the label is the role, or one of `names_of`). The role alone is too coarse (a
+    leaf's implementer and its reviewer share the leaf); the label alone is too loose (an agent of another role could claim it)."""
+    role, lb = session
+    return agent_role(agent) == role and (lb == role or lb in names_of(agent))
+
+
+def match_agents(sessions, agents):
+    """(missing, matched, unpredicted): each session `(role, label)` takes the first unclaimed agent that answers to it (see `answers`). Labels left over are `missing` (names), the agents that took
+    one are `matched` (records) and the agents left over are `unpredicted` (records)."""
     free = list(agents)
     missing, matched = [], []
-    for lb in labels:
-        hit = next((a for a in free if lb in names_of(a)), None)
+    for session in sessions:
+        hit = next((a for a in free if answers(session, a)), None)
         if hit:
             free.remove(hit)
             matched.append(hit)
         else:
-            missing.append(lb)
+            missing.append(session[1])
     return missing, matched, free
 
 
@@ -445,7 +482,7 @@ def evaluate(pred, agents):
     attributed to a parameter. Edges are inclusive. `partial_agents` are matched agents still running, `partial` is any of those or a predicted agent that is missing (the actual is a lower bound). `miss` is None
     inside or without an interval, else {side: above|below, usd: distance to the nearest edge}."""
     iv = pred["compared"]["interval"]
-    missing, matched, unpredicted = match_agents(pred["compared"]["sessions"], agents)
+    missing, matched, unpredicted = match_agents([(p["role"], p["label"]) for p in pred["prediction"]["per_session"] if p["tracked"]], agents)
     actual = sum(a["usd"] for a in matched)
     if not finite(actual) or actual < 0:
         raise LedgerError("the actual cost must be a finite number >= 0, got %r" % (actual,))
@@ -877,7 +914,7 @@ def selftest():
         store = os.path.join(tmp, "store")
         os.makedirs(store)
         path = ledger_path(store)
-        topo = {"sessions": [{"role": "main", "n": 30}, {"role": "general-purpose", "n": 40, "label": "implementer"}, {"role": "spec-verifier", "n": 20, "label": "reviewer"}]}
+        topo = {"sessions": [{"role": "main", "n": 30}, {"role": "implementer", "n": 40}, {"role": "reviewer", "n": 20}]}
 
         # predict: the model's output as it is, name and version, the policy with its sources, the interval untouched
         p = predict_level(path, "L1", topo, policy, prices, at=iso(0))
@@ -885,7 +922,7 @@ def selftest():
         assert p["model"] == "cache_rule_v0" and p["model_version"].startswith("cache_rule_v0+sha256:") and p["policy"] == policy and all("source" in v for v in p["policy"].values())
         assert p["prediction"]["interval"] == list(want.interval) and p["prediction"]["total"]["usd"] == want.total["usd"], "the interval is recorded as the model gave it"
         sel = [s for s in p["prediction"]["per_session"] if s["tracked"]]
-        assert [s["role"] for s in sel] == ["general-purpose", "spec-verifier"] and p["compared"]["sessions"] == ["implementer", "reviewer"]
+        assert [s["role"] for s in sel] == ["implementer", "reviewer"] and [s["calibrated_as"] for s in sel] == ["general-purpose", "spec-verifier"] and p["compared"]["sessions"] == ["implementer", "reviewer"]
         lo, hi = p["compared"]["interval"]
         assert abs(lo - sum(s["usd_low"] for s in sel)) < 1e-12 and abs(hi - sum(s["usd_high"] for s in sel)) < 1e-12 and hi < p["prediction"]["interval"][1] and lo > 0, "compared = the tracked sessions' own bounds"
         fails(predict_level, path, "L1", topo, policy, prices, match="already predicted")
@@ -963,21 +1000,21 @@ def selftest():
         assert c3["inside"] is False and c3["drift"]["side"] == "below" and c3["drift"]["channel"] == "ledger" and c3["notice"] is None and c3["actual"]["usd"] == 0.0 and c3["partial"], c3
         assert brief_notice(path) == c3["drift"]["text"]
         # a later close inside ends the brief notice
-        predict_level(path, "L4", {"sessions": [{"role": "general-purpose", "n": 40, "label": "implementer"}]}, policy, prices, at=iso(600))
+        predict_level(path, "L4", {"sessions": [{"role": "implementer", "n": 40}]}, policy, prices, at=iso(600))
         l4 = read(path)[0][-1]
         run_agent(store, "d1", "impl-4", "x:implementer", 610, [(l4["compared"]["interval"][0] + l4["compared"]["interval"][1]) / 2])
         c4 = close_level(path, store, "L4", PROFILE, at=iso(700))
         assert c4["inside"] is True and brief_notice(path) == "" and last_pair(read(path)[0])["inside"] is True
         # a session predicted through an unmeasured proxy: the record keeps the mapping and its label, and the drift notice says it is a reason to measure, not to tune
-        predict_level(path, "L12", {"sessions": [{"role": "scout", "n": 40, "label": "implementer"}]}, policy, prices, at=iso(1300))
+        predict_level(path, "L12", {"sessions": [{"role": "scout", "n": 40, "label": "impl-12"}]}, policy, prices, at=iso(1300))
         l12 = read(path)[0][-1]
         assert l12["calibration"]["scout"]["basis"] == "unmeasured" and l12["calibration"]["scout"]["value"] == "Plan" and l12["prediction"]["per_session"][0]["calibrated_as"] == "Plan"
-        run_agent(store, "e12", "impl-12", "x:implementer", 1310, [l12["compared"]["interval"][1] * 3])
+        run_agent(store, "e12", "impl-12", "x:scout", 1310, [l12["compared"]["interval"][1] * 3])
         c12 = close_level(path, store, "L12", PROFILE, at=iso(1320))
-        assert c12["inside"] is False and "unmeasured proxies: implementer (as Plan)" in c12["drift"]["text"] and "not to tune" in c12["drift"]["text"], c12["drift"]["text"]
+        assert c12["inside"] is False and "unmeasured proxies: impl-12 (as Plan)" in c12["drift"]["text"] and "not to tune" in c12["drift"]["text"], c12["drift"]["text"]
         assert "unmeasured proxies" not in c3["drift"]["text"], "a session predicted as a measured role carries no proxy sentence"
         # the verifier's case: one predicted implementer inside the interval, an unrelated Explore agent at twice the high edge: the close is inside, the other spend is reported on its own
-        predict_level(path, "L8", {"sessions": [{"role": "general-purpose", "n": 40, "label": "implementer"}]}, policy, prices, at=iso(1400))
+        predict_level(path, "L8", {"sessions": [{"role": "implementer", "n": 40}]}, policy, prices, at=iso(1400))
         l8 = last(read(path)[0], "predict", "L8")
         mid8 = (l8["compared"]["interval"][0] + l8["compared"]["interval"][1]) / 2
         run_agent(store, "g1", "impl-8", "x:implementer", 1410, [mid8])
@@ -987,7 +1024,7 @@ def selftest():
         assert abs(sum(a["usd"] for a in c8["actual"]["per_agent"] if a["agent_id"] == "g1") - mid8) < 1e-5 and c8["partial_agents"] == [] and not c8["partial"], "the unpredicted agent is not the comparison's"
         assert len(Prov.filed) == 1, "no notice for a close inside"
         # an outside close with unpredicted spend: attribution is of the matched spend, the unpredicted spend has its own sentence; a matched agent still running is partial and the close says so
-        predict_level(path, "L9", {"sessions": [{"role": "general-purpose", "n": 40, "label": "implementer"}]}, policy, prices, at=iso(1600))
+        predict_level(path, "L9", {"sessions": [{"role": "implementer", "n": 40}]}, policy, prices, at=iso(1600))
         l9 = last(read(path)[0], "predict", "L9")
         run_agent(store, "h1", "impl-9", "x:implementer", 1610, [3 * l9["compared"]["interval"][1]], end=False)
         run_agent(store, "h2", "scout-9", "Explore", 1620, [10.0])
@@ -997,8 +1034,57 @@ def selftest():
         assert "Unpredicted spend, reported apart and not in the actual or the attribution: USD 10.00 by h2" in t9 and "still running at close" in t9 and "h1" in t9 and any("still running" in n for n in c9["notes"]), t9
         assert c9["drift"]["parameter"] in ("P0", "L", "delta", "y") and len(Prov.filed) == 2
 
+        # the key: the session's role AND (leaf | name | type). The leaf comes from the registry's file by agent id, the last line of an id counting
+        with open(os.path.join(store, "agents.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+            for r in ({"id": "k1", "leaf": None}, {"id": "k2", "leaf": "/w/leaf-a"}, {"id": "k3", "leaf": "/w/leaf-a"}, {"id": "k4", "leaf": "/w/leaf-b"}, {"id": "k1", "leaf": "/w/leaf-a"}, {"id": "k5", "leaf": "/w/leaf-b"}):
+                fh.write(json.dumps(r) + "\n")
+            fh.write("not json\n")
+        assert leaves_of(store) == {"k1": "/w/leaf-a", "k2": "/w/leaf-a", "k3": "/w/leaf-a", "k4": "/w/leaf-b", "k5": "/w/leaf-b"}, leaves_of(store)
+        # a leaf label matches; a leaf shared by an implementer and a reviewer gives each its own session, whatever the order the agents ran in
+        predict_level(path, "K1", {"sessions": [{"role": "implementer", "n": 40, "label": "/w/leaf-a"}, {"role": "reviewer", "n": 20, "label": "/w/leaf-a"}]}, policy, prices, at=iso(2000))
+        run_agent(store, "k2", "rev-a", "x:reviewer", 2010, [0.5])
+        run_agent(store, "k1", "impl-a", "x:implementer", 2020, [1.5])
+        run_agent(store, "k4", "impl-b", "x:implementer", 2030, [0.25])   # another leaf's implementer: no session names it
+        ck1 = close_level(path, store, "K1", PROFILE, agents=["k1", "k2", "k4"], at=iso(2100))
+        assert ck1["missing_agents"] == [] and ck1["unpredicted_agents"] == ["k4"] and abs(ck1["actual"]["usd"] - 2.0) < 1e-9 and abs(ck1["unpredicted_usd"] - 0.25) < 1e-9, ck1
+        assert {a["agent_id"]: a["leaf"] for a in ck1["actual"]["per_agent"]} == {"k1": "/w/leaf-a", "k2": "/w/leaf-a", "k4": "/w/leaf-b"}
+        pk = last(read(path)[0], "predict", "K1")
+        one = lambda sessions, got: match_agents(sessions, got)[1]   # noqa: E731
+        reviewer, implementer = dict(ag(1, "x:reviewer", "k2"), leaf="/w/leaf-a"), dict(ag(1, "x:implementer", "k1"), leaf="/w/leaf-a")
+        assert [a["agent_id"] for a in one([("implementer", "/w/leaf-a"), ("reviewer", "/w/leaf-a")], [reviewer, implementer])] == ["k1", "k2"], "each session takes the agent of its own role"
+        # a role mismatch no longer matches: a reviewer of the leaf does not answer the leaf's implementer session, nor an implementer a reviewer session
+        predict_level(path, "K2", {"sessions": [{"role": "implementer", "n": 40, "label": "/w/leaf-b"}]}, policy, prices, at=iso(2200))
+        run_agent(store, "k5", "rev-b", "x:reviewer", 2210, [0.75])
+        ck2 = close_level(path, store, "K2", PROFILE, agents=["k5"], at=iso(2300))
+        assert ck2["missing_agents"] == ["/w/leaf-b"] and ck2["unpredicted_agents"] == ["k5"] and ck2["actual"]["usd"] == 0.0 and ck2["partial"], ck2
+        assert match_agents([("implementer", "reviewer")], [dict(ag(1, "x:reviewer", "z"), role="reviewer")])[0] == ["reviewer"], "the role is no longer a label for another role's agents"
+        assert match_agents([("implementer", "implementer")], [ag(1, "Explore", "z")])[0] == ["implementer"] and match_agents([("Explore", "Explore")], [ag(1, "Explore", "z")])[0] == []
+        assert [a["agent_id"] for a in one([("implementer", "implementer")], [dict(ag(1, "x:builder", "z"), role="implementer")])] == ["z"], "the state's role wins over the type's"
+        # name labels, as the research plugin uses them (no leaves): the role and the dispatch name
+        with open(os.path.join(store, "agents.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("")
+        predict_level(path, "K3", {"sessions": [{"role": "implementer", "n": 40, "label": "impl-w1-a"}, {"role": "reviewer", "n": 20, "label": "x:reviewer"}, {"role": "implementer", "n": 40}]}, policy, prices, at=iso(2400))
+        run_agent(store, "m1", "impl-w1-a", "x:implementer", 2410, [0.5])
+        run_agent(store, "m2", "rev-w1-a", "x:reviewer", 2420, [0.5])
+        run_agent(store, "m3", "impl-w1-b", "x:implementer", 2430, [0.5])
+        ck3 = close_level(path, store, "K3", PROFILE, agents=["m1", "m2", "m3"], at=iso(2500))
+        assert ck3["missing_agents"] == [] and ck3["unpredicted_agents"] == [] and abs(ck3["actual"]["usd"] - 1.5) < 1e-9, ck3   # a name, a type, and the role itself as the label
+
+        # the slug: the leaf's last component names it as well as the path does, as `leaf.py` and `ledger.py review` name a leaf
+        with open(os.path.join(store, "agents.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+            for r in ({"id": "n1", "leaf": "/work-worktrees/leaf-a"}, {"id": "n2", "leaf": "/work-worktrees/leaf-a/"}, {"id": "n3", "leaf": "C:\\w\\leaf-c"}):
+                fh.write(json.dumps(r) + "\n")
+        predict_level(path, "K4", {"sessions": [{"role": "implementer", "n": 40, "label": "leaf-a"}, {"role": "reviewer", "n": 20, "label": "leaf-a"}, {"role": "implementer", "n": 40, "label": "C:\\w\\leaf-c"}]}, policy, prices, at=iso(2600))
+        run_agent(store, "n1", "impl-a", "x:implementer", 2610, [0.5])
+        run_agent(store, "n2", "rev-a", "x:reviewer", 2620, [0.5])
+        run_agent(store, "n3", "impl-c", "x:implementer", 2630, [0.5])
+        ck4 = close_level(path, store, "K4", PROFILE, agents=["n1", "n2", "n3"], at=iso(2700))
+        assert ck4["missing_agents"] == [] and ck4["unpredicted_agents"] == [] and abs(ck4["actual"]["usd"] - 1.5) < 1e-9, ck4
+        assert names_of({"leaf": "/w/leaf-a", "type": "x:reviewer", "name": "r"}) == {"/w/leaf-a", "leaf-a", "r", "x:reviewer", "reviewer"} and names_of({"leaf": None, "type": None, "name": None}) == set()
+        assert match_agents([("implementer", "leaf-b")], [dict(ag(1, "x:implementer", "z"), leaf="/w/leaf-a")])[0] == ["leaf-b"], "a slug of another leaf does not match"
+
         # the model changed between predict and close: the call stands on the stored interval, no attribution, no advice, the version used is stored
-        predict_level(path, "L10", {"sessions": [{"role": "general-purpose", "n": 40, "label": "implementer"}]}, policy, prices, at=iso(1800))
+        predict_level(path, "L10", {"sessions": [{"role": "implementer", "n": 40}]}, policy, prices, at=iso(1800))
         l10 = last(read(path)[0], "predict", "L10")
         run_agent(store, "i1", "impl-10", "x:implementer", 1810, [3 * l10["compared"]["interval"][1]])
         real_version, real_attr = globals()["model_version"], dict(ATTRIBUTION)
@@ -1052,7 +1138,7 @@ def selftest():
         # a resumed agent: runs after the prediction add up
         run_agent(store, "e1", "impl-6", "x:implementer", 1000, [1.0])
         run_agent(store, "e1", "impl-6", "x:implementer", 1100, [0.5, 0.75])
-        assert [a for a in actuals(store, iso(990)) if a["agent_id"] == "e1"] == [{"agent_id": "e1", "name": "impl-6", "type": "x:implementer", "role": None, "usd": 1.75, "runs": 2, "running": False}]
+        assert [a for a in actuals(store, iso(990)) if a["agent_id"] == "e1"] == [{"agent_id": "e1", "name": "impl-6", "type": "x:implementer", "role": None, "leaf": None, "usd": 1.75, "runs": 2, "running": False}]
         run_agent(store, "e2", "impl-7", "x:implementer", 1150, [0.5], end=False)
         assert [a["running"] for a in actuals(store, iso(1140)) if a["agent_id"] == "e2"] == [True], "no `end` after the last start: still running"
         # all-explicit call lists: no interval, no verdict, no drift

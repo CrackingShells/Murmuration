@@ -4,7 +4,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"command\": \"git rebase -x true main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git rebase -x without env -u\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git config k v\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git config write\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
    },
    "steps": [
     {
@@ -49,7 +50,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"command\": \"git rebase -x true main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git rebase -x without env -u\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git config k v\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git config write\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
    },
    "steps": [
     {
@@ -97,6 +99,7 @@
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
     ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"command\": \"git checkout -- a.txt\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git restore .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -C . stash push -m x\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git restore a.txt\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git checkout .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git rebase -x true main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git rebase -x without env -u\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -c a=b config k v\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git config write\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -c alias.x=restore x .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git rebase --exec true main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git rebase -x without env -u\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git config --add a.b c\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git config write\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"g$?it stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git $?\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable subcommand\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git --git-dir=.git --work-tree=. restore .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n",
     "a.txt": "changed\n"
    },
    "steps": [
@@ -221,6 +224,7 @@
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
     ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"command\": \"git checkout -- a.txt\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git restore .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -C . stash push -m x\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git restore a.txt\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git checkout .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git rebase -x true main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git rebase -x without env -u\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -c a=b config k v\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git config write\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -c alias.x=restore x .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git rebase --exec true main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git rebase -x without env -u\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git config --add a.b c\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git config write\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"g$?it stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git $?\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable subcommand\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git --git-dir=.git --work-tree=. restore .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n",
     "a.txt": "changed\n"
    },
    "steps": [
@@ -347,6 +351,7 @@
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
     ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"mcp__git-cmds__git_stash\"}\n{\"command\": \"git restore\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"mcp__git-cmds__git_restore\"}\n",
     "a.txt": "changed\n"
    },
    "steps": [
@@ -387,6 +392,7 @@
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
     ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"mcp__git-cmds__git_stash\"}\n{\"command\": \"git restore\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"mcp__git-cmds__git_restore\"}\n",
     "a.txt": "changed\n"
    },
    "steps": [
@@ -425,7 +431,9 @@
  },
  "not_a_repository": {
   "binary": {
-   "files": {},
+   "files": {
+    "__statera__/harness.jsonl": "{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git restore .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git checkout -- x\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
+   },
    "steps": [
     {
      "hook": "git_guard",
@@ -454,7 +462,9 @@
    ]
   },
   "python": {
-   "files": {},
+   "files": {
+    "__statera__/harness.jsonl": "{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git restore .\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git restore over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git checkout -- x\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
+   },
    "steps": [
     {
      "hook": "git_guard",
@@ -642,7 +652,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"agent_id\": \"a2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"general-purpose\"}\n{\"agent_id\": \"a2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"Explore\"}\n"
    },
    "steps": [
     {
@@ -675,7 +686,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"agent_id\": \"a2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"general-purpose\"}\n{\"agent_id\": \"a2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"Explore\"}\n"
    },
    "steps": [
     {
@@ -711,6 +723,9 @@
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
     ".git/refs/heads/.keep": "",
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git$?stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git$?stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git$?restore$?.\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash ;\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git switch -f main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git switch that discards changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git switch --discard-changes main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git switch that discards changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git checkout --pathspec-from-file=list.txt\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash push -m -h\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git$?stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -C . stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"agent_id\": \"a1\", \"command\": \"git push\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"a2\", \"command\": \"git push\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"x:y\"}\n",
     "a.txt": "changed\n"
    },
    "steps": [
@@ -943,6 +958,9 @@
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
     ".git/refs/heads/.keep": "",
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git$?stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git$?stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git$?restore$?.\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash ;\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git switch -f main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git switch that discards changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git switch --discard-changes main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git switch that discards changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git checkout --pathspec-from-file=list.txt\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git checkout -- over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash push -m -h\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git$?stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"an unreadable command name\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"command\": \"git -C . stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n{\"agent_id\": \"a1\", \"command\": \"git push\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"a2\", \"command\": \"git push\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"x:y\"}\n",
     "a.txt": "changed\n"
    },
    "steps": [
@@ -1176,7 +1194,10 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
    },
    "steps": [
     {
@@ -1209,7 +1230,10 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/profile.logged": "",
+    "__statera__/harness.jsonl": "{\"cause\": \"CLAUDE_PLUGIN_ROOT unset\", \"event\": \"profile\", \"path\": \"<LAB>/profile.json\", \"status\": \"unset\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"using\": \"research defaults\"}\n{\"command\": \"git stash\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git stash over uncommitted changes\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\"}\n"
    },
    "steps": [
     {
@@ -1410,7 +1434,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"agent_id\": \"c0\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration-research:author\"}\n{\"agent_id\": \"c1\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"c2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration-research:\"}\n{\"agent_id\": \"c3\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:\"}\n"
    },
    "steps": [
     {
@@ -1455,7 +1480,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"agent_id\": \"c0\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration-research:author\"}\n{\"agent_id\": \"c1\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"c2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration-research:\"}\n{\"agent_id\": \"c3\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:\"}\n"
    },
    "steps": [
     {
@@ -1502,7 +1528,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__opificium__/harness.jsonl": "{\"agent_id\": \"c2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration-software:implementer\"}\n{\"agent_id\": \"c3\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"general-purpose\"}\n"
    },
    "steps": [
     {
@@ -1535,7 +1562,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__opificium__/harness.jsonl": "{\"agent_id\": \"c2\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration-software:implementer\"}\n{\"agent_id\": \"c3\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"general-purpose\"}\n"
    },
    "steps": [
     {
@@ -1570,7 +1598,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"agent_id\": \"a1\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"a1\", \"command\": \"git -c alias.p=push p\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"a1\", \"command\": \"git push\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"mcp__git-cmds__git_push\", \"type\": \"murmuration:author\"}\n"
    },
    "steps": [
     {
@@ -1615,7 +1644,8 @@
    "files": {
     ".git/HEAD": "ref: refs/heads/main\n",
     ".git/objects/.keep": "",
-    ".git/refs/heads/.keep": ""
+    ".git/refs/heads/.keep": "",
+    "__statera__/harness.jsonl": "{\"agent_id\": \"a1\", \"command\": \"git push origin main\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"a1\", \"command\": \"git -c alias.p=push p\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"Bash\", \"type\": \"murmuration:author\"}\n{\"agent_id\": \"a1\", \"command\": \"git push\", \"event\": \"deny\", \"guard\": \"git\", \"rule\": \"git push from a subagent\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"tool\": \"mcp__git-cmds__git_push\", \"type\": \"murmuration:author\"}\n"
    },
    "steps": [
     {

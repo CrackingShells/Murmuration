@@ -69,6 +69,15 @@
               "budget"
             ],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "-I",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/registry.py"
+            ],
+            "timeout": 10
           }
         ]
       },
@@ -80,6 +89,20 @@
             "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
             "args": [
               "handback"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "-I",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/record_guard.py"
             ],
             "timeout": 10
           }
@@ -111,6 +134,20 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "-I",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/registry.py"
+            ],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SubagentStop": [
@@ -129,6 +166,15 @@
             "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
             "args": [
               "budget"
+            ],
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "-I",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/report_check.py"
             ],
             "timeout": 10
           }
