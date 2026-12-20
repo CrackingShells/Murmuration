@@ -34,8 +34,8 @@ Do this once per level, so that the cost model is checked against what the level
    per agent and role, with the roles as the plugin names them (`calibrated_as` resolves each to a
    calibration). `prices` are USD per million tokens. Label each session so that `ledger_close` can
    find its agent: an agent answers a session when its role is the session's `role` **and** the label
-   is its leaf (the `leaf:` line of its brief, which the registry keeps), its dispatch name (`Your name
-   is ...`), its type or the type after the prefix. A leaf's implementer and reviewer share the leaf and
+   is its leaf (the `leaf:` line of its brief, which the registry keeps: write the path as it is there
+   or its last component, the leaf's slug), its dispatch name (`Your name is ...`), its type or the type after the prefix. A leaf's implementer and reviewer share the leaf and
    differ in role, so each takes its own session; a role-only session (no label) takes any agent of
    that role; an agent of another role never takes a label. A session no agent answers is a
    `missing_agent`; an agent no session names is `unpredicted`, and its spend is reported apart.

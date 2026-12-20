@@ -32,7 +32,7 @@
   "scripts/handback.py": "b9130fd82fbfed227bd26e0ea8e4bdaaad2e798a6d03ac15ce34b7813cb17998",
   "scripts/install_binary.py": "cf8b3a0903a06c90efe2620ca3278a1889f26b97b64515b290133d64f42b25af",
   "scripts/leaf.py": "d820afe7b904d6e9d0fabafa461d4767cd1743f8ea4e4768fe5b0a01bd2a2350",
-  "scripts/ledger.py": "32c6271cb8e2b7a9f65657d80b31bb635c7a6f8280255fb2bb49c341ef78f480",
+  "scripts/ledger.py": "70160db68cbe8ac310a684b84527d815bcd8de9ab8297c1b902cce1da3d507ef",
   "scripts/ledger_fixtures/restart_overhead.json": "a0c565156322c122864547fb824619149162617cbc14a894e6dff226c1586058",
   "scripts/mcp_server.py": "bc17d9b48760d236286cff3397aac53b5e734fc87dc1d21525f0b93f7b6c97cf",
   "scripts/mcp_tools/__init__.py": "396a4e57687f400b92742e5e6d032c6ad5d8d00aceb01e105a0a937fe45f3f21",
@@ -52,6 +52,6 @@
   "scripts/user_words.py": "285c62cba4c2778b824ba77f9d8446c070ac5ed70cc3dab1df3cf4369f4ae28c",
   "scripts/verdict.py": "dc598767263b9a26db085c18fb57d8760a6e832c66f3ce5c589f623eea51ba20",
   "skills/brief-contract/SKILL.md": "9724f96b996e110628be87bf26665fb01b95a6d73c8a22756a5d2f626043be01",
-  "skills/murmuration-guide/SKILL.md": "b763b531786b11f114ee97265338c21123d45d0b5fee9b29bd05012649c66c90"
+  "skills/murmuration-guide/SKILL.md": "182ee40316408a729bd0632244756a1528ac3140d30482b5395aed77aa8119b3"
  }
 }

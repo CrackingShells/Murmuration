@@ -49,7 +49,7 @@ values in force.
 
 Once per level, follow "Predict, then close" in the `murmuration-guide` skill, with the roadmap
 level as the level, the `murmuration-software` MCP server's `ledger_predict` and `ledger_close`, and
-the roles `implementer`, `reviewer` and `scout`; label each session by its leaf (the `leaf:` line of the brief; the guide gives the matching rule: role and leaf). Software differs in
+the roles `implementer`, `reviewer` and `scout`; label each session by its leaf (its slug, as in `leaf.py new` and `ledger.py review`, or the full `leaf:` path of the brief; the guide gives the matching rule: role and leaf). Software differs in
 three ways:
 
 - Record a drift notice in the level's notes in the roadmap, with the prediction id.

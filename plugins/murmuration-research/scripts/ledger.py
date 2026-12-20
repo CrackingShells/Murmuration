@@ -24,7 +24,7 @@ The interval is never widened, narrowed or tuned here; the v0 interval assumes f
 Actuals are USD only (the spend state holds no token flows): per agent, the last `used` of each run of the agent after the prediction in `<store>/harness.jsonl`.
 Sessions the hooks do not track (the lead's own, `tracked: false`, and role `main`) are left out of the comparison and listed in `excluded` with the reason: the interval compared is the sum of the tracked
 sessions' own bounds (`compared`), and equals the model's interval when every session is tracked. The decision compares only the agents a predicted session matches: an agent matches a session when its role equals the session's role AND the session's label is its leaf (from the registry's
-`agents.jsonl`, joined by agent id), its name, its type or the type after the prefix (a session with no label is labelled by its role). A leaf's implementer and reviewer therefore take their own sessions. Spend of an agent no session matches
+`agents.jsonl`, joined by agent id; the path or its last component, the slug), its name, its type or the type after the prefix (a session with no label is labelled by its role). A leaf's implementer and reviewer therefore take their own sessions. Spend of an agent no session matches
 is reported on its own (`unpredicted_usd`, `unpredicted_agents`), never added to the actual and never attributed to a parameter. A tracked session no agent matches is a `missing_agent`; an agent still running at
 close makes the close `partial`. Interval edges are inclusive. The model's name and digest are compared again at close: when the model changed since the prediction, the inside or outside call stands (the
 stored interval) but no attribution or advice is given. A prediction with no planned session has no interval and so no verdict (`inside` null).
@@ -447,9 +447,11 @@ def agent_role(agent):
 
 
 def names_of(agent):
-    """What a label may call an agent: its leaf (from the registry), its name, its type, or the type after the prefix."""
-    t = agent.get("type") or ""
-    return {x for x in (agent.get("leaf"), agent.get("name"), t, t.split(":")[-1]) if x}
+    """What a label may call an agent: its leaf (from the registry) as written, or the leaf's last path component (its slug: `leaf.py` names a leaf's worktree by it), its name, its type, or the type
+    after the prefix."""
+    t, leaf = agent.get("type") or "", agent.get("leaf") or ""
+    slug = leaf.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    return {x for x in (leaf, slug, agent.get("name"), t, t.split(":")[-1]) if x}
 
 
 def answers(session, agent):
@@ -1067,6 +1069,19 @@ def selftest():
         run_agent(store, "m3", "impl-w1-b", "x:implementer", 2430, [0.5])
         ck3 = close_level(path, store, "K3", PROFILE, agents=["m1", "m2", "m3"], at=iso(2500))
         assert ck3["missing_agents"] == [] and ck3["unpredicted_agents"] == [] and abs(ck3["actual"]["usd"] - 1.5) < 1e-9, ck3   # a name, a type, and the role itself as the label
+
+        # the slug: the leaf's last component names it as well as the path does, as `leaf.py` and `ledger.py review` name a leaf
+        with open(os.path.join(store, "agents.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+            for r in ({"id": "n1", "leaf": "/work-worktrees/leaf-a"}, {"id": "n2", "leaf": "/work-worktrees/leaf-a/"}, {"id": "n3", "leaf": "C:\\w\\leaf-c"}):
+                fh.write(json.dumps(r) + "\n")
+        predict_level(path, "K4", {"sessions": [{"role": "implementer", "n": 40, "label": "leaf-a"}, {"role": "reviewer", "n": 20, "label": "leaf-a"}, {"role": "implementer", "n": 40, "label": "C:\\w\\leaf-c"}]}, policy, prices, at=iso(2600))
+        run_agent(store, "n1", "impl-a", "x:implementer", 2610, [0.5])
+        run_agent(store, "n2", "rev-a", "x:reviewer", 2620, [0.5])
+        run_agent(store, "n3", "impl-c", "x:implementer", 2630, [0.5])
+        ck4 = close_level(path, store, "K4", PROFILE, agents=["n1", "n2", "n3"], at=iso(2700))
+        assert ck4["missing_agents"] == [] and ck4["unpredicted_agents"] == [] and abs(ck4["actual"]["usd"] - 1.5) < 1e-9, ck4
+        assert names_of({"leaf": "/w/leaf-a", "type": "x:reviewer", "name": "r"}) == {"/w/leaf-a", "leaf-a", "r", "x:reviewer", "reviewer"} and names_of({"leaf": None, "type": None, "name": None}) == set()
+        assert match_agents([("implementer", "leaf-b")], [dict(ag(1, "x:implementer", "z"), leaf="/w/leaf-a")])[0] == ["leaf-b"], "a slug of another leaf does not match"
 
         # the model changed between predict and close: the call stands on the stored interval, no attribution, no advice, the version used is stored
         predict_level(path, "L10", {"sessions": [{"role": "implementer", "n": 40}]}, policy, prices, at=iso(1800))
