@@ -496,8 +496,8 @@ def selftest():
         put(os.path.join(harness, "a1.scan.json"), json.dumps({"off": 7, "pad": "x" * (1 << 17)}))   # the budget hook's scan file beside the state: over the state cap, and no agent of its own
         put(os.path.join(harness, "a1.lock"), "")
         put(os.path.join(proj, "__demo__", "harness.jsonl"), "\n".join([
-            "not json", json.dumps({"event": "start", "agent_id": "a1", "name": "worker-1", "type": "demo:worker", "t": "2026-12-17T10:00:00+09:00"}),
-            json.dumps({"event": "note", "agent_id": "a1", "name": "worker-1", "type": "demo:worker", "used": 0.5, "frac": 0.25, "active_s": 61.5, "t": "2026-12-17T10:01:00+09:00"}), ""]))
+            "not json", json.dumps({"event": "start", "agent_id": "a1", "name": "worker-1", "type": "demo:implementer", "t": "2026-12-17T10:00:00+09:00"}),
+            json.dumps({"event": "note", "agent_id": "a1", "name": "worker-1", "type": "demo:implementer", "used": 0.5, "frac": 0.25, "active_s": 61.5, "t": "2026-12-17T10:01:00+09:00"}), ""]))
 
         put(os.path.join(proj, "__demo__", "agents.jsonl"), "\n".join([
             json.dumps({"id": "a1", "name": "worker-1", "role": "worker", "leaf": "work/c/x.md", "ts": "2026-12-17T10:00:00+09:00"}), "{half a line",
@@ -631,7 +631,7 @@ def selftest():
         proj3 = os.path.join(tmp, "proj3")
         os.makedirs(os.path.join(proj3, "__demo__"))
         env3 = dict(env, CLAUDE_PROJECT_DIR=proj3)
-        topo3 = {"sessions": [{"role": "general-purpose", "n": 40, "label": "worker"}]}
+        topo3 = {"sessions": [{"role": "implementer", "n": 40, "label": "w-1"}]}
         lp = lambda level: [hello, up, call(2, "ledger_predict", level=level, topology=topo3, prices=prices)]   # noqa: E731
         r6, _, _ = session(lp("A") + [call(3, "ledger_predict", level="A", topology=topo3, prices=prices), call(4, "ledger_close", level="nope")], env=env3)
         rp = r6[1]["result"]["structuredContent"]
@@ -641,8 +641,8 @@ def selftest():
         r7, _, _ = session([hello, up, call(2, "status")], env=env3)
         st3 = r7[1]["result"]["structuredContent"]["ledger"]["last"]
         ok(st3["level"] == "A" and st3["closed"] is False and st3["predicted_usd"] == rp["predicted_usd"], "status shows the open prediction")
-        put(os.path.join(proj3, "__demo__", "harness.jsonl"), "\n".join([json.dumps({"event": "start", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "t": "2099-01-01T00:00:00+00:00"}),
-                                                                      json.dumps({"event": "end", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "used": hi3 * 3, "t": "2099-01-01T00:01:00+00:00"}), ""]))
+        put(os.path.join(proj3, "__demo__", "harness.jsonl"), "\n".join([json.dumps({"event": "start", "agent_id": "w1", "name": "w-1", "type": "demo:implementer", "t": "2099-01-01T00:00:00+00:00"}),
+                                                                      json.dumps({"event": "end", "agent_id": "w1", "name": "w-1", "type": "demo:implementer", "used": hi3 * 3, "t": "2099-01-01T00:01:00+00:00"}), ""]))
         r8, _, _ = session([hello, up, call(2, "ledger_close", level="A"), call(3, "ledger_close", level="A"), call(4, "status")], env=env3)
         rc = r8[1]["result"]["structuredContent"]
         ok(rc["closed"] and rc["inside"] is False and rc["drift"]["side"] == "above" and rc["drift"]["channel"] in ("ledger", "puzzle") and rc["per_agent"][0]["agent_id"] == "w1" and not rc["missing_agents"] and rc["errors"] == [],
@@ -670,12 +670,12 @@ def selftest():
         po = rO[1]["result"]["structuredContent"]["per_session"]
         ok([x["calibrated_as"] for x in po] == ["Plan", "general-purpose"], "a project override adds a role to the mapping and keeps the profile's other roles, with no rebuild")
         ok(set(rO[2]["result"]["structuredContent"]["policy"]["calibrated_as"]["value"]) == {"cook", "implementer", "scout"}, "policy_show shows the merged mapping")
-        topo6 = {"sessions": [{"role": "implementer", "n": 40, "label": "worker"}, {"role": "scout", "n": 10, "label": "scout", "tracked": False}]}
+        topo6 = {"sessions": [{"role": "implementer", "n": 40, "label": "w-1"}, {"role": "scout", "n": 10, "label": "scout", "tracked": False}]}
         r11, _, _ = session([hello, up, call(2, "ledger_predict", level="A", topology=topo6, prices=prices)], env=env6)
         rq = r11[1]["result"]["structuredContent"]
         ok(rq["recorded"] and rq["calibration"]["implementer"]["basis"] == "measured" and rq["calibration"]["scout"] == {"value": "Plan", "basis": "unmeasured", "source": "selftest 2026-12-17"}, "ledger_predict records the resolved mapping and each label")
-        put(os.path.join(proj6, "__demo__", "harness.jsonl"), "\n".join([json.dumps({"event": "start", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "t": "2099-01-01T00:00:00+00:00"}),
-                                                                      json.dumps({"event": "end", "agent_id": "w1", "name": "w-1", "type": "demo:worker", "used": rq["compared"]["interval"][1] * 3, "t": "2099-01-01T00:01:00+00:00"}), ""]))
+        put(os.path.join(proj6, "__demo__", "harness.jsonl"), "\n".join([json.dumps({"event": "start", "agent_id": "w1", "name": "w-1", "type": "demo:implementer", "t": "2099-01-01T00:00:00+00:00"}),
+                                                                      json.dumps({"event": "end", "agent_id": "w1", "name": "w-1", "type": "demo:implementer", "used": rq["compared"]["interval"][1] * 3, "t": "2099-01-01T00:01:00+00:00"}), ""]))
         r12, _, _ = session([hello, up, call(2, "ledger_close", level="A")], env=env6)
         rc6 = r12[1]["result"]["structuredContent"]
         ok(rc6["closed"] and rc6["inside"] is False and rc6["drift"]["side"] == "above", "predict -> close -> drift runs end to end with plugin role names")
