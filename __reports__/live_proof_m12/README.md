@@ -18,5 +18,9 @@ filed no ledger `restart` record.
 - Verdict: not a plugin code defect and not caused by Candler's layout. The cause is the kit prompt (it asked only for
   the workers' restarts), plus a failed search by the model for the worker transcripts, on a step that gives no
   location for them.
-- No fix was committed. The options (record transcript paths in the registry, state the location rule, re-run M12
-  with a corrected kit prompt) are listed for Eliott.
+- Fixed in 7d5661f (`fix(skills)`), on Eliott's request. The murmuration-guide now gives the transcript location:
+  `projects/` in Claude Code's config folder, `agent-<agent id>.jsonl` found by name, and the lead's own transcript
+  next to its `subagents/` folder. On another host, `restarts` is left out. The rule finds all four of run 4's
+  transcripts in the run's stored config folder.
+- Still open, for Eliott: recording transcript paths in the registry, and re-running M12 with a kit prompt that asks
+  for the successor's own restart.
