@@ -71,18 +71,17 @@ Do this once per level, so that the cost model is checked against what the level
 
 Restarts are filed in the `ledger_close` call, once for each worker of the level, not at each
 dispatch: K is counted over the whole first segment, which is complete only when the worker has
-ended. Each item of `restarts` is `{"session": "<agent id>", "transcript_path": "<path>"}`: the
-worker's `subagents/agent-<agent id>.jsonl` beside the session transcript, as an absolute path (ids:
-`registry_list`). Skip a worker whose path you cannot see. `brief_tokens` and `brief_files` are
-estimated from the transcript when omitted.
+ended. Each item of `restarts` is `{"session": "<agent id>", "transcript_path": "<path>"}`, the path
+absolute (ids: `registry_list`). `brief_tokens` and `brief_files` are estimated from the transcript
+when omitted.
 
-Claude Code keeps transcripts outside the project, under `projects/` in its config folder
-(`$CLAUDE_CONFIG_DIR`, else `~/.claude`). Each project has its own folder there. A session's transcript
-is `<session id>.jsonl`, and each of its workers' is `<session id>/subagents/agent-<agent id>.jsonl`.
-Find a worker's transcript by searching `projects/` for that file name, `agent-` prefix included.
-Your own session's transcript is the folder that holds `subagents/` for an agent you started, plus
-`.jsonl`; its `session` is that folder's name. The ledger reads only Claude Code transcripts, so on
-another host leave `restarts` out.
+Claude Code keeps transcripts under `projects/` in its config folder (`$CLAUDE_CONFIG_DIR`, else
+`~/.claude`), not in the project. A session's transcript is `<session id>.jsonl`, and each of its
+workers' is `<session id>/subagents/agent-<agent id>.jsonl` beside it. Find a worker's transcript by
+searching `projects/` for that file name, `agent-` prefix included, and skip a worker whose transcript
+you cannot find. When you started from a hand-off note, file your own session too: its `session` is
+the name of the folder that holds your workers' `subagents/`, and its transcript is that name plus
+`.jsonl`. The ledger reads only Claude Code transcripts, so on another host leave `restarts` out.
 
 Each item of `merges` is `{"child": "<agent id>", "leaves": ["<leaf>", ...], "transcript_path": "<path>"}`
 (or `calls` instead of the transcript), for a child that held several leaves. Merges exist only where
