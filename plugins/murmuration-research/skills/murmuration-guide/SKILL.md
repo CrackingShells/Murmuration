@@ -76,6 +76,14 @@ worker's `subagents/agent-<agent id>.jsonl` beside the session transcript, as an
 `registry_list`). Skip a worker whose path you cannot see. `brief_tokens` and `brief_files` are
 estimated from the transcript when omitted.
 
+Claude Code keeps transcripts outside the project, under `projects/` in its config folder
+(`$CLAUDE_CONFIG_DIR`, else `~/.claude`). Each project has its own folder there. A session's transcript
+is `<session id>.jsonl`, and each of its workers' is `<session id>/subagents/agent-<agent id>.jsonl`.
+Find a worker's transcript by searching `projects/` for that file name, `agent-` prefix included.
+Your own session's transcript is the folder that holds `subagents/` for an agent you started, plus
+`.jsonl`; its `session` is that folder's name. The ledger reads only Claude Code transcripts, so on
+another host leave `restarts` out.
+
 Each item of `merges` is `{"child": "<agent id>", "leaves": ["<leaf>", ...], "transcript_path": "<path>"}`
 (or `calls` instead of the transcript), for a child that held several leaves. Merges exist only where
 the loop skill describes them. The close is filed even when an item cannot be: the result lists each
