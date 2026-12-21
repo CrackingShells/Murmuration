@@ -1,7 +1,7 @@
 {
   "name": "murmuration-software",
   "displayName": "Murmuration Software",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "A software team for coding agents: a lead who designs and integrates, implementers who build one roadmap leaf each, reviewers who check it, and a design-time scout. Agents, hooks and budgets run on Claude Code; the skills and the MCP server are portable to Agent Plugins 1.0 clients; Codex reads the same hooks through its trust review, not exercised live.",
   "author": {
     "name": "Eliott Jacopin",
