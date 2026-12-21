@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "murmuration-software": {
+    "tools": {
       "command": "python3",
       "args": [
         "-I",

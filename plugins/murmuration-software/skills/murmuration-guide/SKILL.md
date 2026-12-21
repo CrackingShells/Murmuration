@@ -8,8 +8,8 @@ description: Explains how a Murmuration plugin's parts work together: which step
 This plugin has four parts. The agents do the work. The skills tell them how. The hooks run around
 every event and record what happened. The MCP server answers questions about those records and files
 predictions. This guide covers the MCP server and the records. The loop skill of each plugin says when
-to use them. The tools belong to the plugin's own MCP server, the one named after the plugin
-(`murmuration-research` or `murmuration-software`).
+to use them. The tools belong to the plugin's own MCP server: `murmuration-research` in the research plugin,
+`tools` in the software plugin.
 
 ## Tool or script
 

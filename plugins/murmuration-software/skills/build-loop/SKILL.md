@@ -49,7 +49,7 @@ values in force. Every step that has an MCP tool goes through it (the `murmurati
 ## Predict, then close
 
 Once per level, follow "Predict, then close" in the `murmuration-guide` skill, with the roadmap
-level as the level, the `murmuration-software` MCP server's `ledger_predict` and `ledger_close`, and
+level as the level, the plugin's `tools` MCP server's `ledger_predict` and `ledger_close`, and
 the roles `implementer`, `reviewer` and `scout`. Label each session by its leaf: its slug, as
 `/leaf new` prints it, or the full `leaf:` path of the brief (the guide gives the matching rule: role
 and label must both match). Software differs in three ways:
