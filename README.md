@@ -24,8 +24,8 @@ The repository ships two plugins built from one shared core: `murmuration-resear
 team this README describes, and `murmuration-software`, a software team (a lead who designs and
 integrates, one implementer per roadmap leaf, a reviewer per leaf, a scout for design-time retrieval).
 Both price their teams with the same cost model and check each prediction against the actual spend.
-The software plugin is not listed in Nest yet; its [README](plugins/murmuration-software/README.md) says
-how to load it.
+Both are listed in Nest; the software plugin's [README](plugins/murmuration-software/README.md) says
+how to install it.
 
 ## The team
 
