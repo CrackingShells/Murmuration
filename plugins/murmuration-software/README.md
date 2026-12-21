@@ -1,7 +1,7 @@
 # Murmuration Software (plugin)
 
-> [!WARNING]
-> Work in progress. Not yet run on a live project.
+> [!NOTE]
+> Run live on one real task: a team of this plugin, in a container, implemented a task of the Umbod project, and its two leaves merged into one branch that passed the task's own gates. Of the 13 mechanisms checked live, 11 passed and none failed; two held only in part (the lead's use of the plugin's MCP tools, and its hand-off to a successor). One project is not a track record, so expect rough edges.
 
 A software team for coding agents: a lead who designs, writes the roadmap and integrates; implementers
 who build one leaf of your roadmap each in its own worktree; a reviewer per leaf; a scout for design-time
@@ -11,7 +11,20 @@ source. The plugin shares its hooks, cost model and base skills with the researc
 
 ## Install and start
 
-The plugin is not listed in Nest yet. From a clone of this repository, load it for a session:
+The plugin is listed in the CrackingShells Nest marketplace as `murmuration-software@cracking-shells`.
+Install it in each project, at project scope, from that project's folder:
+
+```bash
+claude plugin marketplace add CrackingShells/Nest
+claude plugin install murmuration-software@cracking-shells --scope project
+```
+
+Do not install it at user scope: its hooks run on every prompt and tool call, and act only in a
+folder that holds `__opificium__/`, so at user scope every session on the machine would start them for
+nothing. To update: `claude plugin marketplace update cracking-shells`, then
+`claude plugin update murmuration-software@cracking-shells --scope project`, then start a new session.
+
+To work on the plugin from a clone of this repository, load it for a session instead:
 
 ```bash
 claude --plugin-dir Murmuration/plugins/murmuration-software
