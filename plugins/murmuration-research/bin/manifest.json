@@ -1,10 +1,10 @@
 {
   "binaries": {
-    "aarch64-apple-darwin": "0baec64a2dc248871cc7b1b762a07ab103677c9d10db9f5d29fab1bc2dbd23d1",
-    "aarch64-unknown-linux-gnu": "b44ac40dd940d039d5562a892ee42dfd4f1654d9b2ce125675375f64ea89c1ab",
-    "x86_64-apple-darwin": "2bfc83c0abeeca7edafd349979fe53f8249d619c5695e8a826f7fe25561ef24d",
-    "x86_64-pc-windows-msvc": "159094f14833f2a41a26413dd7d071944cf3cf236e42d0db83fd1d79791f93d5",
-    "x86_64-unknown-linux-gnu": "ffab2525c7ca204101a2d27602f57ebdcb8896365bc59b1a6c26a0fa5e333103"
+    "aarch64-apple-darwin": "3d882b93e8d50621670235e0d82d06d57fe7da846ea92495da6b63df122b8f44",
+    "aarch64-unknown-linux-gnu": "31176e771ff32fbf0ea89e068f14dbc799c953bcee978897d32efdbbd79c20cc",
+    "x86_64-apple-darwin": "89a25f9a6668d12d372b571ac3cf871764f232c445d95fce7ff9b73b3231c669",
+    "x86_64-pc-windows-msvc": "a64f5a922f6a887d95e2aa392b1646725ce3fd884a94c3c55177b1b58bea7ec4",
+    "x86_64-unknown-linux-gnu": "676720961fc415df5ad64c15674725c4d7603daf5915d7e95be7f77ddb3b7760"
   },
   "format": 2,
   "rust_sources": {
@@ -29,5 +29,5 @@
     "handback.py": "b9130fd82fbfed227bd26e0ea8e4bdaaad2e798a6d03ac15ce34b7813cb17998",
     "run_hook.py": "d55f7e3788e20ffe7e835d97b3fa991fad104886ed3e90b73df8f01aa3de987b"
   },
-  "version": "0.4.2"
+  "version": "0.4.3"
 }
