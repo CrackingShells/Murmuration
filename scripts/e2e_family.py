@@ -148,7 +148,8 @@ SCHEMA_CHECK = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nimport mcp_s
 
 
 def check_skill_examples(tmp):
-    """The example arguments the loop skills print for ledger_predict and ledger_close validate against the live input schemas, and the calls succeed (the docs cannot drift from the tools)."""
+    """The example arguments the loop skills print for ledger_predict and ledger_close validate against the live input schemas, and the calls succeed, restarts and merges filed (the docs cannot drift
+    from the tools); the only ledger.py command a loop skill shows is the one with no tool, `review`, and it runs."""
     for key, marker in (("software", "__opificium__"), ("research", "__statera__")):
         plug = PLUGINS[key]
         text = open(os.path.join(plug["root"], SKILL_WITH_EXAMPLES[key]), encoding="utf-8").read()
@@ -156,9 +157,13 @@ def check_skill_examples(tmp):
         check(set(examples) == {"ledger_predict", "ledger_close"}, "%s: the loop skill shows one example call each of ledger_predict and ledger_close" % key, sorted(examples))
         if set(examples) != {"ledger_predict", "ledger_close"}:
             continue
-        args = {name: json.loads(body) for name, body in examples.items()}
         proj = os.path.join(tmp, key)
         os.makedirs(os.path.join(proj, marker))
+        # the worker transcript the ledger_close example names, at `<session dir>` (a placeholder in the skill, this project here)
+        os.makedirs(os.path.join(proj, "subagents"), exist_ok=True)
+        with open(os.path.join(proj, "subagents", "agent-a1.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(gh.rec_user("Goal: add x. Find it with colgrep.") + gh.usd_asst("q1", 1.0) + gh.usd_asst("q2", 1.0))
+        args = {name: json.loads(body.replace("<session dir>", proj.replace(os.sep, "/"))) for name, body in examples.items()}
         schemas = {}
         _, _, (pred, closed) = mcp(plug, proj, [("ledger_predict", args["ledger_predict"]), ("ledger_close", args["ledger_close"])], schemas=schemas)
         for name in args:
@@ -166,16 +171,16 @@ def check_skill_examples(tmp):
             problems = json.loads(got.stdout) if got.returncode == 0 else [got.stderr[-200:]]
             check(not problems, "%s: the %s example validates against the live input schema" % (key, name), problems)
         check(not pred.get("isError") and pred.get("recorded") and not closed.get("isError") and closed.get("closed"), "%s: the example calls succeed (predict, then close)" % key, (pred, closed))
-        # the documented ledger.py commands run against this project's store: a reviewer hand-back and a worker transcript are made at the paths the examples name
-        cmds = dict(re.findall(r"```sh (ledger_review|ledger_restart|ledger_merge)\n(.*?)\n```", text, re.S))
-        want = {"software": {"ledger_review", "ledger_restart", "ledger_merge"}, "research": {"ledger_restart"}}[key]
-        check(set(cmds) == want, "%s: the loop skill shows one example of each ledger.py command that applies" % key, sorted(cmds))
+        kinds = {"software": ["merge", "restart"], "research": ["restart"]}[key]
+        check(sorted(f["kind"] for f in closed.get("filed", [])) == kinds and not closed.get("errors"), "%s: the ledger_close example files %s through the tool" % (key, " and ".join(kinds)),
+              (closed.get("filed"), closed.get("errors")))
+        # the documented ledger.py commands, which exist only for a step with no tool, run against this project's store: a reviewer hand-back is made at the path the example names
+        cmds = dict(re.findall(r"```sh (ledger_\w+)\n(.*?)\n```", text, re.S))
+        want = {"software": {"ledger_review"}, "research": set()}[key]
+        check(set(cmds) == want, "%s: the loop skill shows a ledger.py command only for the step no tool covers" % key, sorted(cmds))
         os.makedirs(os.path.join(proj, "__opificium__", "handbacks"), exist_ok=True)
         with open(os.path.join(proj, "__opificium__", "handbacks", "reviewer-alpha.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("Reviewed.\n\nverdict: FIX\nfindings:\n- core/x.py: a defect\n")
-        os.makedirs(os.path.join(proj, "subagents"), exist_ok=True)
-        with open(os.path.join(proj, "subagents", "agent-a1.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(gh.rec_user("Goal: add x. Find it with colgrep.") + gh.usd_asst("q1", 1.0) + gh.usd_asst("q2", 1.0))
         for name, line in sorted(cmds.items()):
             argv = [w.replace("${CLAUDE_PLUGIN_ROOT}", plug["root"]) for w in shlex.split(line)]
             argv[0] = sys.executable

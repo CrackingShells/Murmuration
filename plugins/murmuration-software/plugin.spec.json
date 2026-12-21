@@ -11,7 +11,7 @@
   "ecosystems": ["claude", "codex", "agent-plugins"],
   "skills": "./skills/",
   "mcp": {
-    "server": "murmuration-software",
+    "server": "tools",
     "command": "python3",
     "args": ["-I", "${PLUGIN_ROOT}/scripts/mcp_server.py"]
   },

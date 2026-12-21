@@ -18,7 +18,7 @@ Everything below reads the profile.
 | MCP server | `python/mcp_server.py`, `python/mcp_tools/` | Standard-library MCP over stdio: `status`, `policy_show`, `registry_list`, `cost_predict`, `ledger_predict`, `ledger_close`. The portable surface for hosts without hooks |
 | Software helpers | `python/leaf.py`, `python/verdict.py` | `/leaf` worktree lifecycle and the reviewer verdict parser (the hand-off note writer, `handoff.py`, lives in the software plugin) |
 | Skills | `skills/brief-contract/` | How every brief and hand-off note is written: goal, decisions, constraints, done-when; colgrep pointers instead of file lists |
-| Skills | `skills/murmuration-guide/` | How the MCP tools combine for each purpose, what each record in the store means, how to read a drift notice, how to override a policy value |
+| Skills | `skills/murmuration-guide/` | Which steps go through an MCP tool and why the few others are scripts, how the MCP tools combine for each purpose, what each record in the store means, how to read a drift notice, how to override a policy value |
 | Tests | `tests/golden/` | Recorded hook output that the research plugin must keep producing |
 
 Gates, from the repository root: `scripts/vendor_core.py --check`, `scripts/golden_hooks.py --check`

@@ -7,7 +7,8 @@ description: Defines the working procedure of a Murmuration software team: the l
 
 The lead owns the design and the roadmap; implementers build one leaf each; a reviewer judges each
 [REVIEW] leaf. Where this skill needs a policy number, it names the key; `policy_show` lists the
-values in force.
+values in force. Every step that has an MCP tool goes through it (the `murmuration-guide` skill,
+"Tool or script"); the few steps that are scripts are in "Script steps" below.
 
 ## Roles
 
@@ -29,7 +30,7 @@ values in force.
 3. **Roadmap.** Decompose the design with the project's roadmap tool into leaves ordered by
    dependency, and mark [REVIEW] leaves.
 4. **Per level.**
-   - Dispatch the level's implementers as background subagents, one worktree per leaf, created with `/leaf new` (it prints the `CARGO_TARGET_DIR` to put in the brief). Each brief
+   - Dispatch the level's implementers as background subagents, one worktree per leaf, created with `/leaf new`. Each brief
      follows `brief-contract`: goal, decisions, constraints, done-when; colgrep to locate code;
      files only as artifacts or contracts. Workers run without a turn limit (`worker.turn_limit`).
    - Start one reviewer per [REVIEW] leaf when its implementer reports (`reviewers.per_leaf`). Add a
@@ -40,48 +41,50 @@ values in force.
 5. **Verdicts.** `ACCEPT` goes to integration. `FIX` returns to the implementer. `DRIFT` and
    `OVER-DEFENCE` send the leaf back with the finding. `ESCALATE` and any spec defect a report
    names are yours: amend the spec or ask the person, then re-dispatch. Never ask an implementer
-   to work around a defect. Format: `references/reviewer.md`; parser: `${CLAUDE_PLUGIN_ROOT}/scripts/verdict.py`.
+   to work around a defect. Format: `references/reviewer.md`; filing the verdict (below) parses it.
 6. **Integrate.** For each accepted leaf: rebase onto the integration tip, re-verify the gates,
    then `git merge --no-ff`. Never push unless asked.
-7. **Cleanup.** `/leaf done` each merged leaf (worktree, branch, target dir); `/leaf list` shows leftovers. Remove the scratch files and processes you created, per level.
+7. **Cleanup.** `/leaf done` each merged leaf; `/leaf list` shows leftovers. Remove the scratch files and processes you created, per level.
 
 ## Predict, then close
 
 Once per level, follow "Predict, then close" in the `murmuration-guide` skill, with the roadmap
-level as the level, the `murmuration-software` MCP server's `ledger_predict` and `ledger_close`, and
-the roles `implementer`, `reviewer` and `scout`; label each session by its leaf (its slug, as in `leaf.py new` and `ledger.py review`, or the full `leaf:` path of the brief; the guide gives the matching rule: role and leaf). Software differs in
-three ways:
+level as the level, the plugin's `tools` MCP server's `ledger_predict` and `ledger_close`, and
+the roles `implementer`, `reviewer` and `scout`. Label each session by its leaf: its slug, as
+`/leaf new` prints it, or the full `leaf:` path of the brief (the guide gives the matching rule: role
+and label must both match). Software differs in three ways:
 
 - Record a drift notice in the level's notes in the roadmap, with the prediction id.
-- Restarts are filed when the level closes, for each worker of the level and for your own session when
+- `restarts` in the `ledger_close` call covers each worker of the level, and your own session when
   you started from a hand-off note.
-- Nothing at run time files reviews or merges, so the lead does, with
-  `${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py` (`--lab` is not needed inside the project):
-  - After each reviewer verdict is accepted, file it from the reviewer's hand-back (the verdict block
-    ends it). File a defect found after the merge with `--late`, from a file of lines
-    `- <area>: <defect>`.
-  - When one child held several leaves, file a merge: its calls (`--calls N`, or `--transcript FILE`)
-    over its leaves.
+- `merges` in the same call covers each child that held several leaves. Reviews have no tool: file
+  each accepted reviewer verdict with the `review` script (below).
 
 ```json ledger_predict
 {"level": "level-1", "topology": {"sessions": [{"role": "implementer", "label": "leaf-alpha", "n": 40}, {"role": "reviewer", "label": "leaf-alpha"}]}, "prices": {"u": 3, "r": 0.3, "w": 3.75, "y": 15}}
 ```
 
 ```json ledger_close
-{"level": "level-1"}
+{"level": "level-1", "restarts": [{"session": "a1", "transcript_path": "<session dir>/subagents/agent-a1.jsonl"}], "merges": [{"child": "a1", "leaves": ["leaf-alpha", "leaf-beta"], "transcript_path": "<session dir>/subagents/agent-a1.jsonl"}]}
 ```
+
+## Script steps
+
+These steps have no MCP tool (the `murmuration-guide` skill, "Tool or script", says why). Every
+other step of this skill is a tool or the agents' own work.
+
+| Step | Command | Described in |
+|:--|:--|:--|
+| Create, list and remove a leaf's worktree, branch and target dir | `/leaf new GROUP/LEAF`, `/leaf list`, `/leaf done SLUG` | the `/leaf` command |
+| Write the hand-off note and print the start command | `handoff.py write`, `handoff.py start` | `references/handoff.md` |
+| File a reviewer verdict, after you accept it | the `review` command below, on the reviewer's hand-back (the verdict block ends it) | here |
+| File a defect found after the merge | the same command with `--late`, on a file of lines `- <area>: <defect>` | here |
 
 ```sh ledger_review
 python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" review leaf-alpha __opificium__/handbacks/reviewer-alpha.md
 ```
 
-```sh ledger_restart
-python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl
-```
-
-```sh ledger_merge
-python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" merge a1 leaf-alpha leaf-beta --transcript subagents/agent-a1.jsonl
-```
+`--lab` is not needed inside the project. The leaf is its slug, as in the `ledger_predict` labels.
 
 ## Hand-off
 

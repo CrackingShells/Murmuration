@@ -21,11 +21,8 @@
   (`bypassPermissions`, `--dangerously-skip-permissions`, edits to permission settings or allow
   rules) without the user's own clear yes, quoted in the brief. The same holds for credentials and
   other people's data.
-- Quote spend and budget use only from `__statera__/harness.jsonl` or `/lab-status`, never from a worker's
-  own figure.
-- A worker that asks for more budget in its hand-back is yours to decide: raise it by resuming it with
-  `Budget: USD <x>` / `Time: min <t>` lines, or let the hand-back stand. Briefs never go below USD 0.30
-  and 3 minutes.
+- Quote spend and budget use as the research-loop skill says (under "Labels"), never from a worker's
+  own figure. A worker that asks for more budget is yours to decide: `briefs.md`, Limits.
 - Never stop processes by name pattern (`pkill`, `killall`). Stop only the process ids you started.
 - Commit your own files only, by naming them (`git add <paths> && git commit -m "<why>" --
   <paths>`), with a message that says why. Team members do the same. A plain `git commit` also takes what another agent has

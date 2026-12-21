@@ -1,6 +1,6 @@
 ---
 name: murmuration-guide
-description: Explains how a Murmuration plugin's parts work together: which MCP tools to combine for a purpose (check the numbers in force, compare plans, predict a level, see who spent what, score a level), what each file in the plugin's store records, how to read a cost drift notice, and how to override a policy value for one project. Use it when a person or an agent asks what a Murmuration file or notice means, how much a level cost or will cost, why a budget note or a hand-off notice appeared, or how to change λ, the hand-off point, the reviewer rule or the cost model, even if they do not say "Murmuration".
+description: Explains how a Murmuration plugin's parts work together: which steps go through an MCP tool and which few are scripts, which MCP tools to combine for a purpose (check the numbers in force, compare plans, predict a level, see who spent what, score a level), what each file in the plugin's store records, how to read a cost drift notice, and how to override a policy value for one project. Use it when a person or an agent asks what a Murmuration file or notice means, how much a level cost or will cost, why a budget note or a hand-off notice appeared, or how to change λ, the hand-off point, the reviewer rule or the cost model, even if they do not say "Murmuration".
 ---
 
 # Murmuration guide
@@ -8,8 +8,20 @@ description: Explains how a Murmuration plugin's parts work together: which MCP 
 This plugin has four parts. The agents do the work. The skills tell them how. The hooks run around
 every event and record what happened. The MCP server answers questions about those records and files
 predictions. This guide covers the MCP server and the records. The loop skill of each plugin says when
-to use them. The tools belong to the plugin's own MCP server, the one named after the plugin
-(`murmuration-research` or `murmuration-software`).
+to use them. The tools belong to the plugin's own MCP server: `murmuration-research` in the research plugin,
+`tools` in the software plugin.
+
+## Tool or script
+
+Every step that has a tool goes through the tool, even when a shell is at hand. The tool reads the
+merged policy, finds the lab as the hooks do, checks its arguments against its schema and returns a
+structured result. The scripts under `${CLAUDE_PLUGIN_ROOT}/scripts/` back the tools and the hooks;
+running one for a step a tool covers skips those checks.
+
+A step is a script only when the server has no tool for it. The server writes nothing but the two
+ledger tools' records, so creating or removing git worktrees and branches, writing a note file,
+printing a command for the person, and filing a record no tool files are the plugin's scripts or
+slash commands. Each loop skill lists its script steps, with the command, in one table.
 
 ## The tools, by purpose
 
@@ -20,7 +32,8 @@ to use them. The tools belong to the plugin's own MCP server, the one named afte
 | Commit to the chosen plan | `ledger_predict`. Keep the id it returns | one `predict` line in the ledger |
 | See who is spending what, at any time | `status` (spend per agent), `registry_list` (who was started, for which leaf) | nothing |
 | Score the level once it is merged | `ledger_close` with the id | one `close` line, plus a drift notice when outside |
-| Measure what the model leaves open (restart overhead K, reviewer catches, merged leaves) | `${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py` with `review`, `restart` or `merge`. The loop skill says when | one line per record |
+| Measure what the model leaves open: restart overhead K, calls per leaf of a child that held several leaves | `ledger_close`, in the same call: `restarts` and `merges` (below) | one `restart` or `merge` line per item |
+| See the last prediction against its actuals | `status` (its `ledger` field) | nothing |
 
 A level is predicted once and closed once. Predict before you dispatch: agents started before the
 prediction are not counted in its actuals. "Level" is the unit a loop skill closes: a wave in the
@@ -40,7 +53,8 @@ Do this once per level, so that the cost model is checked against what the level
    that role; an agent of another role never takes a label. A session no agent answers is a
    `missing_agent`; an agent no session names is `unpredicted`, and its spend is reported apart.
 2. Keep the level id and the returned `id` in the level's notes.
-3. After the level is closed, call `ledger_close` with the level id.
+3. After the level is closed, call `ledger_close` with the level id, and with the level's restarts
+   and merges (below).
 4. A drift notice means the actual spend left the predicted interval. Handle it as the loop skill
    says. Do not tune numbers: the model, its parameters and the policy values change only through a
    measurement and a source.
@@ -52,30 +66,30 @@ Do this once per level, so that the cost model is checked against what the level
 ```
 
 ```json ledger_close
-{"level": "<level id>"}
+{"level": "<level id>", "restarts": [{"session": "<agent id>", "transcript_path": "<session dir>/subagents/agent-<agent id>.jsonl"}]}
 ```
 
-Restarts are filed when the level closes, once for each worker of the level, not at each dispatch: K
-is counted over the whole first segment, which is complete only when the worker has ended. Take the
-transcript from the worker's `subagents/agent-<agent id>.jsonl` beside the session transcript (ids:
-`registry_list`), and skip a worker whose path you cannot see.
+Restarts are filed in the `ledger_close` call, once for each worker of the level, not at each
+dispatch: K is counted over the whole first segment, which is complete only when the worker has
+ended. Each item of `restarts` is `{"session": "<agent id>", "transcript_path": "<path>"}`: the
+worker's `subagents/agent-<agent id>.jsonl` beside the session transcript, as an absolute path (ids:
+`registry_list`). Skip a worker whose path you cannot see. `brief_tokens` and `brief_files` are
+estimated from the transcript when omitted.
 
-```sh ledger_restart
-python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl
-```
-
-`--brief-tokens` and `--brief-files` are estimated from the transcript when omitted. `review` and `merge`
-records exist only where the loop skill describes them.
+Each item of `merges` is `{"child": "<agent id>", "leaves": ["<leaf>", ...], "transcript_path": "<path>"}`
+(or `calls` instead of the transcript), for a child that held several leaves. Merges exist only where
+the loop skill describes them. The close is filed even when an item cannot be: the result lists each
+item under `filed` or `errors`.
 
 ## The records
 
-Everything is under the plugin's store folder (`status` prints its path), except the override.
+Everything is under the plugin's store folder, `<store>` below the lab root that `status` returns (`lab_root`), except the override.
 
 | File | Written by | One line or file is |
 |---|---|---|
 | `harness.jsonl` | the hooks | an event of one agent: `start`, `note` (a budget note sent), `deny` (the git guard's and the record guard's: `guard`, `rule`, `command`, `tool`, ids, and the record guard's `path`; the hand-back check's `deny` has `expected` instead), `end`, `handoff`, `warn` |
 | `agents.jsonl` | the SubagentStart hook | one started agent: id, name, role, leaf (a line may come again with the leaf and name added: the last line of an id counts) |
-| `ledger.jsonl` | `ledger_predict`, `ledger_close`, `ledger.py` | a `predict`, `close`, `review`, `restart` or `merge` record. Append-only, capped at 32 MiB (archive it then) |
+| `ledger.jsonl` | `ledger_predict`, `ledger_close` (with its `restarts` and `merges`), and the loop skill's `review` script where it has one | a `predict`, `close`, `review`, `restart` or `merge` record. Append-only, capped at 32 MiB (archive it then) |
 | `handbacks/` | the hand-back hook | one file per finished agent: its report, verbatim |
 | `leaves.jsonl` | `/leaf` (murmuration-software only) | a leaf's worktree, branch and target dir when created (`new`) and removed (`done`) |
 | `handoffs/` | the lead, through `handoff.py` (murmuration-software only) | one hand-off note per fresh lead session |
@@ -121,7 +135,7 @@ must carry a `source`: a citation: where the value comes from, with a date.
 }
 ```
 
-The order is: the plugin's profile, then the top-level `policy`, then `plugins.<name>.policy`. Run
+The order is: the plugin's profile, then the top-level `policy`, then `plugins.<name>.policy`. Call
 `policy_show` afterwards: it lists every value with its source and marks the overridden ones. A
 malformed file is an error, not a silent fallback.
 

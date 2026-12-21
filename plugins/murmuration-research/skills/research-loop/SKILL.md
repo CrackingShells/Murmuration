@@ -156,9 +156,10 @@ CITED statements are not given to a verifier: they stand as cited, with their id
 UNVERIFIED. Every factual statement in a note or report carries a source (`[source: path@commit]`)
 or a declared assumption (`[assumption: why]`).
 A spend figure shown to a worker is the whole session's, not its own, so a worker does not report spend or
-budget use; those come from `__statera__/harness.jsonl` or `/lab-status`. A worker that hands back past
-its budget says what it has, what is missing and what more budget would buy; the PI reads that request
-and decides whether to resume it with a raise (`references/briefs.md`, Limits).
+budget use. Spend and budget use are quoted only from the `status` tool (spend per agent, as the
+budget hook recorded it) or `/lab-status` (spend from the transcripts). A worker that hands back past
+its budget says what it has, what is missing and what more budget would buy; the PI decides whether
+to raise it (`references/briefs.md`, Limits).
 
 ### Verdicts and the current label
 
@@ -215,9 +216,9 @@ the roles `explorer`, `author`, `reproducer` and `proof-adversary`. Keep the lev
 `id` in the wave note. Research differs in three ways:
 
 - A drift notice is filed as a puzzle in `__scrupuli__`. The PI disposes of it like any other puzzle.
-- Restarts are filed when the wave is closed, for each worker of the wave.
+- `restarts` in the `ledger_close` call covers each worker of the wave.
 - No `review` record is filed: its parser reads the software verdict words, and the verifiers' verdicts
-  (SUPPORTED, SOUND, ...) are not those. No `merge` record either: it counts calls per roadmap leaf,
+  (SUPPORTED, SOUND, ...) are not those. No `merges` either: they count calls per roadmap leaf,
   and a research wave has none.
 
 ```json ledger_predict
@@ -225,12 +226,18 @@ the roles `explorer`, `author`, `reproducer` and `proof-adversary`. Keep the lev
 ```
 
 ```json ledger_close
-{"level": "wave-03"}
+{"level": "wave-03", "restarts": [{"session": "a1", "transcript_path": "<session dir>/subagents/agent-a1.jsonl"}]}
 ```
 
-```sh ledger_restart
-python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" restart a1 subagents/agent-a1.jsonl
-```
+## Script steps
+
+These steps have no MCP tool (the `murmuration-guide` skill, "Tool or script", says why). They are
+slash commands the person or the PI runs.
+
+| Step | Command | Described in |
+|:--|:--|:--|
+| Start a lab, or record a new question in it | `/lab <question>` | the `lab` skill |
+| Open puzzles, the current state of every claim, spend from the transcripts | `/lab-status` | the `lab-status` skill |
 
 ## For the PI
 
