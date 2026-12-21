@@ -1,0 +1,10 @@
+# Offline check, 2026-12-22: ledger.file_restart (plugins/murmuration-software/scripts/ledger.py at a9fcd6f) run
+# on run 4's stored transcripts, into a scratch copy of run 4's ledger.jsonl (the stored ledger was not touched).
+# Transcripts: store-run4/runs/8eaf01f7...-r1-a1/home/.claude/projects/-work/d8fe0ead-2be2-4d6d-848e-8d3f3856fe62.jsonl
+# (the successor lead) and .../d8fe0ead-.../subagents/agent-<id>.jsonl (the level's three workers).
+# No brief figures given, so both are estimated from each transcript's first user message. No model call, no network.
+d8fe0ead-2be2-4d6d-848e-8d3f3856fe62 K_calls=24 calls=29 brief_tokens=785(estimated) brief_files=6(estimated)
+aab21a8246252d0bd K_calls=21 calls=69 brief_tokens=501(estimated) brief_files=9(estimated)
+a3a815cb5ca263229 K_calls=33 calls=41 brief_tokens=523(estimated) brief_files=8(estimated)
+ac79578e6a0c06d6d K_calls=23 calls=56 brief_tokens=805(estimated) brief_files=17(estimated)
+ledger lines before/after: 4 8
