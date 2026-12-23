@@ -64,3 +64,10 @@ CI cuts the release after a merge to `main`; never run `cz bump`, tag, or `gh re
 - Before the merge, rebase onto `origin/main` and push with `--force-with-lease`, so that CI's verdict describes what `main` will hold.
 - Merge commits only: squash and rebase merges are off in the repository settings. The PR title is the merge subject, so title it `merge(<scope>): <what the branch does>` (checked by `pr-title.yml`); the PR body is the merge body, so write why there. The branch is deleted on merge.
 - Pull `main` after every merge (`git pull --ff-only`): CI may have added `build(bin)` and `chore(release)` commits.
+
+## Working on the plugins
+
+- **Load a plugin from a clone** for one session with `claude --plugin-dir Murmuration/plugins/murmuration-research` (or `murmuration-software`).
+- **Keep a dev copy beside the published one.** In this repository and its worktrees, load the working tree through a local, untracked marketplace (for example `murmuration-local`, a root `.claude-plugin/marketplace.json` whose source is `./plugins/murmuration-research`), installed at local scope. Never enable `murmuration-research@cracking-shells` here: both copies are named `murmuration-research`, so with both enabled every hook runs twice and the agent names collide. Other projects use only `murmuration-research@cracking-shells`, at project scope. Nothing is installed at user scope.
+- **Selftests:** each script under `plugins/murmuration-research/scripts/` has a `--selftest` mode (`python3 -I <script> --selftest`).
+- **CI owns the binaries** in `plugins/*/bin/`. A push to `main` that changes their sources, or that cuts a release, builds the hook binary for five targets, checks each one against the Python hooks, smoke-installs it and commits the result. Do not commit binaries by hand.

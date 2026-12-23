@@ -46,7 +46,10 @@ nothing.
 
 The first session after the install copies the compiled hook binary for your machine into the
 plugin's data folder (`~/.claude/plugins/data/murmuration-research-cracking-shells/bin/`) after checking it
-against `bin/manifest.json`. If no binary fits, the Python hooks run instead.
+against `bin/manifest.json`. It is installed only when its hash, the hashes of the sources it was built
+from, and a self-test against the Python hooks all agree. Otherwise the Python hooks run instead, which
+is correct and slower, and the session is told why. On Windows there is no such fallback: the budget
+and hand-back hooks fail, without blocking, until a binary installs.
 
 ## Hardening
 
@@ -81,7 +84,57 @@ settings files still wait for your approval.
      `.claude/agents/`, so it does not list plugin agents.
 
    Then ask it to begin, for example: `Frame my question and plan the first wave.`
-3. Run `/lab-status` to see open puzzles, the state of every claim, and spend per agent.
+3. Run `/lab-status` to see open puzzles, the state of every claim, and spend in USD per agent (a
+   lower bound while a session is open).
+
+Explorers' findings reports go to `__reports__/wave-NN/<agent>/`. The `.ignore` block hides the
+hand-back copies and the `raw/`, `runs/` and `generated/` folders from Grep and colgrep (Glob still
+lists everything). `/lab` also builds the lab's colgrep index once, because workers search
+`__instrumenta__/` for a script before writing one. For a scratch lab you will delete, start Claude
+Code in it with `COLGREP_DATA_DIR=<folder>/.colgrep`.
+
+## Budgets and hand-backs
+
+Each worker gets a budget in USD and in minutes, set by `Budget: USD <n>` and `Time: min <n>` lines in
+its brief or a default per role. Keep them at USD 0.30 and 3 minutes or more: a lower figure is used
+as written and logged as a warning, and can run out before the first notice arrives. Hooks tell the
+worker its budgets at the start and send it `Spent X of USD Y (Z%); t of T min (W%)` at 50, 75, 87.5
+and 93.75% and at every check from 100%. From 100% the worker finishes if one or two more steps do it,
+and otherwise hands back and asks the principal investigator, who holds the money, for more; the
+principal investigator decides whether to resume it with a raise. From 150% the worker is ordered to
+hand back. The figures are in `__statera__/harness.jsonl`.
+
+Each worker's final report is also saved verbatim under `__statera__/handbacks/`. That copy is kept
+for you and the principal investigator to recover from; it is never fed back to agents. An explorer
+that hands back without its findings report is asked once to write it.
+
+## Tools by role
+
+Each worker gets an explicit tool list; the principal investigator inherits everything except a few
+tools that its agent file turns off. The MCP servers named below are used when present and skipped when
+absent.
+
+| Role | Built-in tools | MCP servers |
+|:--|:--|:--|
+| research-pi | all but the few turned off | all but the few turned off |
+| explorer | Read, Glob, Grep, Bash, Write, Edit, WebFetch, WebSearch, ToolSearch | colgrep, arxiv, context7 |
+| author | Read, Glob, Grep, Bash, Write, Edit, ToolSearch, SendMessage | colgrep, arxiv |
+| reproducer, proof-adversary | Read, Glob, Grep, Bash, Write, Edit, ToolSearch, SendMessage | colgrep |
+
+To use another server, add its `mcp__<server>__*` entry to the agent file's `tools` line. Workers
+do not get the `Skill` tool: the `research-loop` skill is preloaded, and without `Skill` a worker
+does not carry the listing of every installed skill in its context.
+
+## Running a lab headless
+
+`claude -p` can stop background agents that are still running 10 minutes after the principal
+investigator's last turn; the worker is then cut off and the synthesis may never be written. This
+does not happen in every run, and runs whose workers finish sooner are not affected. For an
+unattended run, set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (no ceiling) and cap the spend instead:
+
+```bash
+CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent murmuration-research:research-pi --max-budget-usd 20 "<your question>"
+```
 
 ## MCP server
 
