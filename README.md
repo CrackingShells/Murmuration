@@ -19,8 +19,7 @@ them notices can change what the whole team does next.
 > Code) cannot run the teams yet; support is planned.
 
 **Contents:** [Research or software?](#research-or-software) · [Why use it](#why-use-it) ·
-[Quick start](#quick-start) · [What to ask](#what-to-ask) · [Going further](#going-further) ·
-[This repository](#this-repository)
+[Quick start](#quick-start) · [Contributing](#contributing)
 
 ## Research or software?
 
@@ -181,75 +180,6 @@ For the software team, the value is `murmuration-software:lead`.
 The plugins' hooks, small programs that Claude Code runs around each prompt and tool call, act only in
 a project that has a lab or an `__opificium__` folder. Install at project scope, because at user scope
 they would also start in every unrelated session.
-
-## What to ask
-
-These are starting points to adapt. The first research question is one we ran, and
-the last is a short form of the question behind our own study.
-
-| Research | |
-|:--|:--|
-| A question with an exact answer | *What is the largest number of distinct substrings a binary string of length n can have, and which strings reach it?* |
-| Something that does not add up | *Why does our cache speed up the small benchmark and slow down the large one?* |
-| A result you want to rely on | *Does this paper's method hold on our data, and where does it stop holding?* |
-| A choice that needs evidence | *Which of the features we set aside as over-engineering should come back?* |
-
-| Software | |
-|:--|:--|
-| A feature with a precedent in the code | *Add CSV export to the reports page, built the way PDF export is.* |
-| A change that splits into parts | *Move the configuration from INI to TOML, and keep reading the old files.* |
-| A restructuring with a fixed boundary | *Split the storage module in two without changing its public interface.* |
-
-Some habits help with either team:
-
-- **Say what would count as done, and what must not change.** The lead keeps your words as the
-  reference for the whole run.
-- **Set a limit.** For example, *spend at most USD 20 on this wave, then show me what is still open*.
-  The lead can overrun it, as ours did in the second wave of our study (about USD 78 against a cap of
-  60), so ask for the spend during a long run.
-- **Redirect it between waves.** Research is replanned after each wave, so an odd figure you point out
-  can become the next wave.
-- **Pass results from one team to the other yourself.** When research settles what to build, give its
-  synthesis to the software lead as part of the request. The plugins do not do this for you.
-
-## Going further
-
-| To | Read |
-|:--|:--|
-| Run a research lab day to day: budgets, files, tools per agent, unattended runs, updates | [Research plugin README](plugins/murmuration-research/README.md) |
-| Run a software team: roles and budgets, worktrees, the git guard, roadmaps, updates | [Software plugin README](plugins/murmuration-software/README.md) |
-| Understand a record, a cost notice or a policy value, or change one for your project | Ask in a session. Each plugin has a `murmuration-guide` skill that answers these |
-| Change the plugins | [CONTRIBUTING.md](CONTRIBUTING.md) |
-
-Murmuration does not replace Claude Code's permission system. Its own guards cover only its records
-and, in the software team, some git commands. To keep Claude Code from switching to bypass mode, where
-every tool runs without asking, see [Hardening](plugins/murmuration-research/README.md#hardening).
-
-## This repository
-
-| Path | Holds |
-|:--|:--|
-| [`plugins/`](plugins/) | The two plugins. The marketplace installs only the one you choose |
-| [`core/`](core/README.md) | What both plugins share: hooks, cost model, prediction ledger, MCP server |
-| `scripts/`, `.github/` | The checks, and the workflows that build and release |
-| everything else | The research record |
-
-Murmuration was designed by running it, and what the waves found changed the plugin. We keep the
-record of that study here as notebooks are kept beside a paper. None of it is installed.
-
-| Path | Holds |
-|:--|:--|
-| `__design__/` | The framing of the design question, and the Claude Code settings the lab ran with |
-| `__statera__/` | The maintainer's words, one note per wave, and the synthesis |
-| `__reports__/` | Design reviews, the first study, platform probes, and the explorers' findings by wave |
-| `__pondus__/` | One file per claim, with each verifier's verdict |
-| `__scrupuli__/` | Each agent's puzzles |
-| `__instrumenta__/` | The helper scripts the waves wrote |
-| `__roadmap__/` | The build roadmaps |
-| `probes/`, `validation/` | Platform probes, and the instrument validation of wave 1 |
-
-Claims cite evidence as `path@commit`, and each path is the one at that commit. Older claims therefore
-name plugin files at the repository root, where the plugin first lived.
 
 ## Contributing
 
