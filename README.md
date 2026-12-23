@@ -149,9 +149,9 @@ named below are used when present and skipped when absent.
 | Role | Built-in tools | MCP servers |
 |:--|:--|:--|
 | research-pi | all | all |
-| explorer | Read, Glob, Grep, Bash, Write, Edit, WebFetch, WebSearch, ToolSearch | WolframToolkit, colgrep, arxiv, context7 |
-| author | Read, Glob, Grep, Bash, Write, Edit, ToolSearch, SendMessage | WolframToolkit, colgrep, arxiv |
-| reproducer, proof-adversary | Read, Glob, Grep, Bash, Write, Edit, ToolSearch, SendMessage | WolframToolkit, colgrep |
+| explorer | Read, Glob, Grep, Bash, Write, Edit, WebFetch, WebSearch, ToolSearch | colgrep, arxiv, context7 |
+| author | Read, Glob, Grep, Bash, Write, Edit, ToolSearch, SendMessage | colgrep, arxiv |
+| reproducer, proof-adversary | Read, Glob, Grep, Bash, Write, Edit, ToolSearch, SendMessage | colgrep |
 
 To use another server, add its `mcp__<server>__*` entry to the agent file's `tools` line. Workers
 do not get the `Skill` tool: the `research-loop` skill is preloaded, and without `Skill` a worker
