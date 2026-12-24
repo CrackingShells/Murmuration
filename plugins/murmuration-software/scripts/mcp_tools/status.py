@@ -97,7 +97,7 @@ def call(args, ctx):
     profile, overridden = ctx.merged()
     lab = ctx.lab_root()
     out = {"plugin": profile["name"], "lab_root": lab, "agents": [], "total_spent_usd": 0.0, "overridden": overridden, "truncated": False,
-           "note": "spent_usd is the `used` of the hook's last record for the agent: list price since its last start, output estimated"}
+           "note": "spent_usd is the `used` of the hook's last record for the agent: list price since its first start, resumes included, output estimated"}
     out["skipped_outside_lab"] = 0
     out["ledger"] = None
     if lab:

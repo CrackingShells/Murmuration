@@ -471,6 +471,44 @@ def check_software_loop(tmp):
     check(done.returncode == 0, "scripts/e2e_handoff.py passes (%s)" % (done.stdout.strip().splitlines() or ["no output"])[-1], done.stdout[-500:] + done.stderr[-300:])
 
 
+def check_resumed_spend(tmp):
+    """The hooks' `used` runs on from one resume to the next: a level's actual is what its agent added in the level's runs, each dollar once, and a finished agent is not "still running"."""
+    soft = PLUGINS["software"]
+    repo = toy_repo(tmp, "resume")
+    data, _ = install_hooks(soft, tmp)
+    prices = dict(u=3.0, r=0.3, y=15.0, w=3.75)
+    ev = None
+
+    def predict(level):
+        mcp(soft, repo, [("ledger_predict", dict(level=level, topology=dict(sessions=[dict(role="implementer", n=2)]), prices=prices))])
+
+    def work(rid, usd):
+        """One run as the platform plays it: start (again, on a resume), a request, stop, then the hand-back check, which logs a line after the run's end."""
+        nonlocal ev
+        if ev is None:
+            ev = subagent_start(soft, data, repo, "w1", "murmuration-software:implementer", "implementer-w1")
+        hook(soft, data, "budget", ev, repo)
+        with open(os.path.join(repo, ".sessions", "s1", "subagents", "agent-w1.jsonl"), "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(gh.usd_asst(rid, usd))
+        hook(soft, data, "budget", dict(ev, hook_event_name="SubagentStop"), repo)
+        hook(soft, data, "handback", dict(ev, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={}), repo)
+
+    def close(level):
+        _, _, (rec, ) = mcp(soft, repo, [("ledger_close", dict(level=level))])
+        return rec
+
+    predict("l1")
+    work("q1", 1.0)
+    work("q2", 0.5)
+    one = close("l1")
+    check(abs(one.get("actual_usd", 0) - 1.5) < 1e-3, "an agent resumed within a level costs what its transcript holds (USD 1.50), not the sum of its running totals", one)
+    check(one.get("partial") is False, "an agent that ended is not reported as still running because of the lines logged after its end", one)
+    predict("l2")
+    work("q3", 0.25)
+    two = close("l2")
+    check(abs(two.get("actual_usd", 0) - 0.25) < 1e-3, "an agent resumed in a later level costs that level only what it added there (USD 0.25)", two)
+
+
 # ---------------------------------------------------------------- gate 5 (install)
 
 def check_install(tmp):
@@ -541,7 +579,7 @@ def main(argv):
     tmp = os.path.realpath(base)
     before = {k: tree_digest(p["root"]) for k, p in PLUGINS.items()}
     try:
-        for step in (check_overrides, check_coexistence, check_software_loop, check_skill_examples) + ((check_install,) if "--install" in argv else ()):
+        for step in (check_overrides, check_coexistence, check_software_loop, check_resumed_spend, check_skill_examples) + ((check_install,) if "--install" in argv else ()):
             sub = os.path.join(tmp, step.__name__)
             os.makedirs(sub)
             try:

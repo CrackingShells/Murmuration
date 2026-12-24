@@ -21,7 +21,7 @@ The ledger is `<store>/ledger.jsonl`, one JSON object per line, append-only: not
 The prediction is recorded as the model gave it, with the model's name and a digest of its code and fixtures (`model_version`) and the policy with the source of every entry.
 The interval is never widened, narrowed or tuned here; the v0 interval assumes full correlation and is wide (port report, "The predict interval").
 
-Actuals are USD only (the spend state holds no token flows): per agent, the last `used` of each run of the agent after the prediction in `<store>/harness.jsonl`.
+Actuals are USD only (the spend state holds no token flows): per agent, what `used` in `<store>/harness.jsonl` gained during the agent's runs after the prediction (`used` carries over a resume).
 Sessions the hooks do not track (the lead's own, `tracked: false`, and role `main`) are left out of the comparison and listed in `excluded` with the reason: the interval compared is the sum of the tracked
 sessions' own bounds (`compared`), and equals the model's interval when every session is tracked. The decision compares only the agents a predicted session matches: an agent matches a session when its role equals the session's role AND the session's label is its leaf (from the registry's
 `agents.jsonl`, joined by agent id; the path or its last component, the slug), its name, its type or the type after the prefix (a session with no label is labelled by its role). A leaf's implementer and reviewer therefore take their own sessions. Spend of an agent no session matches
@@ -357,6 +357,8 @@ def predict_level(path, level, topology, policy, prices, at=None):
 
 # ------------------------------------------------------------------ actuals and drift
 
+AT_WORK = ("start", "note", "raise", "stop", "halt", "deny")   # the log's lines that only an agent at work causes; others (`named`, `leaf_report_unchecked`) can follow its `end`
+
 def read_log(store):
     """The records of `<store>/harness.jsonl` that are JSON objects with a parseable `t`, in file order, plus the count of lines left out. A missing log is empty."""
     path = os.path.join(store, LOG)
@@ -408,8 +410,10 @@ def leaves_of(store):
 
 
 def actuals(store, since, agents=None):
-    """[{agent_id, name, type, role, leaf, usd, runs, running}] for the agents the log shows after `since` (an ISO time); `running` is an agent whose last event since then is not an `end`: its spend is partial. An agent's spend is the sum, over its runs (a `start` begins one) that began at or after
-    `since`, of the last `used` recorded in the run. `agents` limits it to those ids; one with no run after `since` comes back with usd 0 and runs 0. Sorted by first start."""
+    """[{agent_id, name, type, role, leaf, usd, runs, running}] for the agents the log shows after `since` (an ISO time). The log's `used` is the agent's spend since its first start, carried over every resume
+    (a `start` with `base_usd` opens a new count), so a run (a `start` begins one) costs what `used` gained during it, and an agent's spend is the sum over its runs that began at or after `since`.
+    `running` is an agent with a sign of work after its last `end` since then: its spend is partial. `agents` limits it to those ids; one with no run after `since` comes back with usd 0 and runs 0.
+    Sorted by first start."""
     t0 = when(since)
     recs, _ = read_log(store)
     runs = {}
@@ -417,22 +421,28 @@ def actuals(store, since, agents=None):
         aid = r.get("agent_id")
         if not isinstance(aid, str):
             continue
-        a = runs.setdefault(aid, {"name": None, "type": None, "runs": [], "last": None})
+        a = runs.setdefault(aid, {"name": None, "type": None, "runs": [], "used": 0.0, "running": False})
         for k in ("name", "type"):
             if isinstance(r.get(k), str):
                 a[k] = r[k]
-        if r.get("event") == "start" and when(r["t"]) >= t0:
-            a["runs"].append({"t": r["t"], "used": 0.0})
-        if a["runs"] and finite(r.get("used")) and when(r["t"]) >= t0:
-            a["runs"][-1]["used"] = r["used"]
-        if a["runs"] and when(r["t"]) >= t0:
-            a["last"] = r.get("event")
+        event, new = r.get("event"), when(r["t"]) >= t0
+        if event == "start":
+            if "base_usd" in r:
+                a["used"] = 0.0
+            if new:
+                a["runs"].append({"t": r["t"], "usd": 0.0})
+        if finite(r.get("used")):
+            if a["runs"] and new:
+                a["runs"][-1]["usd"] += max(0.0, r["used"] - a["used"])
+            a["used"] = r["used"]
+        if a["runs"] and new and (event == "end" or event in AT_WORK):
+            a["running"] = event != "end"
     out, leaf = [], leaves_of(store)
     for aid, a in runs.items():
         if (agents is not None and aid not in agents) or (agents is None and not a["runs"]):
             continue
-        out.append({"agent_id": aid, "name": a["name"], "type": a["type"], "role": role_of(store, aid), "leaf": leaf.get(aid), "usd": round(sum(x["used"] for x in a["runs"]), 6), "runs": len(a["runs"]),
-                    "running": bool(a["runs"]) and a["last"] != "end", "first": a["runs"][0]["t"] if a["runs"] else ""})
+        out.append({"agent_id": aid, "name": a["name"], "type": a["type"], "role": role_of(store, aid), "leaf": leaf.get(aid), "usd": round(sum(x["usd"] for x in a["runs"]), 6), "runs": len(a["runs"]),
+                    "running": a["running"], "first": a["runs"][0]["t"] if a["runs"] else ""})
     for aid in sorted((agents or set()) - {x["agent_id"] for x in out}):
         out.append({"agent_id": aid, "name": None, "type": None, "role": None, "leaf": leaf.get(aid), "usd": 0.0, "runs": 0, "running": False, "first": ""})
     out.sort(key=lambda x: (x["first"], x["agent_id"]))
@@ -897,11 +907,11 @@ def selftest():
             for r in recs:
                 fh.write(json.dumps(r) + "\n")
 
-    def run_agent(store, aid, name, typ, t, used, end=True):
-        """one run: a start at t (seconds after the epoch below), then records whose last `used` counts, then its end unless it is still running"""
+    def run_agent(store, aid, name, typ, t, used, end=True, resumed=False):
+        """one run, as the budget hook logs it: a start at t (seconds after the epoch below), with `base_usd` unless resumed, records whose `used` runs on from the agent's earlier runs, then its end unless it is still running"""
         base = datetime.datetime(2026, 12, 17, 10, 0, 0).astimezone()
         iso = lambda s: (base + datetime.timedelta(seconds=s)).isoformat(timespec="milliseconds")   # noqa: E731
-        log(store, {"t": iso(t), "event": "start", "agent_id": aid, "name": name, "type": typ})
+        log(store, dict({"t": iso(t), "event": "start", "agent_id": aid, "name": name, "type": typ}, **({"resumed": True} if resumed else {"base_usd": 0.0})))
         for i, u in enumerate(used):
             log(store, {"t": iso(t + 1 + i), "event": "note", "agent_id": aid, "name": name, "type": typ, "used": u})
         if end:
@@ -994,6 +1004,16 @@ def selftest():
         assert "Not compared: main" in d["text"] and "lead's own session" in d["text"], "the notice says in one sentence that the main thread is out"
         assert [a["agent_id"] for a in c2["actual"]["per_agent"]] == ["b1"], "L1's agents began before L2's prediction and are not L2's"
         assert brief_notice(path) == d["text"]
+        # `used` runs on over a resume, so a run costs what it added; a start with `base_usd` is a new count (the hook lost its state); bookkeeping lines after an end do not mean running
+        again = os.path.join(tmp, "again")
+        os.makedirs(again)
+        run_agent(again, "r1", "n", "x:implementer", 10, [1.0])
+        run_agent(again, "r1", "n", "x:implementer", 20, [1.25, 1.5], resumed=True)
+        log(again, {"t": iso(30), "event": "leaf_report_unchecked", "agent_id": "r1"}, {"t": iso(31), "event": "named", "agent_id": "r1"})
+        assert [(a["usd"], a["runs"], a["running"]) for a in actuals(again, iso(0))] == [(1.5, 2, False)]
+        assert [(a["usd"], a["runs"]) for a in actuals(again, iso(15))] == [(0.5, 1)], "what was spent before `since` stays before it"
+        run_agent(again, "r1", "n", "x:implementer", 40, [0.25], end=False)
+        assert [(a["usd"], a["running"]) for a in actuals(again, iso(0))] == [(1.75, True)]
         # no provider: the notice stays in the close record
         pred3 = predict_level(path, "L3", topo, policy, prices, at=iso(400))
         c3 = close_level(path, store, "L3", {"name": "t", "resume_brief": "none_such"}, at=iso(500), root=tmp)
