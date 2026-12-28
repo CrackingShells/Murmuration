@@ -46,7 +46,7 @@ Spend is the list price of the tokens in the subagent's transcript: input, cache
 exact, and output. In `auto` permission mode the transcript holds only 6 to 15 percent of the output as a count, so the recorded output is a
 lower bound there (the log's `used_recorded`). The thresholds use the larger of the recorded count and an estimate from the message content
 (`CHARS_PER_TOKEN`); the log's `used` is that figure and `basis` says so. The price table is the one `lab_status.py` uses
-(https://platform.claude.com/docs/en/about-claude/pricing, fetched 2026-10-19); the selftest checks that the two agree.
+(https://platform.claude.com/docs/en/about-claude/pricing, fetched 2026-12-28); the selftest checks that the two agree.
 
 State per agent: `<store>/.harness/<agent_id>.json` (git-ignored by a `.gitignore` inside the folder), updated under a file lock and
 replaced atomically. Log, one JSON line per `start`, `warn`, `raise`, `note`, `stop`, `halt`, `end`, `named` and `deny` (the deny is written by
@@ -104,10 +104,13 @@ OVER_SENTENCE = ("If one or two more steps finish the result, finish it. Otherwi
                  "what is missing, and what more budget would buy.")
 
 # USD per million tokens: input, output, cache read, cache write 5 minutes, cache write 1 hour.
-# The rows of `lab_status.PRICES`; [source: https://platform.claude.com/docs/en/about-claude/pricing, fetched 2026-10-19].
+# The rows of `lab_status.PRICES`; [source: https://platform.claude.com/docs/en/about-claude/pricing, fetched 2026-12-28].
 PRICES = {
+    "claude-opus-5-6": (4.0, 20.0, 0.20, 5.0, 8.0),
     "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0, 8.0),
+    "claude-sonnet-5-6": (2.0, 10.0, 0.10, 2.5, 4.0),
     "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5, 4.0),
+    "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0, 16.0),
     "claude-fable-5-1": (10.0, 50.0, 0.25, 12.5, 20.0),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125, 0.20),
 }

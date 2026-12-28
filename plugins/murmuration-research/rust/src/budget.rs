@@ -24,14 +24,19 @@ const OVER_SENTENCE: &str = "If one or two more steps finish the result, finish 
 const LONG_HAIKU: [f64; 5] = [0.50, 2.50, 0.05, 0.625, 1.0];
 const MAX_INPUT_DEPTH: usize = 40;
 
+/// `PRICES` of budget.py: USD per million tokens (input, output, cache read, cache write 5 minutes, cache write 1 hour). Sorted by name, the order `scan_sig` writes.
+const PRICES: [(&str, [f64; 5]); 7] = [
+    ("claude-fable-5-1", [10.0, 50.0, 0.25, 12.5, 20.0]),
+    ("claude-fable-5-2", [8.0, 40.0, 0.20, 10.0, 16.0]),
+    ("claude-haiku-5-5", [0.10, 0.50, 0.01, 0.125, 0.20]),
+    ("claude-opus-5-5", [4.0, 20.0, 0.20, 5.0, 8.0]),
+    ("claude-opus-5-6", [4.0, 20.0, 0.20, 5.0, 8.0]),
+    ("claude-sonnet-5-5", [2.0, 10.0, 0.10, 2.5, 4.0]),
+    ("claude-sonnet-5-6", [2.0, 10.0, 0.10, 2.5, 4.0]),
+];
+
 fn row(name: &str) -> Option<[f64; 5]> {
-    match name {
-        "claude-opus-5-5" => Some([4.0, 20.0, 0.20, 5.0, 8.0]),
-        "claude-sonnet-5-5" => Some([2.0, 10.0, 0.10, 2.5, 4.0]),
-        "claude-fable-5-1" => Some([10.0, 50.0, 0.25, 12.5, 20.0]),
-        "claude-haiku-5-5" => Some([0.10, 0.50, 0.01, 0.125, 0.20]),
-        _ => None,
-    }
+    PRICES.iter().find(|(m, _)| *m == name).map(|(_, p)| *p)
 }
 
 /// The event's fields, each checked for the type the platform sends.
@@ -336,8 +341,7 @@ const SCAN_KEEP: usize = 8;
 /// What the figures of a closed request depend on; the string `scan_sig` of budget.py gives.
 fn scan_sig() -> String {
     let mut prices = Vec::new();
-    for m in ["claude-fable-5-1", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"] {
-        let p = row(m).unwrap_or([0.0; 5]);
+    for (m, p) in PRICES {
         prices.push(format!("{m}={:?},{:?},{:?},{:?},{:?}", p[0], p[1], p[2], p[3], p[4]));
     }
     let l = LONG_HAIKU;
