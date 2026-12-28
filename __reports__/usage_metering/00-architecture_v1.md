@@ -139,7 +139,7 @@ The first source that knows the endpoint and model wins:
 5. shipped table, for known public endpoints only
 6. otherwise unknown: tokens are reported without USD, and the cost can be derived later
 
-**Budgets with an unknown price.** The time limit applies as usual. The USD limit applies only to the part of the spend that has a price. That part is a lower bound, so crossing the limit on it is a real crossing. Notes show the tokens and say the cost is unknown. Today's fallback, the Opus 5.5 price, is removed in both the hook and `lab_status`.
+**Budgets with an unknown price.** The time limit applies as usual. The USD limit applies only to the part of the spend that has a price. That part is a lower bound, so crossing the limit on it is a real crossing. Notes show the tokens and say the cost is unknown. Today's fallback, the Opus 5.5 price, is removed from the hook. `/lab-status` never had it: it already shows such a model as unpriced.
 
 An asynchronous hook at session start refreshes the cache. It is a small standard-library Python script that only downloads and saves, because the Rust crate has no dependencies and so no HTTPS; Rust reads the result. It fetches the gateway's `/v1/model/info` if one is configured, and the public LiteLLM price file. Claude Code documents that hooks inherit its environment, so the gateway address and key are normally visible. They are not if the key comes from a helper command or `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is set. The refresh then skips the gateway, and `prices.json` remains the way to supply prices. This has not been tested in a live hook.
 
@@ -365,8 +365,12 @@ There is no umbrella roadmap.
 
 ### B. Budget hook in Rust only
 
+Read [release A's hand-over note](01-knowledge_transfer_v0.md) first.
+
 - **Goal:** same behaviour, one implementation.
 - **Scope:** move the self-test's guards; cut `core/rust/src/metering/` out of `budget.rs`; give every delegated case a result; add `murmuration usage`; adapt the installer; delete `budget.py` (section 6, "Rust only", and section 7).
+- **Guards to move before `budget.py` goes:** its self-test is the only check that the hook and `/lab-status` use the same prices, and CI runs it only on Windows. No recorded scenario covers the resume point of large transcripts.
+- **Not here:** an agent's end record can miss its last request (USD 0.0409 recorded, 0.0440 in the transcript). The suspected cause is that the stop hook reads the transcript before the final message is written. B keeps this behaviour, so the replay must not count it as a new difference; release C fixes it.
 - **Probe:** can the MCP server and `/lab-status` run the plugin's shipped binary on macOS, Linux and Windows?
 - **Done when:** recorded scenarios are unchanged, the replay through both hooks has no unexplained difference, and `install_smoke` passes on all three systems, with one live check on Windows.
 
@@ -374,6 +378,7 @@ There is no umbrella roadmap.
 
 - **Goal:** store tokens and derive costs from price files.
 - **Scope:** token records with the agent tree and the compaction log; versioned agent state; price lookup and `prices.json`; the global `policy.json` layer; ledger, status and `/lab-status` moved to `murmuration usage`; the six-function boundary with its CI check and conformance set (sections 4, 5 and 7).
+- **Late last request:** a finished agent's record must include the request that the stop hook missed (see release B). Confirm the cause first.
 - **Probe:** does the compaction log give the model and all token counts, for subagents too?
 - **Done when:** a live session with nested agents matches its transcripts, a model without a price shows tokens and an unknown cost, and an agent running through the upgrade keeps its budget.
 - This is the largest release. Its session may split it in two when it plans.
