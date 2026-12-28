@@ -1,17 +1,17 @@
 {
   "binaries": {
-    "aarch64-apple-darwin": "99c42bcda1d599812af961cb11f0c7f4468a045825de85c8f4de08ae481a24c2",
-    "aarch64-unknown-linux-gnu": "826093ca7d08123b1b5a89e18e2e3a7cf8027592ff9bdb11d49190342b15bc6a",
-    "x86_64-apple-darwin": "ad489117895b04041713320d990869bc1eed38093389ce203ad12eeedfba7ffd",
-    "x86_64-pc-windows-msvc": "4fb5551cf3632bdf8ac92c7fbb05d989e96ae8ec4f8b7412c60b821aa7d7b4e9",
-    "x86_64-unknown-linux-gnu": "90caa3ea4b9412e41c866e6bd8150fc7a47223e1e4a843f418fdb99d74bb2c4c"
+    "aarch64-apple-darwin": "778033a22c7e258ec69a5248c7c68aee2ea889406f8c865c77d057847ad3f453",
+    "aarch64-unknown-linux-gnu": "b11b5febcb635dab8ff6f40753375964ef050969beb66c608944f35c08e62761",
+    "x86_64-apple-darwin": "298cb1fb6d7a001cf5a81e2ea41f5022b4d750f6b5059099e12c203aa77028a9",
+    "x86_64-pc-windows-msvc": "4237c30a7483cbae12c3f23165e6430e17e0b84f45cc1b48f6ea9b4af1e80ee2",
+    "x86_64-unknown-linux-gnu": "b81d058788fdbb4cc4e6df9d4e7f822cae4360c6228d681c0c7e010da777c334"
   },
   "format": 2,
   "rust_sources": {
     "rust/Cargo.lock": "42f6f460e9a1b42775fdb7f05edf0bde26af0563fad7c3899b5e15753b457369",
     "rust/Cargo.toml": "6087d503b93d3c8163f7f1557e0f7ad0098332ac81714f792bf0a8a1f0838103",
     "rust/gen_tables.py": "490f35030b5f698d0a7db763a92f5229e1b4bd0e21cede87f1d9c26053afa481",
-    "rust/src/budget.rs": "bc8dcb3d5ec2f7a7d4a2f94834b6d11e4823891765bc16a7d931272e8316562d",
+    "rust/src/budget.rs": "88c4b72091af168c126aed8000ef6b6d5994764f27c7e0100968a18c92aaf015",
     "rust/src/git_guard.rs": "01c835aa2c9b84a1342b8e222905ebfe6391e455f30a0e69734fdd6b3aab3128",
     "rust/src/handback.rs": "c5aad6ad957c97b75aa073fd04ffd790e8d32601a27e9dd342fb02ce1eaaa05e",
     "rust/src/hook.rs": "18dd99fcca6e3f600994b99518d874a2b2b6ecb1dd2af0534bab8d67919dcd63",
@@ -23,11 +23,11 @@
     "rust/src/tables.rs": "18cf858030137929d7c82c74de7a13afff7dc10beb0cdf1d104162874c45893e",
     "rust/src/text.rs": "ed54324e884b9a35e877e6bcec9a6fe9fc37a9dd23a970a83d62d8df032c6d64"
   },
-  "rust_sources_sha256": "8e85262ede3998cbe0a17b2a288a780733ab4bb7a34719059d059fefafa60142",
+  "rust_sources_sha256": "49e7cc501536bfb2f8aa87ab0f2138abc2c7d66652d4b4bbb637b8e73516472a",
   "scripts_sha256": {
-    "budget.py": "6f0c782822b1cc287fe37344bf6e9486baf64e24c00dde0386711431647d5a41",
+    "budget.py": "9ccd19249bd7ba54c97ce41d46b4e63e1d90e5c91381fe215d223e79182ad242",
     "handback.py": "b9130fd82fbfed227bd26e0ea8e4bdaaad2e798a6d03ac15ce34b7813cb17998",
     "run_hook.py": "d55f7e3788e20ffe7e835d97b3fa991fad104886ed3e90b73df8f01aa3de987b"
   },
-  "version": "0.4.4"
+  "version": "0.4.5"
 }
