@@ -615,11 +615,14 @@ def report_claims(root):
 # ---------------------------------------------------------------- spend
 
 # USD per million tokens: input, output, cache read, cache write for 5 minutes, cache write for 1 hour.
-# [source: https://platform.claude.com/docs/en/about-claude/pricing, "Model pricing" table, fetched 2026-10-19]
+# [source: https://platform.claude.com/docs/en/about-claude/pricing, "Model pricing" table, fetched 2026-12-28]
 # These rows reproduce the costUSD that Claude Code writes in its own `cost-state` record.
 PRICES = {
+    "claude-opus-5-6": (4.0, 20.0, 0.20, 5.0, 8.0),
     "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0, 8.0),
+    "claude-sonnet-5-6": (2.0, 10.0, 0.10, 2.5, 4.0),
     "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5, 4.0),
+    "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0, 16.0),
     "claude-fable-5-1": (10.0, 50.0, 0.25, 12.5, 20.0),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125, 0.20),  # up to 100,000 prompt tokens
 }
@@ -929,7 +932,7 @@ def report_spend(root):
             _cache[0].save()
     finally:
         _cache[:] = []
-    out = ["## Spend (USD: Claude Code's cost-state where a session has ended, else list price of 2026-10-19)"]
+    out = ["## Spend (USD: Claude Code's cost-state where a session has ended, else list price of 2026-12-28)"]
     if not trees:
         out.append("! git is not available, or this folder is not in a git repository: only sessions started in this "
                    "folder or below it were counted")

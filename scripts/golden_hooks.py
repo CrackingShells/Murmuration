@@ -4,7 +4,7 @@
 Each scenario of PAYLOADS builds a temporary lab, fires hook events at it in order, and records, per step, stdout and exit code, and at the end every file of the lab
 (`harness.jsonl`, the hand-backs, the budget state, `user_words.md`). Budget and hand-back run through the Python entry (`main()` of plugins/murmuration-research/scripts, in a fresh
 process) and through the `testclock` build of the binary; the other hooks through Python only. What varies by run is fixed, not filtered: the clock (MURMURATION_NOW for the
-binary, the same value patched into `time.time` and `datetime.datetime.now` for Python), TZ=UTC, and the temporary lab's path, which becomes `<LAB>`.
+binary, the same value patched into `time.time` and `datetime.datetime.now` for Python), TZ=UTC, the home folder (an empty temporary one), and the temporary lab's path, which becomes `<LAB>`.
 
     python3 -I scripts/golden_hooks.py --check [--no-binary]   replay and compare byte for byte with core/tests/golden/*.json (exit 1 on any difference); for the profile states, the
                                                                binary must also equal the Python hooks; then run scripts/check_core_generic.py
@@ -236,6 +236,19 @@ def build():
              step("budget", dict(ee("x2"), hook_event_name="SubagentStart"), 700.0),
              step("budget", call("explorer-w09-3", "u3"), 710.0)]
     out["budget"]["concurrent_dispatch"] = lab({}, steps)
+
+    # ---- one request per model at list price. The token counts differ per rate, so one wrong rate changes `used` in the end record; costs worked out by hand from the published prices:
+    #      tokens:     10,000 input  20,000 output  300,000 cache read  40,000 written for 5 minutes  50,000 written for 1 hour
+    #      Opus 5.6      0.04      +     0.40     +       0.06        +            0.20             +          0.40              = USD 1.10
+    #      Sonnet 5.6    0.02      +     0.20     +       0.03        +            0.10             +          0.20              = USD 0.55
+    #      Fable 5.2     0.08      +     0.80     +       0.06        +            0.40             +          0.80              = USD 2.14
+    pb = rec_user("Your name is reproducer-w09-2.\nBudget: USD 10\nTime: min 100\nGo.\n")
+    for model in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"):
+        pe, spent = worker("p1"), json.loads(rec_asst("r1", 20000, cr=300000, cw=90000, model=model, inp=10000))
+        spent["message"]["usage"]["cache_creation"] = dict(ephemeral_5m_input_tokens=40000, ephemeral_1h_input_tokens=50000)
+        out["budget"]["price_of_" + model] = lab({}, [
+            step("budget", dict(pe, hook_event_name="SubagentStart"), 0.0, {TX % "p1": pb}),
+            step("budget", dict(pe, hook_event_name="SubagentStop"), 5.0, {TX % "p1": pb + json.dumps(spent) + "\n"})])
 
     # ---- a worker's whole run through both hooks, as the platform fires them ----
     ex = worker("e1", "murmuration:explorer")
@@ -494,14 +507,15 @@ def snapshot(lab_path, plug=None):
     return dict(sorted(found.items()))
 
 
-def child_env(extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_")) and k not in ("PYTHONPATH", "PYTHONHOME")}
-    env.update(TZ="UTC", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, **extra)
+def child_env(home, extra):
+    """The environment of a hook: `home` stands for the user's home folder, so nothing kept there (a `~/.config/murmuration/` file) changes a result."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_")) and k not in ("PYTHONPATH", "PYTHONHOME", "XDG_CONFIG_HOME")}
+    env.update(HOME=home, USERPROFILE=home, TZ="UTC", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, **extra)
     return env
 
 
-def fire(runner, hook, lab_path, raw, now, exe, plug=None):
-    env = child_env(dict(MURMURATION_NOW=repr(now), CLAUDE_PLUGIN_ROOT=plug or PLUGIN, MURMURATION_DELEGATE_SHIM=os.path.abspath(__file__)))
+def fire(runner, hook, lab_path, home, raw, now, exe, plug=None):
+    env = child_env(home, dict(MURMURATION_NOW=repr(now), CLAUDE_PLUGIN_ROOT=plug or PLUGIN, MURMURATION_DELEGATE_SHIM=os.path.abspath(__file__)))
     if plug == "unset":
         del env["CLAUDE_PLUGIN_ROOT"]
     if runner == "binary":
@@ -516,8 +530,9 @@ def fire(runner, hook, lab_path, raw, now, exe, plug=None):
 def run_scenario(runner, scenario, exe):
     root = os.path.realpath(tempfile.mkdtemp(prefix="golden-"))
     try:
-        lab_path = os.path.join(root, "lab")
+        lab_path, home = os.path.join(root, "lab"), os.path.join(root, "home")
         os.makedirs(lab_path)
+        os.makedirs(home)
         if not scenario["labless"]:
             os.makedirs(os.path.join(lab_path, scenario.get("marker", "__statera__")))
         put(lab_path, scenario["files"])
@@ -537,7 +552,7 @@ def run_scenario(runner, scenario, exe):
             else:
                 text = event if isinstance(event, str) else json.dumps(fill(dict(cwd="{LAB}", **event) if "cwd" not in event else event, lab_path), ensure_ascii=True)
                 data = text.encode("utf-8")
-            steps.append(dict(hook=st["hook"], **fire(runner, st["hook"], lab_path, data, T0 + st["dt"], exe, plug)))
+            steps.append(dict(hook=st["hook"], **fire(runner, st["hook"], lab_path, home, data, T0 + st["dt"], exe, plug)))
         return dict(steps=steps, files=snapshot(lab_path, plug if plug != "unset" else None))
     finally:
         shutil.rmtree(root, ignore_errors=True)
