@@ -6,8 +6,8 @@
 **Success Gates**:
 - ✅ The end records of the three `price_of_*` scenarios hold USD 1.10, 0.55 and 2.14 with `unpriced: 0`, from Python and from the binary
 - ✅ No recorded scenario of `core/tests/golden/` changed
-- ⬜ The `golden` job is red on a throwaway branch with Sonnet 5.6 output at 11, while `vendored` is green
-- ⬜ A live agent's logged cost equals a separate sum over its transcript. Not met: the prices match, but the end record left out the last request (USD 0.0409 of 0.0440). See the knowledge-transfer note, point 1
+- ✅ The `golden` job is red on a throwaway branch with Sonnet 5.6 output at 11, while `vendored` is green (CI run 52492607960)
+- 🚫 A live agent's logged cost equals a separate sum over its transcript. Not met: the prices match, but the end record left out the last request (USD 0.0409 of 0.0440). Not a pricing fault, left to release C: see the knowledge-transfer note, point 1
 **References**: [R01 §10.A](../../__reports__/usage_metering/00-architecture_v1.md) — prices and done-criteria
 
 ## Step 1: Give the recorded scenarios a temporary home

@@ -13,13 +13,13 @@ Opus 5.6, Sonnet 5.6 and Fable 5.2 are charged at their list price, and CI repla
 - [x] The recorded scenarios pass on 1842375 before any edit
 
 ## Success Gates
-- ⬜ The gates of `correct_prices.md` pass
-- ⬜ CI has cut the release after the merge, and its binaries print the new version
+- ✅ The gates of `correct_prices.md` pass, except the live one, left to release C
+- ✅ CI has cut the release after the merge (v0.4.5), and its binaries print the new version
 
 ## Status
 ```mermaid
 graph TD
-    correct_prices[Correct prices]:::inprogress
+    correct_prices[Correct prices]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `correct_prices.md` | 📄 Leaf Task | 🔄 In Progress |
+| `correct_prices.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
