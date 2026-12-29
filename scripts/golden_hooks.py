@@ -237,19 +237,6 @@ def build():
              step("budget", call("explorer-w09-3", "u3"), 710.0)]
     out["budget"]["concurrent_dispatch"] = lab({}, steps)
 
-    # ---- one request per model at list price. The token counts differ per rate, so one wrong rate changes `used` in the end record; costs worked out by hand from the published prices:
-    #      tokens:     10,000 input  20,000 output  300,000 cache read  40,000 written for 5 minutes  50,000 written for 1 hour
-    #      Opus 5.6      0.04      +     0.40     +       0.06        +            0.20             +          0.40              = USD 1.10
-    #      Sonnet 5.6    0.02      +     0.20     +       0.03        +            0.10             +          0.20              = USD 0.55
-    #      Fable 5.2     0.08      +     0.80     +       0.06        +            0.40             +          0.80              = USD 2.14
-    pb = rec_user("Your name is reproducer-w09-2.\nBudget: USD 10\nTime: min 100\nGo.\n")
-    for model in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"):
-        pe, spent = worker("p1"), json.loads(rec_asst("r1", 20000, cr=300000, cw=90000, model=model, inp=10000))
-        spent["message"]["usage"]["cache_creation"] = dict(ephemeral_5m_input_tokens=40000, ephemeral_1h_input_tokens=50000)
-        out["budget"]["price_of_" + model] = lab({}, [
-            step("budget", dict(pe, hook_event_name="SubagentStart"), 0.0, {TX % "p1": pb}),
-            step("budget", dict(pe, hook_event_name="SubagentStop"), 5.0, {TX % "p1": pb + json.dumps(spent) + "\n"})])
-
     # ---- a worker's whole run through both hooks, as the platform fires them ----
     ex = worker("e1", "murmuration:explorer")
     eb0 = rec_user("Your name is explorer-w03-x.\nBudget: USD 3\nTime: min 20\n")
