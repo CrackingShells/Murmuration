@@ -310,7 +310,7 @@ Rust accepts the agent state only with its exact list of keys, so the new state 
 | Does an old agent state survive the upgrade? | Golden scenario | keep |
 | Without a binary, do agents run and does the message appear? | Installer self-test and `install_smoke` | keep |
 | Is a request counted once after a resume, a copy or a rewrite? | Conformance cases | keep |
-| Do current model prices reproduce the host's own USD? | Final totals against the shipped table | keep |
+| Do current model prices reproduce the host's own USD? | Final totals against the shipped table | one-off, when prices change |
 | Is the live count close to the final total? | Replay on local sessions; the last run gave 1.6% of USD missing | one-off per release that changes the reader |
 | Does the live check stay fast? | Timing on a large transcript; today about 2-4 ms per check | one-off |
 | Does the refresh see the gateway in a real hook? | Live probe | one-off, release D |
@@ -361,7 +361,7 @@ There is no umbrella roadmap.
 | Fable 5.2 | 8 | 40 | 0.20 | 10 | 16 |
 
 - **Not here:** the unknown-model fallback stays until release C, which introduces unknown costs.
-- **Done when:** the new models have recorded scenarios with hand-computed costs, the old scenarios are unchanged, and CI fails on a deliberately wrong price.
+- **Done when:** the new models give hand-computed costs in a one-off run, and the old scenarios are unchanged. (Corrected after the release: this first asked for recorded price scenarios, since removed.)
 
 ### B. Budget hook in Rust only
 

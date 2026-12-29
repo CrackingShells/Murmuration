@@ -8,4 +8,4 @@ Counting tokens per request and per agent, and pricing them afterwards.
 | [01-knowledge_transfer_v0.md](01-knowledge_transfer_v0.md) | v0 | Release A: results, differences from the brief, what release B needs to know |
 | [00-architecture_v0.md](00-architecture_v0.md) | v0, replaced | First proposal, with a Python and a Rust part |
 
-**Status (2026-12-29):** release A (prices, recorded scenarios in CI) is out as 0.4.5, and CI has been shown to fail on a wrong price. Releases B (budget hook in Rust only), C (tokens as data) and D (price refresh, swap trial) follow in that order, each in its own session with its own plan and roadmap.
+**Status (2026-12-29):** release A (prices, recorded scenarios in CI) is out as 0.4.5. Its price scenarios were removed afterwards, because they only pinned the price table (see the knowledge transfer). Releases B (budget hook in Rust only), C (tokens as data) and D (price refresh, swap trial) follow in that order, each in its own session with its own plan and roadmap.

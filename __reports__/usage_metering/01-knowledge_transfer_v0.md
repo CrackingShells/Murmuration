@@ -1,12 +1,12 @@
 # Release A, correct prices: knowledge transfer, v0
 
-Date: 2026-12-28. Brief: [architecture v1](00-architecture_v1.md), section 10.A. For the session that does release B.
+Date: 2026-12-28, updated 2026-12-29. Brief: [architecture v1](00-architecture_v1.md), section 10.A. For the session that does release B.
 
 ## Result
 
 Opus 5.6, Sonnet 5.6 and Fable 5.2 have their own price in the budget hook (Python and Rust) and in `/lab-status`. CI replays the recorded hook scenarios on every event, and neither commits binaries nor releases while they fail.
 
-| Model | Scenario cost, by hand | Recorded, Python and Rust | Before |
+| Model | Cost of one test request, by hand | From Python and Rust | Before |
 |:--|--:|--:|--:|
 | Opus 5.6 | 1.10 | 1.10 | 1.10, counted as unpriced |
 | Sonnet 5.6 | 0.55 | 0.55 | 1.10 |
@@ -14,7 +14,21 @@ Opus 5.6, Sonnet 5.6 and Fable 5.2 have their own price in the budget hook (Pyth
 
 - The brief's prices equal the public pricing page read on 2026-12-28.
 - In a live session with one Sonnet 5.6 agent, these prices reproduce the host's own total to the last digit (USD 0.1016898).
-- With Sonnet 5.6 output set to 11 in all three tables, the vendoring check and `budget.py --selftest` still pass. Only the recorded scenarios fail.
+- The three scenarios behind this table were removed after the release. See "Prices in tests" below.
+
+## Prices in tests
+
+The release first recorded one scenario per new model at its real price, and CI was shown to fail when Sonnet 5.6 output was set to 11. That proved only that the table and its recording differed. Such a test cannot tell whether a price is right, and it fails when a price genuinely changes. The brief asked for it, and the request was a mistake.
+
+Both questions below are confirmations: run the check, note the result, keep no test.
+
+| Question | Check |
+|:--|:--|
+| Is each token type multiplied by its own rate? | One request with a different count per type, computed by hand, run when the formula changes. Done for release A: the table above |
+| Is a price right today? | A dated comparison with the published price or with the host's own cost, made when prices are refreshed |
+
+- **Some older scenarios also depend on a real price:** they test budget notes and stops, but their spend uses the Sonnet 5.5 price, so a change to it would fail them. Once prices are read from files (release C), give those that remain a test price file in their temporary home.
+- **To settle in release C:** costs derived later from tokens would silently reprice old work after a price change. Either a price has a start date, or a cost keeps the price it used.
 
 ## What differed from the brief
 
