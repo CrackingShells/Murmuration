@@ -100,9 +100,9 @@ Only guards stay: a behaviour someone relies on, checked where they can see it, 
 | The defaults without a profile equal the shipped research profile | `profile.py` `research_profile_matches_budget_tables`: re-aim at `handback.RESEARCH_FALLBACK` | remove_python_hook | |
 | Hooks and Python tools read the same profile | `profile.py --selftest`: its examples also read through `handback.hook_profile` | remove_python_hook | |
 | Hand-back text survives unchanged | `handback.py --selftest`, verbatim case: extend its text with the missing kinds of character | remove_python_hook | |
-| A request costs what its price says: dated model name, fast mode, long Haiku prompt, 1-hour cache writes, cache writes of unsaid duration (every budgeted agent) | Rust `a_transcript_read_in_pieces...`, the total worked out by hand: extend to one request per rule. Found by `review_counting`: only `budget.py --selftest` covered it | rust_hook | |
-| A raise reaches a running agent as a queued message, and gives an agent already over its budget the whole amount (the coordinator) | Scenario `dispatch_raise`: add steps at its end while Python can still confirm them | rust_hook | |
-| An old dispatch record gives no other agent its budget | Same scenario | rust_hook | |
+| A request costs what its price says: dated model name, fast mode, long Haiku prompt, 1-hour cache writes, cache writes of unsaid duration (every budgeted agent) | Rust `a_transcript_read_in_pieces...`, the total worked out by hand: extend to one request per rule. Found by `review_counting`: only `budget.py --selftest` covered it | rust_hook | Fast factor 1.0: 0.802504, not 0.822504. No long-Haiku arm: 0.740504. `p[4]` as `p[3]`: 0.672504. Unsaid-duration writes dropped: 0.572504. Date not stripped: (7, 1) requests and unpriced, not (7, 0) |
+| A raise reaches a running agent as a queued message, and gives an agent already over its budget the whole amount (the coordinator) | Scenario `dispatch_raise`: add steps at its end while Python can still confirm them | rust_hook | `queued_command` not recognized, and `st.b + x` for `st.b.max(used_at) + x`: `dispatch_raise` and its renamed copy differ (`b1.json`) |
+| An old dispatch record gives no other agent its budget | Same scenario | rust_hook | `PENDING_TTL` 6e12: `dispatch_raise` and its renamed copy differ (`b2.json`) |
 | Everything else in `budget.py --selftest` | Remove: covered above, or Python-only | remove_python_hook | not needed |
 | Recorded budget scenarios | Keep unedited until the last leaf, then review one by one | land_and_close | |
 
