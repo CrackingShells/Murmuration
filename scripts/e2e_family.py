@@ -69,7 +69,7 @@ def git(cwd, *args, check_rc=True):
 
 
 def env_for(plug, data=None, project=None, **extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION")) or k == "MURMURATION_EXE"}
     env["CLAUDE_PLUGIN_ROOT"] = plug["root"]
     if data:
         env["CLAUDE_PLUGIN_DATA"] = data

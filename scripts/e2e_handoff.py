@@ -135,7 +135,9 @@ def policy(tmp, **entries):
 
 
 def budget(tmp, event):
-    done = subprocess.run([sys.executable, "-S", "-I", os.path.join(SCRIPTS, "budget.py")], input=json.dumps(event), capture_output=True, text=True, encoding="utf-8", cwd=tmp, env=env_for())
+    sys.path.insert(0, SCRIPTS)
+    import build_manifest
+    done = subprocess.run([build_manifest.host_binary(PLUGIN), "budget"], input=json.dumps(event), capture_output=True, text=True, encoding="utf-8", cwd=tmp, env=env_for())
     return json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] if done.stdout.strip() else None
 
 

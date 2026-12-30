@@ -82,7 +82,7 @@ pub(super) struct Resume {
     pub(super) read: u64,
 }
 
-/// The bytes of a request key as `key_hash` of budget.py encodes them: `0` for none, else `1` and the UTF-8 (a lone surrogate as three bytes).
+/// The bytes that stand for a request key in its hash: `0` for none, else `1` and the UTF-8 (a lone surrogate as three bytes).
 fn key_bytes(key: &Option<Text>) -> Vec<u8> {
     let Some(t) = key else {
         return vec![0];
@@ -319,9 +319,7 @@ pub(super) fn load_resume(dir: &Path, aid: &str) -> Option<Saved> {
         return None;
     };
     // CAST: ROW is 24
-    let Some(n) = int_in(d.get("nclosed"), 0, i128::from(size / ROW as u64)).and_then(|n| usize::try_from(n).ok()) else {
-        return None;
-    };
+    let n = int_in(d.get("nclosed"), 0, i128::from(size / ROW as u64)).and_then(|n| usize::try_from(n).ok())?;
     let mut rows = Vec::with_capacity(n * ROW);
     if bin.by_ref().take((n * ROW) as u64).read_to_end(&mut rows).is_err() || rows.len() != n * ROW {
         return None;

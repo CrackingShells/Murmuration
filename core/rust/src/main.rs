@@ -5,7 +5,7 @@
 //! murmuration --version
 //! ```
 //!
-//! murmuration budget    the port of scripts/budget.py; murmuration handback    the port of scripts/handback.py; murmuration git_guard    the lean front of scripts/git_guard.py; murmuration registry    the lean front of scripts/registry.py.
+//! murmuration budget    agent budgets, time notes and the hand-off notice (no Python side); murmuration handback    the port of scripts/handback.py; murmuration git_guard    the lean front of scripts/git_guard.py; murmuration registry    the lean front of scripts/registry.py.
 //! For the hooks other than `budget`, which has no Python side, an event the port does not model is handed to the Python script (`$CLAUDE_PLUGIN_ROOT/scripts/run_hook.py`) before anything is written.
 //! `usage` prints what a transcript cost, as JSON: `format` (1), per model its requests, tokens by type and USD as the budget hook charges them, and `unpriced_requests`.
 //! `output` is the charged count (see `metering::ModelTotals`). Exit 2 on other arguments, 1 with a message when the file cannot be read. Provisional: not yet a contract.

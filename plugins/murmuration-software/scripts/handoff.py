@@ -401,7 +401,7 @@ def selftest():
         assert write(root).endswith("20261217T090000Z-2.md"), "two notes in one second keep both"
         # refusals: an empty part; a file beyond the artefacts and contracts, in any part; nothing is written
         count = len(os.listdir(os.path.dirname(path)))
-        for bad in (dict(goal=" "), dict(decisions=[], carry=False), dict(constraints=[""]), dict(done=[]), dict(decisions=["Read core/python/budget.py first."]),
+        for bad in (dict(goal=" "), dict(decisions=[], carry=False), dict(constraints=[""]), dict(done=[]), dict(decisions=["Read core/python/handback.py first."]),
                     dict(goal="Edit a.py, b.rs and notes.md"), dict(constraints=["see `src/lib/x.ts`"]), dict(finds=["a query | plugins/x/y.json"])):
             try:
                 write(root, **bad)

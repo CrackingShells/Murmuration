@@ -2,11 +2,11 @@
 """Golden outputs of the research plugin's hooks: the behaviour the core extraction must not change (repository tool, not shipped).
 
 Each scenario of PAYLOADS builds a temporary lab, fires hook events at it in order, and records, per step, stdout and exit code, and at the end every file of the lab
-(`harness.jsonl`, the hand-backs, the budget state, `user_words.md`). Budget and hand-back run through the Python entry (`main()` of plugins/murmuration-research/scripts, in a fresh
-process) and through the `testclock` build of the binary; the other hooks through Python only. What varies by run is fixed, not filtered: the clock (MURMURATION_NOW for the
+(`harness.jsonl`, the hand-backs, the budget state, `user_words.md`). A scenario runs through the Python entry (`main()` of plugins/murmuration-research/scripts, in a fresh
+process) and, where the binary has all its hooks, through the `testclock` build of the binary; one with a `budget` step runs through the binary only, since that hook has no Python side. What varies by run is fixed, not filtered: the clock (MURMURATION_NOW for the
 binary, the same value patched into `time.time` and `datetime.datetime.now` for Python), TZ=UTC, the home folder (an empty temporary one), and the temporary lab's path, which becomes `<LAB>`.
 
-    python3 -I scripts/golden_hooks.py --check [--no-binary]   replay and compare byte for byte with core/tests/golden/*.json (exit 1 on any difference); for the profile states, the
+    python3 -I scripts/golden_hooks.py --check [--no-binary]   replay and compare byte for byte with core/tests/golden/*.json (exit 1 on any difference); for the groups of EQUAL, the
                                                                binary must also equal the Python hooks; then run scripts/check_core_generic.py
     python3 -I scripts/golden_hooks.py --record [--no-binary]  record the goldens that do not exist yet, and the scenarios a golden does not hold yet; a recorded scenario is never rewritten (a changed one is a regression)
 
@@ -32,7 +32,7 @@ HOOKS = ("budget", "handback", "resume_brief", "user_words", "git_guard", "regis
 STATES = "profile_states"
 HANDOFF = "handoff"
 BINARY_HOOKS = ("budget", "handback", "git_guard", "registry")
-EQUAL = (STATES, HANDOFF, "git_guard", "registry", "leaf_report")   # the groups on which the binary must equal the Python hooks
+EQUAL = (STATES, "git_guard", "registry", "leaf_report")   # the groups on which the binary must equal the Python hooks
 T0 = 1781000000.0   # the clock of the first step; a step names its own offset
 
 
@@ -40,7 +40,7 @@ def iso(t):
     return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-# ---- transcripts, as the selftests of budget.py write them ----
+# ---- transcripts, as Claude Code writes them ----
 
 def rec_user(text):
     return json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n"
@@ -622,7 +622,7 @@ def collect(with_binary):
             runs = {}
             for name, scenario in scenarios.items():
                 used = {st["hook"] for st in scenario["steps"]}
-                runners = ["python"] + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
+                runners = ([] if "budget" in used else ["python"]) + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
                 runs[name] = {r: run_scenario(r, scenario, exe) for r in runners}
             result[hook] = runs
     finally:
@@ -667,9 +667,9 @@ def check(with_binary):
                     bad.append("%s/%s/%s: %s" % (hook, name, runner, first_difference(then, now)))
         missing = set(want) - set(runs)
         bad += ["%s/%s: golden without a scenario" % (hook, m) for m in sorted(missing)]
-    for group in EQUAL:   # the binary and the Python hooks are one behaviour: on every profile state and every hook of EQUAL they print and write the same
+    for group in EQUAL:   # the binary and the Python hooks are one behaviour: in every scenario of EQUAL that both run they print and write the same
         for name, by_runner in got[group].items():
-            if "binary" in by_runner and dump(by_runner["binary"]) != dump(by_runner["python"]):
+            if len(by_runner) == 2 and dump(by_runner["binary"]) != dump(by_runner["python"]):
                 bad.append("%s/%s: binary and python differ: %s" % (group, name, first_difference(by_runner["python"], by_runner["binary"])))
     for line in bad:
         print("FAIL", line)

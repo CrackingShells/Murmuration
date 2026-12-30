@@ -4,8 +4,9 @@
 Python standard library only; hooks.json starts it in exec form (`python3 -S -I install_binary.py`, no shell).
 The binary for this platform (`bin/<target>/<binary name>`: macOS or Linux, arm64/aarch64 or x86_64, or Windows x86_64; the name and the target list come from scripts/build_manifest.py) is installed only when all of these hold:
   (a) its sha256 equals the one in `bin/manifest.json`, and the manifest lists every binary that bin/ holds;
-  (b) the sha256 of `scripts/budget.py`, `handback.py`, `run_hook.py` and of the Rust sources (computed with scripts/build_manifest.py's rule) equal the manifest's, which binds the binary to the scripts and to the listed Rust sources that are on disk (the hashes do not show how the binary was built: CI building the binary and the manifest from one checkout does);
+  (b) the sha256 of `scripts/handback.py`, `run_hook.py` and of the Rust sources (computed with scripts/build_manifest.py's rule) equal the manifest's, which binds the binary to the scripts and to the listed Rust sources that are on disk (the hashes do not show how the binary was built: CI building the binary and the manifest from one checkout does);
   (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), gives the expected decisions and figures, log kinds and hand-back file, within DEADLINE_S.
+In development, the environment variable MURMURATION_EXE names a local build to install instead; only (c) then applies, since its sources are the ones being changed.
 On any doubt (and where no binary fits the platform) there are no budgets: the budget hook exists only in the binary. It then installs a launcher that answers `budget` with nothing and runs the other hooks through `scripts/run_hook.py`, and tells the session why, in the SessionStart
 answer: `systemMessage`, which the user sees, and `additionalContext`, which the model sees. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
 The names are `bin/murmuration-hooks.exe` and its stamp `bin/murmuration-hooks.exe.verified`, whatever the OS. Every installed version of the plugin shares one data folder, and older ones own `bin/murmuration.exe` with its stamp (0.2.0: `bin/murmuration` and `bin/.verified`): none of those is read, written or removed, so an older session cannot put back a binary that calls a script a newer one dropped. Copies are atomic (temporary file, then rename), so concurrent
@@ -22,7 +23,7 @@ import subprocess
 import sys
 import time
 
-SCRIPTS = ["budget.py", "handback.py", "run_hook.py"]   # as in build_manifest.py
+SCRIPTS = ["handback.py", "run_hook.py"]   # as in build_manifest.py
 # hosts whose installs are supported; the triples are build_manifest.ALL_TARGETS (platform.machine() says AMD64 on Windows)
 TARGETS = {("Darwin", "arm64"): "aarch64-apple-darwin", ("Darwin", "x86_64"): "x86_64-apple-darwin",
            ("Linux", "x86_64"): "x86_64-unknown-linux-gnu", ("Linux", "aarch64"): "aarch64-unknown-linux-gnu",
@@ -251,9 +252,8 @@ def launcher_body(root):
     return ("#!/bin/sh\n[ \"$1\" = budget ] && exec cat >/dev/null\nexec python3 -S -I '%s' \"$1\"\n" % os.path.join(root, "scripts", "run_hook.py").replace("'", "'\\''")).encode()
 
 
-def put_binary(root, target, dest, stamp):
-    """Put the binary, which nothing doubts, at `dest` if it behaves here; return why not, or None."""
-    src = os.path.join(root, "bin", target, load_manifest_tool(root).binary_name(target))
+def put_binary(root, src, dest, stamp):
+    """Put the binary `src`, which nothing doubts, at `dest` if it behaves here; return why not, or None."""
     sha = digest(src)
     want_stamp = json.dumps({"binary": sha, "scripts": {n: digest(os.path.join(root, "scripts", n)) for n in SCRIPTS}}, sort_keys=True)
     deadline = time.monotonic() + DEADLINE_S
@@ -291,14 +291,16 @@ def put_launcher(root, dest, stamp):
     atomic_write(dest, body, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
 
 
-def install(root, data, target):
-    """Install and return (state, reason). state is 'binary', 'launcher', or, where that could not be put in place, 'kept' (an earlier file stays) or 'nothing'; reason says why not the binary.
+def install(root, data, target, local=None):
+    """Install and return (state, reason). state is 'binary', 'launcher', or, where that could not be put in place, 'kept' (an earlier file stays) or 'nothing'; reason says why not the binary. `local` is a build to install instead of the shipped one.
     Every failure ends here, so that the session is always told."""
     dest = os.path.join(data, "bin", "murmuration-hooks.exe")
     stamp = dest + ".verified"
     try:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        reason = doubt(root, target) or put_binary(root, target, dest, stamp)
+        reason = None if local else doubt(root, target)
+        if reason is None:
+            reason = put_binary(root, local or os.path.join(root, "bin", target, load_manifest_tool(root).binary_name(target)), dest, stamp)
     except KeyboardInterrupt:
         raise
     except BaseException as exc:
@@ -534,7 +536,7 @@ def main():
     if not root or not data:
         sys.stderr.write("murmuration install: CLAUDE_PLUGIN_ROOT or CLAUDE_PLUGIN_DATA is not set; the hook binary is not installed and the budget and hand-back hooks will fail\n")
         return 1
-    state, reason = install(root, data, TARGETS.get((platform.system(), platform.machine())))
+    state, reason = install(root, data, TARGETS.get((platform.system(), platform.machine())), os.environ.get("MURMURATION_EXE"))
     if state == "binary":
         return 0
     try:

@@ -1027,9 +1027,7 @@ def prices_match_the_hook(tmp):
     (built from the last release's sources: name your own build after a price change)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import build_manifest
-    import install_binary
-    target = install_binary.TARGETS.get((install_binary.platform.system(), install_binary.platform.machine()), "none")
-    exe = os.environ.get("MURMURATION_EXE") or os.path.join(os.path.dirname(sys.path[0]), "bin", target, build_manifest.binary_name(target))
+    exe = build_manifest.host_binary(build_manifest.PLUGIN_ROOT)
     every_kind = {"input_tokens": 10007, "output_tokens": 1009, "cache_read_input_tokens": 20011, "cache_creation_input_tokens": 7001,
                   "cache_creation": {"ephemeral_5m_input_tokens": 3001, "ephemeral_1h_input_tokens": 4000}}
     requests = [(model, every_kind) for model in PRICES]

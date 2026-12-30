@@ -1,6 +1,6 @@
 //! `budget`: notes at 50, 75, 87.5, 93.75 and 100+ percent, the 150 percent block, dispatch records, raises.
 //!
-//! The port of `scripts/budget.py`, with the same stdout, exit code (0), lines in `<store>/harness.jsonl` and state files. It has no Python side: a value it cannot read
+//! It prints the hook's answer, always exits 0, and writes `<store>/harness.jsonl` and the state files. It has no Python side: a value it cannot read
 //! counts as absent and is logged, and nothing here can ask for a delegation (the hook fails only with an I/O error).
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
@@ -711,7 +711,7 @@ fn handoff_figure(v: Option<&Value>) -> Option<f64> {
     (x > 0.0 && x.is_finite()).then_some(x)
 }
 
-/// (continuity, handoff_at) of the merged policy, as `lead_policy` in budget.py: profile, then the override's `policy`, then its `plugins.<name>.policy`; a later valid entry wins.
+/// (continuity, handoff_at) of the merged policy: profile, then the override's `policy`, then its `plugins.<name>.policy`; a later valid entry wins.
 fn lead_policy(root: &str) -> (Option<&'static str>, Option<Value>) {
     let Some(plug) = std::env::var("CLAUDE_PLUGIN_ROOT").ok().filter(|p| !p.is_empty()) else {
         return (None, None);
@@ -745,7 +745,7 @@ fn lead_policy(root: &str) -> (Option<&'static str>, Option<Value>) {
     (cont, at)
 }
 
-/// Main thread, PostToolBatch: the hand-off notice, once per session (`handoff_notice` in budget.py).
+/// Main thread, PostToolBatch: the hand-off notice, once per session.
 fn handoff_notice(v: &Value, root: &str) -> io::Result<Option<String>> {
     let Some(Value::Str(sid)) = v.get("session_id") else {
         return Ok(None);

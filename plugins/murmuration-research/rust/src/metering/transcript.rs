@@ -388,7 +388,7 @@ pub(super) fn scan(path: &str, pick: Pick) -> Option<Usage> {
 
 const HANDOFF_TAIL: u64 = 1 << 20;
 
-/// The tokens in the main thread's latest context, read from the transcript's tail (`context_tokens` of budget.py).
+/// The tokens in the main thread's latest context, read from the transcript's tail.
 pub(crate) fn context_size(path: &str) -> Option<i128> {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = File::open(path) else {
