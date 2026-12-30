@@ -2,12 +2,12 @@
 
 **Goal**: The new binary is installed under its own name, checked without Python's hook, and its absence is announced.
 **Pre-conditions**:
-- [ ] The implementer's short plan (reused, moved, added and why) is accepted
+- [x] The implementer's short plan (reused, moved, added and why) is accepted
 **Success Gates**:
-- ⬜ Installing beside a 0.4.5 install leaves `murmuration.exe` and its stamp byte-identical, and the reverse
-- ⬜ The expected results were taken from today's Python hook and read against the design, not produced by the binary
-- ⬜ `install_binary.py --selftest` passes from both vendored plugins
-- ⬜ Without a usable binary `budget` exits 0 without output, the other hooks still run, and the message says that budgets are off, why, and that agents run without limits
+- ✅ Installing beside a 0.4.5 install leaves `murmuration.exe` and its stamp byte-identical, and the reverse
+- ✅ The expected results were taken from today's Python hook and read against the design, not produced by the binary
+- ✅ `install_binary.py --selftest` passes from both vendored plugins
+- ✅ Without a usable binary `budget` exits 0 without output, the other hooks still run, and the message says that budgets are off, why, and that agents run without limits
 **References**: [R01 §6](../../../__reports__/usage_metering/00-architecture_v1.md) — new name, no fallback; [design](../design_and_baseline.md) — installer, inventory
 
 ## Step 1: Install under a new name
