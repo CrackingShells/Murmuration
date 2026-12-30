@@ -51,6 +51,10 @@ def rec_coord(text, t):
                        "message": {"role": "user", "content": "The coordinator sent a message while you were working:\n" + text + "\n\nAddress this before completing your current task."}}) + "\n"
 
 
+def rec_queued(text, t):   # a message to a worker that is still running: an attachment
+    return json.dumps({"type": "attachment", "timestamp": iso(t), "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": "coordinator"}}}) + "\n"
+
+
 def rec_asst(rid, out, cr=0, cw=0, model="claude-sonnet-5-5", inp=2, chars=0):
     return json.dumps({"type": "assistant", "requestId": rid, "message": {"id": "m" + rid, "model": model, "content": [{"type": "text", "text": "x" * chars}],
                                                                            "usage": dict(input_tokens=inp, output_tokens=out, cache_read_input_tokens=cr, cache_creation_input_tokens=cw)}}) + "\n"
@@ -223,6 +227,14 @@ def build():
              step("budget", dict(eb, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 90.0, {TX % "b1": b0 + usd_asst("a", 0.4) + rec_coord("Budget: USD 2.5\nTime: min 30\nGo on.", T0 + 70) + usd_asst("b", 0.5)}),
              step("budget", dict(eb, hook_event_name="PostToolUse", tool_name="Bash"), 95.0),
              step("budget", dict(eb, hook_event_name="SubagentStop", agent_transcript_path="{LAB}/" + TX % "b1"), 100.0)]
+    # resumed, over its budget, when a queued raise of USD 1 arrives: it gets the whole USD 1
+    b1 = b0 + usd_asst("a", 0.4) + rec_coord("Budget: USD 2.5\nTime: min 30\nGo on.", T0 + 70) + usd_asst("b", 0.5) + usd_asst("c", 4.0)
+    steps += [step("budget", dict(eb, hook_event_name="SubagentStart"), 110.0),
+              step("budget", dict(eb, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 120.0, {TX % "b1": b1}),
+              step("budget", dict(eb, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 130.0, {TX % "b1": b1 + rec_queued("Budget: USD 1\nGo on.", T0 + 125) + usd_asst("d", 0.2)})]
+    # a dispatch that no agent claimed for over 600 seconds: the next agent of its type has its role's figures
+    steps += [step("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="toolu_8", tool_input=dict(subagent_type="murmuration:author", name="author-w09-3", prompt="Your name is author-w09-3.\nBudget: USD 7\nTime: min 50\n")), 200.0),
+              step("budget", dict(worker("b2", "murmuration:author"), hook_event_name="SubagentStart"), 900.0)]
     out["budget"]["dispatch_raise"] = lab({}, steps)
 
     # two explorer dispatches in flight, a start that cannot tell them apart, then answers by id

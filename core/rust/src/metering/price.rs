@@ -39,10 +39,7 @@ fn usd_of(model: &Option<Text>, r: &Req, out: i128) -> f64 {
     let starts_haiku = model.as_ref().is_some_and(|m| text::starts(m, "claude-haiku-5-5"));
     let p = match row(&name) {
         None => row("claude-opus-5-5").unwrap_or([0.0; 5]),
-        Some(p) if starts_haiku && r.inp + r.cr + r.cw > 100_000 => {
-            let _ = p;
-            LONG_HAIKU
-        }
+        Some(_) if starts_haiku && r.inp + r.cr + r.cw > 100_000 => LONG_HAIKU,
         Some(p) => p,
     };
     let cw5 = cache_write_5m(r);

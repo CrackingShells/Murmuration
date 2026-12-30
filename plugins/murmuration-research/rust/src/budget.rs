@@ -22,7 +22,7 @@ const FLOOR_MIN: f64 = 3.0;
 const BASIS: &str = "input and cache exact; output = max(recorded, content chars / 1.3)";
 const OVER_SENTENCE: &str = "If one or two more steps finish the result, finish it. Otherwise hand back now: what you have, what is missing, and what more budget would buy.";
 
-/// The event's fields. One of a type the platform does not send counts as absent and is named in `unreadable`.
+/// The event's fields. One of a type the platform does not send counts as absent, and is named in `unreadable` if an event that logs those names can carry it.
 struct Ev {
     cwd: Option<String>,
     kind: Option<String>,
@@ -65,25 +65,14 @@ fn event(v: &Value) -> Ev {
     let mut bad = Vec::new();
     let handback_in_batch = match v.get("tool_calls") {
         Some(Value::Arr(items)) => items.iter().any(|c| matches!(c.get("tool_name"), Some(Value::Str(t)) if text::eq(t, "SubagentHandback"))),
-        Some(x @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) if x.truthy() => {
-            bad.push("tool_calls");
-            false
-        }
         _ => false,
     };
-    let tool_input = match v.get("tool_input") {
-        None | Some(Value::Null) => None,
-        Some(o @ Value::Obj(_)) => Some(o.clone()),
-        Some(_) => {
-            bad.push("tool_input");
-            None
-        }
-    };
+    let tool_input = v.get("tool_input").filter(|o| matches!(o, Value::Obj(_))).cloned();
     let as_string = |t: Option<Text>| t.map(|t| text::string(&t));
     Ev {
         cwd: as_string(path_field(v, "cwd", &mut bad)),
-        kind: as_string(path_field(v, "hook_event_name", &mut bad)),
-        tool_name: as_string(path_field(v, "tool_name", &mut bad)),
+        kind: as_string(path_field(v, "hook_event_name", &mut Vec::new())),
+        tool_name: as_string(path_field(v, "tool_name", &mut Vec::new())),
         agent_id: path_field(v, "agent_id", &mut bad).filter(|t| !t.is_empty()),
         agent_type: string_field(v, "agent_type", &mut bad),
         tool_input,
@@ -103,7 +92,8 @@ fn event(v: &Value) -> Ev {
     }
 }
 
-/// One line per value that was skipped. Only the dispatch, the start and the stop of an agent write them: once per run.
+/// One line per value that was skipped. The dispatch, each start and each stop of an agent write them, and a start for a dispatch record it cannot read: a value
+/// that stays unreadable is logged again each time, a brief's figure at dispatch, start and stop, then at every resume.
 fn log_unreadable(root: &str, who: &Rec, what: &[&str]) -> io::Result<()> {
     for w in what {
         let mut r = who.clone();
@@ -460,12 +450,12 @@ fn pending_dir(root: &str) -> io::Result<PathBuf> {
     Ok(harness_dir(root)?.join("pending"))
 }
 
-fn base_rec(root_id: &Ev, name: &Text) -> Rec {
+fn base_rec(ev: &Ev, name: &Text) -> Rec {
     let mut r = Rec::default();
-    r.set("agent_id", J::T(root_id.agent_id.clone().unwrap_or_default()));
+    r.set("agent_id", J::T(ev.agent_id.clone().unwrap_or_default()));
     r.set("name", J::T(name.clone()));
-    r.set("type", root_id.agent_type.clone().map_or(J::Null, J::T));
-    r.set("mode", root_id.mode.clone().map_or(J::Null, J::T));
+    r.set("type", ev.agent_type.clone().map_or(J::Null, J::T));
+    r.set("mode", ev.mode.clone().map_or(J::Null, J::T));
     r
 }
 
@@ -676,14 +666,9 @@ fn claim_pending(root: &str, aid: &str, kind: Option<&Text>, now: f64) -> io::Re
     let figures = |p: &Pending| (num_val(p.rec.get("B")), num_val(p.rec.get("T")));
     let figures_same = found.iter().all(|o| figures(o) == figures(&found[0]));
     let names_equal = keys.iter().all(|k| *k == keys[0]);
-    if found.len() == 1 {
-        for p in &found {
-            if std::fs::remove_file(&p.path).is_err() {
-                continue; // whoever removes the file owns the record
-            }
-            return Ok((Some(p.rec.clone()), false, None));
-        }
-        return Ok((None, false, None));
+    if let [p] = found.as_slice() {
+        // whoever removes the file owns the record
+        return Ok((std::fs::remove_file(&p.path).is_ok().then(|| p.rec.clone()), false, None));
     }
     let all_str = keys.iter().all(Option::is_some);
     let candidates: Option<Text> = if all_str && !names_equal {
