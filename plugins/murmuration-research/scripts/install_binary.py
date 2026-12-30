@@ -544,7 +544,7 @@ def main():
     except BaseException:   # handback.py, which reads the profile, can be what is missing or broken
         label = "murmuration"
     if state == "kept":
-        note = "%s: the hook binary could not be installed, because %s. The file installed before cannot be replaced and stays in use until a later session replaces it: an earlier binary still enforces its budgets." % (label, reason)
+        note = "%s: the hook binary could not be installed, because %s. The file installed before cannot be replaced and stays in use until a later session replaces it. Budgets apply only if that file is a binary that runs here; otherwise agents run without limits." % (label, reason)
     else:
         if state == "nothing":
             others = "No file could be installed, so the hooks that run it fail without blocking."
