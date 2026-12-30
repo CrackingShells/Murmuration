@@ -228,15 +228,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bom_is_dropped() {
-        let mut body = b"\xef\xbb\xbf".to_vec();
-        body.extend_from_slice(GOOD.as_bytes());
-        let d = dir("bom", Some(&body));
-        assert!(load_profile(Some(&d)).problem.is_none());
-        std::fs::remove_dir_all(d).unwrap();
-    }
-
-    #[test]
     fn every_state_without_a_readable_profile_is_the_research_defaults() {
         let dup = GOOD.replace(r#""name": "lab""#, r#""name": "lab", "name": "x""#);
         let nan = GOOD.replace("5,", "NaN,");

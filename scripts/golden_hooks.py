@@ -10,8 +10,8 @@ binary, the same value patched into `time.time` and `datetime.datetime.now` for 
                                                                binary must also equal the Python hooks; then run scripts/check_core_generic.py
     python3 -I scripts/golden_hooks.py --record [--no-binary]  record the goldens that do not exist yet, and the scenarios a golden does not hold yet; a recorded scenario is never rewritten (a changed one is a regression)
 
-`profile_states.json` holds the scenarios of EXTRA: the hooks on every state of the plugin's profile (read, missing, corrupt, with a duplicate key, with a BOM, another plugin's, CLAUDE_PLUGIN_ROOT unset),
-a time-budget crossing, and malformed stdin. A scenario names its `plugin` root: None is plugins/murmuration-research, "unset" has no CLAUDE_PLUGIN_ROOT, a dict of files is a temporary plugin root (`<PLUG>`).
+`profile_states.json` holds the scenarios of EXTRA: the hooks on a missing, unopenable, BOM-led or other plugin's profile, and malformed stdin. A budget scenario stays only if it alone catches the bugs its
+comment names (its output is read against the design, since no second implementation vouches for it). A scenario names its `plugin` root: None is plugins/murmuration-research, "unset" has no CLAUDE_PLUGIN_ROOT, a dict of files is a temporary plugin root (`<PLUG>`).
 
 The binary is built from core/rust (else plugins/murmuration-research/rust) with `--features testclock` into a target folder of its own (`<crate>/target/golden-harness`, emptied before the build and
 deleted after the run; $CARGO_TARGET_DIR is ignored, so a binary of other sources cannot be the one tested). The scenarios with plugin "unset" run the binary with no CLAUDE_PLUGIN_ROOT: it finds the scripts above itself.
@@ -184,6 +184,7 @@ def build():
     brief = "Your name is reproducer-w09-1.\nBudget: USD 1.00\nTime: min 100\nGo.\n"
 
     # ---- budget: the schedule of notes, the ceiling, the halt, the end record ----
+    # catches: a halt after more or fewer than three stops; a hand-back that is blocked; a note after the hand-back
     cum, tx, evs = [], TX % "a1", worker("a1")
     steps = [step("budget", dict(evs, hook_event_name="SubagentStart"), 0.0, {tx: rec_user(brief)}),
              step("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="toolu_9", tool_input=dict(subagent_type="general-purpose", prompt=brief)), 0.1)]
@@ -200,11 +201,12 @@ def build():
         cum.append(usd_asst("c%d" % i, usd))
         grown = {tx: rec_user(brief) + "".join(cum)}
         dt += 20.0
-        steps += [step("budget", dict(use, tool_use_id="p%d" % i), dt, grown), step("budget", dict(use, tool_name="SubagentHandback"), dt + 0.1), step("budget", post, dt + 0.2)]
+        steps += [step("budget", dict(use, tool_name="SubagentHandback"), dt, grown), step("budget", dict(use, tool_use_id="p%d" % i), dt + 0.1), step("budget", post, dt + 0.2)]   # a hand-back is never blocked
     steps.append(step("budget", dict(evs, hook_event_name="SubagentStop"), dt + 5))
     out["budget"]["notes_ceiling_halt"] = lab({}, steps)
 
-    # defaults per role, an unknown role, other agent types, the main thread, a lab-less project
+    # defaults per role, an unknown role, other agent types, the main thread
+    # catches: an agent of no known plugin given a budget
     steps = []
     for i, role in enumerate(("explorer", "author", "reproducer", "proof-adversary", "depth-reviewer")):
         aid = "d%d" % i
@@ -214,10 +216,9 @@ def build():
               step("budget", dict(worker("d0", "murmuration:explorer"), hook_event_name="SubagentStart"), 10.0),   # a resumed start: no note
               step("budget", dict(worker("d1", "murmuration:author"), hook_event_name="SubagentStop"), 11.0)]
     out["budget"]["role_defaults"] = lab({}, steps)
-    out["budget"]["no_lab"] = lab({}, [step("budget", dict(worker("n1"), hook_event_name="SubagentStart"), 0.0),
-                                       step("budget", dict(worker("n1"), hook_event_name="PostToolUse", tool_name="Bash"), 1.0)], labless=True)
 
     # a coordinator raise of the budget and of the time; a brief below the floor; a dispatch answered before the start (bind), by id and by type
+    # catches: a raise ignored, or not given whole to an agent over its budget; no warning below the floor; an old dispatch claimed by a later agent
     eb = worker("b1", "murmuration:author")
     b0 = rec_user("Your name is author-w09-2.\nBudget: USD 1.00\nTime: min 10\n")
     steps = [step("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="toolu_7", tool_input=dict(subagent_type="murmuration:author", name="author-w09-2", prompt="Your name is author-w09-2.\nBudget: USD 0.05\nTime: min 2\n")), 0.0),
@@ -238,6 +239,7 @@ def build():
     out["budget"]["dispatch_raise"] = lab({}, steps)
 
     # two explorer dispatches in flight, a start that cannot tell them apart, then answers by id
+    # catches: an agent given another one's budget (the first record claimed, the name ignored, the answer not bound)
     ee = lambda aid: worker(aid, "murmuration:explorer")
     call = lambda n, tid, extra="": dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id=tid, tool_input=dict(subagent_type="murmuration:explorer", name=n, prompt="Your name is %s.\nBudget: USD 1\nTime: min 9\n%s" % (n, extra)))
     steps = [step("budget", call("explorer-w09-1", "u1"), 0.0), step("budget", call("explorer-w09-2", "u2", "More.\n"), 1.0),
@@ -248,20 +250,6 @@ def build():
              step("budget", dict(ee("x2"), hook_event_name="SubagentStart"), 700.0),
              step("budget", call("explorer-w09-3", "u3"), 710.0)]
     out["budget"]["concurrent_dispatch"] = lab({}, steps)
-
-    # ---- a worker's whole run through both hooks, as the platform fires them ----
-    ex = worker("e1", "murmuration:explorer")
-    eb0 = rec_user("Your name is explorer-w03-x.\nBudget: USD 3\nTime: min 20\n")
-    steps = [step("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="tu0", tool_input=dict(subagent_type="murmuration:explorer", name="explorer-w03-x", prompt="Your name is explorer-w03-x.\nBudget: USD 3\nTime: min 20\n")), 0.0),
-             step("budget", dict(ex, hook_event_name="SubagentStart"), 0.5, {TX % "e1": eb0, META % "e1": json.dumps({"name": "explorer-w03-x"})}),
-             step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), 30.0, {TX % "e1": eb0 + usd_asst("a", 1.0)}),
-             step("handback", dict(ex, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input=dict(message="done")), 40.0),
-             step("handback", dict(ex, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input=dict(message="done")), 41.0, {"__reports__/wave-03/explorer-w03-x/00-findings_v0.md": "# findings\n"}),
-             step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="SubagentHandback", tool_input=dict(message="found it")), 42.0),
-             step("handback", dict(ex, hook_event_name="PostToolUse", tool_name="SubagentHandback", tool_input=dict(message="found it")), 42.0),
-             step("budget", dict(ex, hook_event_name="SubagentStop", agent_transcript_path="{LAB}/" + TX % "e1", last_assistant_message="found it"), 50.0),
-             step("handback", dict(ex, hook_event_name="SubagentStop", agent_transcript_path="{LAB}/" + TX % "e1", last_assistant_message="found it"), 50.0)]
-    out["budget"]["worker_run"] = lab({}, steps)
 
     # ---- handback ----
     sess = "{LAB}/s.jsonl"
@@ -343,7 +331,7 @@ def build():
 
 
 def extra():
-    """{scenario name: scenario}: the profile states, a time crossing, malformed stdin. Budget and hand-back only."""
+    """{scenario name: scenario}: the profile states, malformed stdin. Budget and hand-back only."""
     out = {}
     research = open(os.path.join(PLUGIN, "profile.json"), encoding="utf-8").read()
     brief = "Your name is explorer-w03-x.\nBudget: USD 50\nTime: min 2\n"
@@ -353,19 +341,16 @@ def extra():
     rd = dict(worker("r1", "murmuration:reproducer"), hook_event_name="SubagentStart")
     ot = dict(worker("r2", "murmuration:depth-reviewer"), hook_event_name="SubagentStart")
 
-    def states(plugin, **kw):
+    def states(plugin):
         return lab({}, [start, step("budget", rd, 1.0), step("budget", ot, 2.0), step("handback", pre, 3.0), step("handback", dict(pre, agent_id="e2", agent_type="murmuration:author"), 4.0),
-                        step("handback", dict(ex, hook_event_name="SubagentStop", last_assistant_message="x"), 5.0), step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), 6.0)], plugin=plugin, **kw)
+                        step("handback", dict(ex, hook_event_name="SubagentStop", last_assistant_message="x"), 5.0), step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), 6.0)], plugin=plugin)
+
+    # catches: a missing file taken for an unreadable one, or the reverse; an error that is not a parse error reaching the agent; a BOM that makes the profile unreadable
     out["profile_missing"] = states({})
     out["profile_is_a_folder"] = states({"profile.json/x": ""})
-    out["profile_corrupt"] = states({"profile.json": "{not json"})
-    out["profile_empty"] = states({"profile.json": ""})
-    out["profile_duplicate_key"] = states({"profile.json": research.replace('"name": "murmuration-research"', '"name": "murmuration-research", "name": "x"', 1)})
-    out["profile_nan"] = states({"profile.json": research.replace('"budget_usd": 3.0', '"budget_usd": NaN', 1)})
-    out["profile_without_other_role"] = states({"profile.json": research.replace('"other_role"', '"other"', 1)})
     out["profile_bom"] = states({"profile.json": "\ufeff" + research})
-    out["profile_read"] = states({"profile.json": research})
-    out["profile_unset"] = states("unset")
+
+    # catches: the research plugin's store, roles or marker used for another plugin
     soft = json.dumps(SOFT)
     sx = lambda aid, role="scribe": dict(worker(aid, "soft:" + role), hook_event_name="SubagentStart")
     spre = dict(hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input=dict(message="done"), transcript_path="{LAB}/s.jsonl")
@@ -378,35 +363,15 @@ def extra():
              step("handback", dict(worker("s1", "soft:scribe"), hook_event_name="SubagentStop", last_assistant_message="soft hand-back"), 8.0),
              step("budget", dict(worker("s1", "soft:scribe"), hook_event_name="SubagentStop"), 9.0)]
     out["profile_other_plugin"] = lab({}, steps, plugin={"profile.json": soft}, marker="__soft__")
-    out["profile_other_plugin_no_lab"] = lab({}, steps[:4], plugin={"profile.json": soft}, marker="__soft__", labless=True)
     out["profile_other_plugin_in_a_research_lab"] = lab({}, steps[:4], plugin={"profile.json": soft})   # a `__statera__` folder is not this plugin's marker
 
-    # the plugin renamed: `prefix_aliases` keeps the old prefix budgeted (the old payloads are the goldens above); the current prefix gives the same behaviour; another plugin's types are ignored
-    for n in ("profile_missing", "profile_corrupt", "profile_read", "profile_unset"):
-        out[n + "_renamed"] = renamed(out[n])
-    sw = dict(worker("w1", "murmuration-software:implementer"), hook_event_name="SubagentStart")
-    both = [start, step("budget", dict(worker("e2", "murmuration-research:explorer"), hook_event_name="SubagentStart"), 1.0, {TX % "e2": rec_user(brief)}), step("budget", sw, 2.0),
-            step("handback", dict(pre, agent_type="murmuration-software:implementer", agent_id="w1"), 3.0), step("handback", dict(pre, agent_type="murmuration-research:explorer", agent_id="e2"), 4.0),
-            step("handback", dict(pre, agent_type="murmuration-research:", agent_id="e3"), 5.0), step("handback", dict(pre, agent_type="murmuration:", agent_id="e4"), 6.0),
-            step("budget", dict(sw, hook_event_name="SubagentStop"), 7.0), step("budget", dict(ex, hook_event_name="SubagentStop"), 8.0)]
-    out["profile_read_both_prefixes"] = lab({}, both, plugin={"profile.json": research})
-    out["profile_bad_aliases"] = lab({}, both, plugin={"profile.json": research.replace('"prefix_aliases": ["murmuration:"]', '"prefix_aliases": "murmuration:"', 1)})
-    out["profile_bad_alias_item"] = lab({}, both, plugin={"profile.json": research.replace('"prefix_aliases": ["murmuration:"]', '"prefix_aliases": [3]', 1)})
+    # catches: only the first alias read
     old = json.dumps(dict(SOFT, prefix_aliases=["old:", "older:"]))
     osx = lambda aid, kind: dict(worker(aid, kind), hook_event_name="SubagentStart")
     out["profile_aliases_other_plugin"] = lab({}, [step("budget", osx("o1", "soft:scribe"), 0.0), step("budget", osx("o2", "old:scribe"), 1.0), step("budget", osx("o3", "older:critic"), 2.0),
                                                    step("budget", osx("o4", "murmuration:explorer"), 3.0), step("budget", osx("o5", "murmuration-software:implementer"), 4.0),
                                                    step("handback", dict(spre, agent_id="o2", agent_type="old:scribe"), 5.0), step("handback", dict(spre, agent_id="o3", agent_type="older:critic"), 6.0),
                                                    step("handback", dict(spre, agent_id="o4", agent_type="murmuration:explorer"), 7.0)], plugin={"profile.json": old}, marker="__soft__")
-
-    # the time budget alone crosses: 2 minutes, a few cents spent
-    cheap = rec_user(brief) + usd_asst("a", 0.01)
-    batch = dict(ex, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")])
-    steps = [start]
-    for dt in (30.0, 61.0, 91.0, 106.0, 113.0, 119.0, 130.0, 181.0, 200.0, 260.0, 310.0, 400.0):
-        steps += [step("budget", batch, dt, {TX % "e1": cheap}), step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), dt + 0.1)]
-    steps.append(step("budget", dict(ex, hook_event_name="SubagentStop", agent_transcript_path="{LAB}/" + TX % "e1"), 420.0))
-    out["time_budget_crossing"] = lab({}, steps)
 
     # malformed stdin (the budget hook's steps are part of `unreadable_values`: it has no Python side to be compared with)
     out["malformed_stdin_handback"] = lab({}, bad_stdin("handback"))
@@ -422,8 +387,21 @@ def bad_stdin(hook):
     return steps + [step(hook, raw(b"\xff\xfe{}"), 20.0), step(hook, raw(b"\xef\xbb\xbf{}"), 21.0), step(hook, raw(b'{"x": "\xed\xa0\x80"}'), 22.0)]
 
 
+def time_budget_crossing():
+    """The time budget alone crosses: 2 minutes, a few cents spent. Catches time left out of the notes and stops."""
+    brief = "Your name is explorer-w03-x.\nBudget: USD 50\nTime: min 2\n"
+    ex = worker("e1", "murmuration:explorer")
+    cheap = rec_user(brief) + usd_asst("a", 0.01)
+    batch = dict(ex, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")])
+    steps = [step("budget", dict(ex, hook_event_name="SubagentStart"), 0.0, {TX % "e1": rec_user(brief)})]
+    for dt in (30.0, 61.0, 91.0, 106.0, 113.0, 119.0, 130.0, 181.0, 200.0, 260.0, 310.0, 400.0):
+        steps += [step("budget", batch, dt, {TX % "e1": cheap}), step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), dt + 0.1)]
+    steps.append(step("budget", dict(ex, hook_event_name="SubagentStop", agent_transcript_path="{LAB}/" + TX % "e1"), 420.0))
+    return lab({}, steps)
+
+
 def unreadable_values():
-    """One value the budget hook cannot read in each place it reads one: the agent goes on, and harness.jsonl says what was skipped."""
+    """One value the budget hook cannot read in each place it reads one: the agent goes on, and harness.jsonl says what was skipped. Catches a damaged state that is overwritten, which resets a limit."""
     store = "__statera__/.harness/"
     ev = lambda aid, kind, **more: dict(dict(worker(aid, "murmuration:author"), hook_event_name=kind), **more)
     # the dispatch: a figure in other digits, one too small to divide by, a name that is not a string
@@ -455,34 +433,33 @@ def handoff():
     ladder = lambda ctxs, ev=batch: [step("budget", ev, float(i), tx(c)) for i, c in enumerate(ctxs)]
     mk = lambda steps, plugin=None, files=None: lab(files or {}, steps, plugin=plugin if plugin is not None else plug(), marker="__soft__")
     over = lambda body: {".murmuration/policy.json": json.dumps(body)}
+    # catches: a notice below the threshold, or at every step after it
     out["below_at_above_and_once"] = mk(ladder([999, 1000, 1000, 5000]))
+    # catches: a mark shared by all sessions
     out["a_second_session_has_its_own_notice"] = mk(ladder([2000]) + [step("budget", dict(batch, session_id="sess2"), 1.0, tx(3000)), step("budget", dict(batch, session_id="sess2"), 2.0)])
-    out["compact_mode_is_silent"] = mk(ladder([999, 5000, 90000]), plug(cont="compact"))
+    # catches: a threshold written 1500.0 refused
     out["a_float_threshold"] = mk(ladder([1499, 1500]), plug(at=1500.0))
-    out["override_raises_the_threshold"] = mk(ladder([2000, 5000]), files=over({"policy": {"lead.handoff_at": entry(5000)}}))
+    # catches: the plugin's layer ignored, or read before the project's; another plugin's layer read
     out["override_plugin_layer_wins"] = mk(ladder([1500]), files=over({"policy": {"lead.handoff_at": entry(5000)}, "plugins": {"soft": {"policy": {"lead.handoff_at": entry(1500)}}, "other": {"policy": {"lead.handoff_at": entry(1)}}}}))
+    # catches: a notice in compact mode
     out["override_switches_the_mode_off"] = mk(ladder([5000]), files=over({"policy": {"lead.continuity": entry("compact")}}))
-    out["override_switches_the_mode_on"] = mk(ladder([5000]), plug(cont="compact"), over({"plugins": {"soft": {"policy": {"lead.continuity": entry("handoff")}}}}))
+    # catches: an invalid threshold or mode replacing a valid one
     out["override_invalid_entries_are_skipped"] = mk(ladder([1000]), files=over({"policy": {"lead.handoff_at": entry(-5), "lead.continuity": entry("never")}, "plugins": {"soft": {"policy": {"lead.handoff_at": entry("big")}}}}))
+    # catches: a damaged override that ends the plugin's own policy
     out["override_malformed_is_ignored"] = mk(ladder([1000]), files={".murmuration/policy.json": "{not json"})
-    out["override_with_a_duplicate_key_is_ignored"] = mk(ladder([1000]), files={".murmuration/policy.json": '{"policy": {"lead.handoff_at": {"value": 9, "source": "x"}}, "policy": {}}'})
     nothr = {"profile.json": json.dumps(dict(SOFT, policy={"lead.continuity": entry("handoff")}))}
+    # catches: the misconfiguration not logged, logged at every step, or once for all sessions
     out["handoff_without_a_threshold_is_logged_once"] = mk(ladder([5000, 6000]) + [step("budget", dict(batch, session_id="sess2"), 2.0, tx(5000))], nothr)
-    out["handoff_without_a_threshold_needs_a_safe_session"] = mk([step("budget", dict(batch, session_id="../x"), 0.0, tx(5000)), step("budget", {k: v for k, v in batch.items() if k != "session_id"}, 1.0), step("budget", dict(batch, agent_id="w1", agent_type="soft:scribe"), 2.0)], nothr)
+    # catches: the misconfiguration decided before the override is read
     out["a_threshold_in_the_override_ends_the_misconfiguration"] = mk(ladder([4000]), nothr, over({"policy": {"lead.handoff_at": entry(3000)}}))
-    out["compact_without_a_threshold_is_silent"] = mk(ladder([5000]), {"profile.json": json.dumps(dict(SOFT, policy={"lead.continuity": entry("compact")}))})
-    out["no_policy_in_the_profile"] = mk(ladder([5000]), {"profile.json": json.dumps(SOFT)})
-    out["an_unreadable_profile"] = mk(ladder([5000]), {"profile.json": "{not json"})
-    out["profile_unset"] = mk(ladder([5000]), "unset")
+    # catches: a synthetic record counted; cache writes left out of the context size
     out["sidechain_synthetic_and_zero_records_do_not_count"] = mk([step("budget", batch, 0.0, {"s.jsonl": rec_user("go") + rec_asst("r1", 10, cr=498) + rec_asst("r2", 10, cr=99998).replace('{"type": "assistant"', '{"isSidechain": true, "type": "assistant"')
                                                        + rec_asst("r3", 10, cr=99998, model="<synthetic>") + rec_asst("r4", 0, inp=0)}), step("budget", batch, 1.0, {"s.jsonl": rec_user("go") + rec_asst("r1", 10, cr=498, cw=500)})])
-    out["no_usage_in_the_transcript"] = mk([step("budget", batch, 0.0, {"s.jsonl": rec_user("go") + "not json\n" + '{"usage": 5}\n'}), step("budget", batch, 1.0)])
+    # catches: a session id used as a path; a missing transcript that fails the hook
     out["no_session_or_an_unsafe_one"] = mk([step("budget", {k: v for k, v in batch.items() if k != "session_id"}, 0.0, tx(5000)), step("budget", dict(batch, session_id="../x"), 1.0), step("budget", dict(batch, session_id=7), 2.0),
                                            step("budget", dict(batch, transcript_path=""), 3.0), step("budget", dict(batch, transcript_path="{LAB}/none.jsonl"), 4.0)])
-    out["a_worker_batch_is_not_the_lead"] = mk([step("budget", dict(batch, agent_id="w1", agent_type="soft:scribe"), 0.0, tx(5000))])
+    # catches: a notice on another event
     out["other_events_do_not_fire"] = mk([step("budget", dict(batch, hook_event_name=k), float(i), tx(5000)) for i, k in enumerate(("PostToolUse", "SessionStart", "SubagentStop"))])
-    out["a_project_without_the_marker"] = lab({}, ladder([5000]), plugin=plug(), marker="__soft__", labless=True)
-    out["research_compact_is_silent_and_leaves_nothing"] = lab({}, ladder([5000]))
     return out
 
 
@@ -493,9 +470,9 @@ def renamed(scenario):
 
 PAYLOADS = build()
 for _hook, _group in PAYLOADS.items():
-    if _hook in ("budget", "handback", "user_words"):
+    if _hook in ("handback", "user_words"):
         _group.update({n + "_renamed": renamed(sc) for n, sc in list(_group.items()) if n != "no_lab"})   # before the family scenarios: only the research ones are doubled
-PAYLOADS["budget"]["unreadable_values"] = unreadable_values()
+PAYLOADS["budget"].update(time_budget_crossing=time_budget_crossing(), unreadable_values=unreadable_values())
 PAYLOADS["git_guard"].update(git_guard_scenarios())
 for _hook, _scenarios in family_scenarios().items():
     PAYLOADS[_hook].update(_scenarios)

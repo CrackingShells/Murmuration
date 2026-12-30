@@ -341,7 +341,7 @@ def selftest():
                 assert want in str(e) and "policy.json" in str(e), (text, str(e))
             else:
                 raise AssertionError("accepted %s" % text)
-        for text in ("[]", "null", json.dumps(profile)[:-1] + ', "name": "b"}'):
+        for text in ("[]", "null", json.dumps(profile)[:-1] + ', "name": "b"}', json.dumps(dict(profile, prefix_aliases="old:")), json.dumps(dict(profile, prefix_aliases=["old:", 3]))):
             open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n").write(text)
             try:
                 load_profile(plug)
