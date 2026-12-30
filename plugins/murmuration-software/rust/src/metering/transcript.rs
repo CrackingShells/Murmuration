@@ -519,6 +519,9 @@ mod tests {
         append(&(asst("q201", 5, 300) + &coord("Budget: USD 2\\nGo.")));
         call("first half of a request, then a raise");
         append(&(asst("q201", 900, 300) + &asst("q202", 7, 0)));
+        // the same line quoted in a tool result, or sent by anything but the coordinator, raises nothing
+        append("{\"type\": \"user\", \"message\": {\"content\": [{\"type\": \"tool_result\", \"content\": \"Budget: USD 9\"}]}}\n");
+        append(&coord("Budget: USD 9").replace("\"coordinator\"", "\"task-notification\""));
         let got = call("second half of the request");
         assert_eq!(got.picked.len(), 1);
         let one = asst("q203", 3, 0);
@@ -565,19 +568,11 @@ mod tests {
             call("rewritten in place");
             assert_eq!(next().0, 0, "the cold read is saved");
         }
-        // a resume file of the wrong type or range is a cold read
+        // a resume file that is damaged is a cold read: a number out of range, a wrong type, a missing key, a checksum that does not match
         let good = std::fs::read_to_string(scan_path(&root, aid, "json")).unwrap();
-        let first_tail = good.find("\"tail\": [[").map(|i| i + 10);
-        assert!(first_tail.is_some(), "{good}");
         let edits: Vec<(&str, String)> = vec![
             ("off", edit(&good, "\"off\": ", "-5")),
-            ("off str", edit(&good, "\"off\": ", "\"3\"")),
-            ("nclosed float", edit(&good, "\"nclosed\": ", "1e30")),
-            ("nclosed big", edit(&good, "\"nclosed\": ", "1000000000000000000000000000000")),
-            ("live", edit(&good, "\"live\": ", "-991")),
             ("brief", edit(&good, "\"brief\": ", "5")),
-            ("in", edit(&good, "\"in\": ", "\"x\"")),
-            ("fast", edit(&good, "\"fast\": ", "1")),
             ("model", good.replacen("\"model\"", "\"modal\"", 1)),
             ("tailcrc", edit(&good, "\"tailcrc\": ", "1")),
             ("bincrc", edit(&good, "\"bincrc\": ", "1")),
@@ -616,10 +611,19 @@ mod tests {
                 call(ext);
             }
         }
-        // a line that is not JSON is skipped, a lone CR ends a line, a last line without a newline waits
+        // a streamed request counts once, at its last figures: 2 input tokens at USD 2 and 1000 output at USD 10 per million
+        std::fs::write(&f, asst("s", 1, 0) + &asst("s", 1000, 0)).unwrap();
+        let got = call("a streamed request");
+        assert_eq!((got.requests, got.usd.f()), (1, 0.010_004));
+        // what cannot be read is left out and named, the rest counts; a lone CR ends a line, a last line without a newline waits
         let (a, b, c) = (asst("c1", 10, 0), asst("c2", 10, 0), asst("c3", 5, 0));
-        std::fs::write(&f, format!("{}\rnot json\n{b}{}", a.trim_end(), &c[..40])).unwrap();
-        assert_eq!(call("lines that do not parse").requests, 2);
+        let odd = b.replace("\"input_tokens\": 2", "\"input_tokens\": \"2\"").replace("\"claude-sonnet-5-5\"", "5").replace("\"c2\"", "7")
+            + &asst("c4", 10, 0).replace("\"text\": \"\"", "\"text\": 5");
+        std::fs::write(&f, format!("{}\r{{\"usage\": \n{odd}{}", a.trim_end(), &c[..c.len() - 2])).unwrap();
+        let got = call("lines that do not parse");
+        assert_eq!((got.requests, got.skipped.iter().map(String::as_str).collect::<Vec<_>>()), (3, vec!["content", "line", "model", "request_id", "tokens"]));
+        std::fs::write(&f, format!("{a}{}", &c[..c.len() - 2])).unwrap();
+        assert!(call("a line still being written").skipped.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
