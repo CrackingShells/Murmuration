@@ -31,7 +31,7 @@ Second of the four usage-metering releases. The budget hook exists in Python and
 ```mermaid
 graph TD
     design_and_baseline[Design and baseline]:::done
-    build[Build]:::planned
+    build[Build]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -43,7 +43,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `design_and_baseline.md` | 📄 Leaf Task | ✅ Done |
-| `build/` | 📁 Directory | ⬜ Planned |
+| `build/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
