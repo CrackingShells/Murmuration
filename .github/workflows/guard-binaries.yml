@@ -341,7 +341,7 @@ jobs:
           name: bin-and-manifest
           path: assembled
       # for every plugin: the same assembled bin/ and the plugin's own hooks.json, profile and sources, in a copy at a path with spaces
-      - name: The install and a budget hook run as Claude Code spawns them
+      - name: The install, one stop at a ceiling and agents without a binary, as Claude Code spawns the hooks
         run: |
           set -euo pipefail
           for plugin in $(python3 -I .github/scripts/ci_plugins.py | tr -d '\r'); do
@@ -374,15 +374,19 @@ jobs:
               assert len(rows) == 1, "%s: %d matching rows" % (event, len(rows))
               return rows[0]
 
-          def spawn(label, h, event):
+          def command(label, h, event):
+              """A row's argv, environment and stdin, as Claude Code would give them."""
               assert "args" in h and "command" in h, "%s is not in exec form: %r" % (label, h)
               argv = [sub(h["command"])] + [sub(a) for a in h["args"]]
-              env = dict(os.environ, CLAUDE_PLUGIN_ROOT=root, CLAUDE_PLUGIN_DATA=data)
+              return argv, dict(os.environ, CLAUDE_PLUGIN_ROOT=root, CLAUDE_PLUGIN_DATA=data), json.dumps(dict(event, cwd=lab)).encode()
+
+          def spawn(label, h, event):
+              argv, env, stdin = command(label, h, event)
               timeout = h["timeout"]   # the row's own limit: Claude Code kills the hook at that time
               print("== %s (timeout %ss)\n   argv: %r" % (label, timeout, argv), flush=True)
               start = time.monotonic()
               try:
-                  p = subprocess.run(argv, input=json.dumps(dict(event, cwd=lab)).encode(), capture_output=True, timeout=timeout, env=env, cwd=lab)
+                  p = subprocess.run(argv, input=stdin, capture_output=True, timeout=timeout, env=env, cwd=lab)
               except (OSError, subprocess.SubprocessError) as exc:
                   print("   spawn failed after %.2fs: %s: %s" % (time.monotonic() - start, type(exc).__name__, exc), flush=True)
                   errors.append("%s did not start or ran out of time (%s: %s)" % (label, type(exc).__name__, exc))
@@ -390,8 +394,23 @@ jobs:
               print("   exit %d after %.2fs\n   stdout: %r\n   stderr: %r" % (p.returncode, time.monotonic() - start, p.stdout, p.stderr), flush=True)
               return p
 
+          def together(label, h, event, n):
+              """n runs of one row that meet in the hook: all are started first and wait for their event, which they then get at once. [(exit code, stdout)]."""
+              argv, env, stdin = command(label, h, event)
+              runs = [subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=lab) for _ in range(n)]
+              time.sleep(1)
+              for p in runs:
+                  p.stdin.write(stdin)
+              for p in runs:
+                  p.stdin.close()
+                  p.stdin = None
+              done = [p.communicate(timeout=h["timeout"]) + (p.returncode,) for p in runs]
+              print("== %s, %d at once\n   %r" % (label, n, done), flush=True)
+              return [(code, out) for out, _, code in done]
+
           print("python3 on PATH:", shutil.which("python3"), flush=True)
-          install = spawn("SessionStart install row", row("SessionStart", lambda g, h: any(a.endswith("install_binary.py") for a in h.get("args", []))), dict(hook_event_name="SessionStart", source="startup"))
+          install_row = row("SessionStart", lambda g, h: any(a.endswith("install_binary.py") for a in h.get("args", [])))
+          install = spawn("SessionStart install row", install_row, dict(hook_event_name="SessionStart", source="startup"))
           bindir = os.path.join(data, "bin")
           print("bin/ holds:", sorted(os.listdir(bindir)) if os.path.isdir(bindir) else None, flush=True)
           if install is not None:
@@ -400,18 +419,18 @@ jobs:
                   errors.append("install_binary.py exited %d" % install.returncode)
               if install.stdout:
                   errors.append("the launcher was installed, not the binary (stdout is not empty)")
-          if not os.path.isfile(os.path.join(bindir, "murmuration.exe.verified")):
-              errors.append("no bin/murmuration.exe.verified stamp")
-          dest = os.path.join(bindir, "murmuration.exe")
+          if not os.path.isfile(os.path.join(bindir, "murmuration-hooks.exe.verified")):
+              errors.append("no bin/murmuration-hooks.exe.verified stamp")
+          dest = os.path.join(bindir, "murmuration-hooks.exe")
           if not os.path.isfile(dest):
-              errors.append("no bin/murmuration.exe")
+              errors.append("no bin/murmuration-hooks.exe")
           elif open(dest, "rb").read() != open(artefact, "rb").read():
-              errors.append("bin/murmuration.exe is not the CI artefact %s" % artefact)
+              errors.append("bin/murmuration-hooks.exe is not the CI artefact %s" % artefact)
           else:
               shown = subprocess.run([dest, "--version"], capture_output=True).stdout.decode().strip()
               print("installed binary: %s" % shown, flush=True)
               if shown != "murmuration " + os.environ["VERSION"]:
-                  errors.append("bin/murmuration.exe prints %r, not murmuration %s" % (shown, os.environ["VERSION"]))
+                  errors.append("bin/murmuration-hooks.exe prints %r, not murmuration %s" % (shown, os.environ["VERSION"]))
           # every row that execs the installed binary finds a file there
           for event, groups in hooks.items():
               for g in groups:
@@ -425,11 +444,42 @@ jobs:
           budget = spawn("PreToolUse Agent budget row", row("PreToolUse", lambda g, h: g.get("matcher") == "Agent|Task" and h.get("args") == ["budget"]), call)
           if budget is not None and budget.returncode != 0:
               errors.append("the budget row exited %d" % budget.returncode)
-          # the budget hook recorded the dispatch: the ceiling of the brief (USD 1.00) is in its pending record
-          pending = glob.glob(os.path.join(lab, profile["store"], ".harness", "pending", "*-tu1.json"))
-          print("pending records:", pending, flush=True)
-          if len(pending) != 1 or json.load(open(pending[0], encoding="utf-8")).get("B") != 1.0:
-              errors.append("the budget row left no pending record with B 1.0 for tu1")
+          # the agent starts, is told the brief's ceiling, spends past it, and of the calls that end together exactly one stops it
+          agent = dict(agent_id="a1", agent_type=profile["prefix"] + role, transcript_path=call["transcript_path"])
+          start_row = row("SubagentStart", lambda g, h: h.get("args") == ["budget"])
+          start = spawn("SubagentStart budget row", start_row, dict(agent, hook_event_name="SubagentStart"))
+          if start is not None and (start.returncode != 0 or b"USD 1.00" not in start.stdout):
+              errors.append("the agent was not told its ceiling of USD 1.00: exit %d, %r" % (start.returncode, start.stdout))
+          os.makedirs(os.path.join(lab, "s", "subagents"))
+          with open(os.path.join(lab, "s", "subagents", "agent-a1.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+              fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": brief}}) + "\n")
+              fh.write(json.dumps({"type": "assistant", "requestId": "r1", "message": {"id": "m1", "model": "claude-sonnet-5-5", "content": [], "usage": {"input_tokens": 2, "output_tokens": 160000}}}) + "\n")
+          ceiling = together("PostToolUse budget row", row("PostToolUse", lambda g, h: g.get("matcher") is None and h.get("args") == ["budget"]),
+                             dict(agent, hook_event_name="PostToolUse", tool_name="Bash"), 8)
+          said = [out for _, out in ceiling if out]
+          if any(code for code, _ in ceiling) or len(said) != 1 or json.loads(said[0]).get("decision") != "block":
+              errors.append("8 calls at the ceiling must give one stop and exit 0, got %r" % ceiling)
+          # last, as it takes the installed binary away: the install row once more, on the same data folder, with a damaged binary
+          with open(os.path.join(root, "bin", os.environ["TARGET"], os.path.basename(artefact)), "ab") as fh:
+              fh.write(b"\0")
+          again = spawn("SessionStart install row, damaged binary", install_row, dict(hook_event_name="SessionStart", source="startup"))
+          note = json.loads(again.stdout)["hookSpecificOutput"]["additionalContext"] if again is not None and again.stdout else ""
+          if again is None or again.returncode != 0 or "budgets are off" not in note or "does not match its hash" not in note:
+              errors.append("with a damaged binary the session is not told that budgets are off and why: %r" % note)
+          if os.path.exists(dest + ".verified"):
+              errors.append("with a damaged binary the stamp of the good one is still there")
+          if os.name == "nt":   # no launcher on Windows: a binary that is no longer vouched for does not stay
+              if os.path.exists(dest):
+                  errors.append("with a damaged binary the earlier one is still installed")
+          else:
+              quiet = spawn("SubagentStart budget row, no binary", start_row, dict(agent, agent_id="a2", hook_event_name="SubagentStart"))
+              if quiet is not None and (quiet.returncode != 0 or quiet.stdout):
+                  errors.append("without a binary the budget row must say nothing and exit 0: exit %d, %r" % (quiet.returncode, quiet.stdout))
+              kept = spawn("SubagentStop handback row, no binary", row("SubagentStop", lambda g, h: h.get("args") == ["handback"]),
+                           dict(agent, hook_event_name="SubagentStop", last_assistant_message="smoke hand-back"))
+              files = glob.glob(os.path.join(lab, profile["store"], "handbacks", "*.md"))
+              if kept is not None and (kept.returncode != 0 or not any("smoke hand-back" in open(f, encoding="utf-8").read() for f in files)):
+                  errors.append("without a binary the other hooks must still run: no hand-back was kept (exit %d)" % kept.returncode)
           for e in errors:
               print("::error::" + e)
           sys.exit(1 if errors else 0)
