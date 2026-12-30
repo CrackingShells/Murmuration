@@ -463,9 +463,9 @@ jobs:
           with open(os.path.join(root, "bin", os.environ["TARGET"], os.path.basename(artefact)), "ab") as fh:
               fh.write(b"\0")
           again = spawn("SessionStart install row, damaged binary", install_row, dict(hook_event_name="SessionStart", source="startup"))
-          note = json.loads(again.stdout)["hookSpecificOutput"]["additionalContext"] if again is not None and again.stdout else ""
+          note = json.loads(again.stdout).get("systemMessage", "") if again is not None and again.stdout else ""   # what the user is shown
           if again is None or again.returncode != 0 or "budgets are off" not in note or "does not match its hash" not in note:
-              errors.append("with a damaged binary the session is not told that budgets are off and why: %r" % note)
+              errors.append("with a damaged binary the user is not told that budgets are off and why: %r" % note)
           if os.path.exists(dest + ".verified"):
               errors.append("with a damaged binary the stamp of the good one is still there")
           if os.name == "nt":   # no launcher on Windows: a binary that is no longer vouched for does not stay
