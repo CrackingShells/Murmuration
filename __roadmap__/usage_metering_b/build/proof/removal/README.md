@@ -15,7 +15,7 @@ One implementation is left, and no test, script or text refers to the other.
 ## Status
 ```mermaid
 graph TD
-    remove_python_hook[Remove the Python hook]:::planned
+    remove_python_hook[Remove the Python hook]:::inprogress
     landing[Landing]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `remove_python_hook.md` | 📄 Leaf Task | ⬜ Planned |
+| `remove_python_hook.md` | 📄 Leaf Task | 🔄 In Progress |
 | `landing/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
