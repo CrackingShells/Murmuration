@@ -486,7 +486,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (root, f) = (dir.clone(), dir.join("t.jsonl"));
         let fp = f.to_str().unwrap().to_string();
-        let (_guard, aid) = ((), "a1");
+        let aid = "a1";
         let append = |data: &str| {
             use std::io::Write;
             std::fs::OpenOptions::new().append(true).create(true).open(&f).unwrap().write_all(data.as_bytes()).unwrap();
