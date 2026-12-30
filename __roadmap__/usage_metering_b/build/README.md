@@ -7,7 +7,7 @@ Follows the design leaf. Two implementers work side by side on different files: 
 The binary needs no Python for budgets, and an installer that puts it in place under its new name.
 
 ## Pre-conditions
-- [ ] `design_and_baseline.md` is done: the interface, the delegated cases and the inventory are fixed
+- [x] `design_and_baseline.md` is done: the interface, the delegated cases and the inventory are fixed
 
 ## Success Gates
 - ✅ `cargo test --manifest-path core/rust/Cargo.toml` passes
@@ -19,7 +19,7 @@ The binary needs no Python for budgets, and an installer that puts it in place u
 graph TD
     rust_hook[Rust hook]:::done
     installer[Installer]:::done
-    proof[Proof]:::planned
+    proof[Proof]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -32,7 +32,7 @@ graph TD
 |:-----|:-----|:-------|
 | `rust_hook.md` | 📄 Leaf Task | ✅ Done |
 | `installer.md` | 📄 Leaf Task | ✅ Done |
-| `proof/` | 📁 Directory | ⬜ Planned |
+| `proof/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

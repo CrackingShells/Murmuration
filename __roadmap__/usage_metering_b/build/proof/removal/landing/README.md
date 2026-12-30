@@ -7,16 +7,16 @@ Last level: everything that needs the whole release in one place.
 The release is on `main`, cut by CI, and release C knows what it needs.
 
 ## Pre-conditions
-- [ ] `remove_python_hook` is merged into the release branch
-- [ ] Eliott has agreed to the push and the pull request
+- [x] `remove_python_hook` is merged into the release branch
+- [x] Eliott has agreed to the push and the pull request
 
 ## Success Gates
-- ⬜ The pull request is merged with Eliott's agreement, and CI has cut the release
+- ✅ The pull request is merged with Eliott's agreement, and CI has cut the release
 
 ## Status
 ```mermaid
 graph TD
-    land_and_close[Land and close]:::inprogress
+    land_and_close[Land and close]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `land_and_close.md` | 📄 Leaf Task | 🔄 In Progress |
+| `land_and_close.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

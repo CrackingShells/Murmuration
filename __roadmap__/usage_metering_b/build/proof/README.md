@@ -7,7 +7,7 @@ Follows the build. `budget.py` still exists here, so it can serve as the indepen
 Nothing is miscounted, no stored file is misread, and no wrong binary is installed.
 
 ## Pre-conditions
-- [ ] `rust_hook` and `installer` are merged into the release branch
+- [x] `rust_hook` and `installer` are merged into the release branch
 
 ## Success Gates
 - ✅ Both reviewers accept, on correctness and on fit
@@ -17,7 +17,7 @@ Nothing is miscounted, no stored file is misread, and no wrong binary is install
 graph TD
     review_counting[Review counting]:::done
     review_installer[Review installer]:::done
-    removal[Removal]:::planned
+    removal[Removal]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 |:-----|:-----|:-------|
 | `review_counting.md` | 📄 Leaf Task | ✅ Done |
 | `review_installer.md` | 📄 Leaf Task | ✅ Done |
-| `removal/` | 📁 Directory | ⬜ Planned |
+| `removal/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

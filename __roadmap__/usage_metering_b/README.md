@@ -12,15 +12,15 @@ Second of the four usage-metering releases. The budget hook exists in Python and
 `budget.py` is gone, the budget hook exists only in Rust, and its counting code is a module of its own that release C can change.
 
 ## Pre-conditions
-- [ ] Release A is on `main` (v0.4.5) and the recorded scenarios pass
+- [x] Release A is on `main` (v0.4.5) and the recorded scenarios pass
 
 ## Success Gates
-- ✅ `test ! -e core/python/budget.py` and no reference to it outside `__reports__/`, `__roadmap__/` and `__instrumenta__/`
-- ✅ The recorded `binary` results of every scenario kept are byte-identical to those of `bfe3364`
+- ✅ `test ! -e core/python/budget.py` and no reference to it outside the `__*__/` stores, which keep it as history
+- ✅ The recorded `binary` results of every scenario kept are byte-identical to those of `bfe3364`, except `notes_ceiling_halt`, recorded again with its calls in another order
 - ✅ The replay through both hooks has no unexplained difference
-- ⬜ `install_smoke` passes on macOS, Linux and Windows, and one live session on Windows shows a budget note
-- ⬜ CI has cut the release after the merge, and its binaries print the new version
-- ⬜ A knowledge-transfer note tells release C what differed and what it needs
+- ✅ `install_smoke` passes on macOS, Linux and Windows, and one live session on Windows shows a budget note
+- ✅ CI has cut the release after the merge (v0.5.0), and its binaries print the new version
+- ✅ A knowledge-transfer note tells release C what differed and what it needs
 
 ## Gotchas
 - `core/` is the source, `plugins/` the copy: edit `core/`, then `python3 -I scripts/vendor_core.py`.
@@ -31,7 +31,7 @@ Second of the four usage-metering releases. The budget hook exists in Python and
 ```mermaid
 graph TD
     design_and_baseline[Design and baseline]:::done
-    build[Build]:::inprogress
+    build[Build]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -43,7 +43,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `design_and_baseline.md` | 📄 Leaf Task | ✅ Done |
-| `build/` | 📁 Directory | 🔄 In Progress |
+| `build/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

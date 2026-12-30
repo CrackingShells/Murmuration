@@ -8,7 +8,7 @@
 - ✅ Live sessions on macOS and Windows show the start note, a budget note and a stop; one without a usable binary runs and shows the message
 - ✅ A last fit review of the whole diff, by an agent that wrote none of it, finds no duplicate or leftover
 - ✅ Each recorded budget scenario that stays names its behaviour and the bug it was seen failing on; the `binary` halves are byte-identical, except `notes_ceiling_halt`, recorded again with its calls in another order: same notes, blocks and stops
-- ⬜ CI is green on the final commit, Eliott has agreed to the merge, and the release exists
+- ✅ CI is green on the final commit, Eliott has agreed to the merge, and the release exists: v0.5.0
 **References**: [R01 §8](../../../../../../__reports__/usage_metering/00-architecture_v1.md) — what stays after release B
 
 ## Step 1: Review the recorded budget scenarios
