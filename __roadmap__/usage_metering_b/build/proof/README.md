@@ -16,7 +16,7 @@ Nothing is miscounted, no stored file is misread, and no wrong binary is install
 ```mermaid
 graph TD
     review_counting[Review counting]:::inprogress
-    review_installer[Review installer]:::planned
+    review_installer[Review installer]:::done
     removal[Removal]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,7 +29,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `review_counting.md` | 📄 Leaf Task | 🔄 In Progress |
-| `review_installer.md` | 📄 Leaf Task | ⬜ Planned |
+| `review_installer.md` | 📄 Leaf Task | ✅ Done |
 | `removal/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
