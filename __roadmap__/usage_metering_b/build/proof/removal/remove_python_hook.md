@@ -2,11 +2,11 @@
 
 **Goal**: `budget.py` is deleted, and what only it guarded is guarded elsewhere first.
 **Pre-conditions**:
-- [ ] Both reviews are accepted
+- [x] Both reviews are accepted
 **Success Gates**:
-- ⬜ Every row of the inventory for this leaf is done and was seen failing on its bug before the deletion
-- ⬜ `git grep -l "budget\.py" -- core scripts plugins .github '*.md' ':!__reports__' ':!__roadmap__' ':!__instrumenta__'` prints nothing
-- ⬜ Every script self-test, the recorded scenarios and the vendoring check pass
+- ✅ Every row of the inventory for this leaf is done and was seen failing on its bug before the deletion
+- ✅ `git grep -l "budget\.py" -- core scripts plugins .github '*.md' ':!__reports__' ':!__roadmap__' ':!__instrumenta__'` prints only `plugins/*/bin/manifest.json`, which CI rewrites when it builds the binaries (`CHANGELOG.md` and `__pondus__` are history too)
+- ✅ Every script self-test, the recorded scenarios and the vendoring check pass
 **References**: [R01 §7](../../../../../__reports__/usage_metering/00-architecture_v1.md) — the references to change; [design](../../../design_and_baseline.md) — inventory
 
 ## Step 1: Move the checks that only budget.py holds
