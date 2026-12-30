@@ -12,7 +12,7 @@
   "rust/src/metering/mod.rs": "4051cca1686bc73b0a062625c6f1684af8bc6cf101bd70d2b62cc7f833d7082f",
   "rust/src/metering/price.rs": "4f9e13848f3616f52bc059d28d86c8ab0716773df34d4da278760b1d9726ceb4",
   "rust/src/metering/resume.rs": "a0aa9af7fc0c89bec0a3a4b42fbe89d9edfed168392bec9304cadae63103fe02",
-  "rust/src/metering/transcript.rs": "a1c3b7b77532e9fbfa703b614e8333a4e2ea31531909d51e3f26f44f10583b19",
+  "rust/src/metering/transcript.rs": "fc05aed2e00959744e0706253af7f5d4a6d0a46e2f8039ba3a7243c9377f0c08",
   "rust/src/platform.rs": "38f329f5d004add70a6979aeea0c5d44372249f06084982fe3b518d86588257a",
   "rust/src/profile.rs": "e366bff891b918bfdb0daddd4a5a88c30fc24de589b0ff850eb00b41a825c0b2",
   "rust/src/registry.rs": "1695eba3820cc2df1bff396058dcc5778ae7338d382e6e01186e744ffce0f6cc",
