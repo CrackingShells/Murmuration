@@ -1,7 +1,6 @@
 //! The price table and the formula: USD per request.
 
 use super::transcript::Req;
-use crate::hook::{Stop, R};
 use crate::text::{self, Text};
 
 pub(super) const CHARS_PER_TOKEN: f64 = 1.3;
@@ -22,29 +21,21 @@ pub(super) fn row(name: &str) -> Option<[f64; 5]> {
     PRICES.iter().find(|(m, _)| *m == name).map(|(_, p)| *p)
 }
 
-pub(super) fn price_row(model: &Option<Text>) -> R<String> {
-    let s = match model {
-        None => String::new(),
-        Some(t) => {
-            if t.iter().any(|&c| c >= 128) {
-                return Err(Stop::Delegate);
-            }
-            text::string(t)
-        }
-    };
+pub(super) fn price_row(model: &Option<Text>) -> String {
+    let s = model.as_ref().map_or_else(String::new, |t| text::string(t));
     if row(&s).is_some() {
-        return Ok(s);
+        return s;
     }
     let (core, tail) = s.strip_suffix('\n').map_or((s.as_str(), ""), |c| (c, "\n"));
     let b = core.as_bytes();
     if b.len() >= 9 && b[b.len() - 9] == b'-' && b[b.len() - 8..].iter().all(u8::is_ascii_digit) {
-        return Ok(format!("{}{tail}", &core[..core.len() - 9]));
+        return format!("{}{tail}", &core[..core.len() - 9]);
     }
-    Ok(s)
+    s
 }
 
-fn usd_of(model: &Option<Text>, r: &Req, out: i128) -> R<f64> {
-    let name = price_row(model)?;
+fn usd_of(model: &Option<Text>, r: &Req, out: i128) -> f64 {
+    let name = price_row(model);
     let starts_haiku = model.as_ref().is_some_and(|m| text::starts(m, "claude-haiku-5-5"));
     let p = match row(&name) {
         None => row("claude-opus-5-5").unwrap_or([0.0; 5]),
@@ -56,17 +47,17 @@ fn usd_of(model: &Option<Text>, r: &Req, out: i128) -> R<f64> {
     };
     let cw5 = r.cw5 + 0.max(r.cw - r.cw5 - r.cw1);
     let usd = ((r.inp as f64) * p[0] + (out as f64) * p[1] + (r.cr as f64) * p[2] + (cw5 as f64) * p[3] + (r.cw1 as f64) * p[4]) / 1e6;
-    Ok(usd * if r.fast { 2.0 } else { 1.0 })
+    usd * if r.fast { 2.0 } else { 1.0 }
 }
 
 /// The figures of an open request: cost, recorded cost, live, unpriced.
-pub(super) fn figures_of(r: &Req) -> R<(f64, f64, i64, i64)> {
+pub(super) fn figures_of(r: &Req) -> (f64, f64, i64, i64) {
     let chars: usize = r.blocks.iter().map(Vec::len).sum();
     let est = (chars as f64 / CHARS_PER_TOKEN) as i128;
-    let cost = usd_of(&r.model, r, r.out.max(est))?;
-    let recorded = usd_of(&r.model, r, r.out)?;
+    let cost = usd_of(&r.model, r, r.out.max(est));
+    let recorded = usd_of(&r.model, r, r.out);
     let synthetic = r.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>"));
     let live = !synthetic || r.inp + r.out + r.cr + r.cw != 0;
-    let unpriced = live && row(&price_row(&r.model)?).is_none();
-    Ok((cost, recorded, i64::from(live), i64::from(unpriced)))
+    let unpriced = live && row(&price_row(&r.model)).is_none();
+    (cost, recorded, i64::from(live), i64::from(unpriced))
 }

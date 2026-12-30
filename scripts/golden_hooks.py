@@ -396,14 +396,40 @@ def extra():
     steps.append(step("budget", dict(ex, hook_event_name="SubagentStop", agent_transcript_path="{LAB}/" + TX % "e1"), 420.0))
     out["time_budget_crossing"] = lab({}, steps)
 
-    # malformed stdin
+    # malformed stdin (the budget hook's steps are part of `unreadable_values`: it has no Python side to be compared with)
+    out["malformed_stdin_handback"] = lab({}, bad_stdin("handback"))
+    return out
+
+
+def bad_stdin(hook):
+    """Steps of `hook` on stdin that is not a readable event."""
     bad = ["not json", "", "   ", "[]", "null", "7", '"str"', "{", '{"hook_event_name": 5}', '{"hook_event_name": "SubagentStart", "agent_id": 7, "agent_type": "murmuration:author"}',
            '{"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": "x"}', '{"hook_event_name": "SubagentStop", "agent_id": "a1", "agent_type": "murmuration:explorer", "last_assistant_message": 5}',
            "\ufeff{}", '{"a": NaN}', '{"hook_event_name": "SessionStart", "x": 1} trailing']
-    for hook in ("budget", "handback"):
-        steps = [step(hook, t, float(i)) for i, t in enumerate(bad)] + [step(hook, raw(b"\xff\xfe{}"), 20.0), step(hook, raw(b"\xef\xbb\xbf{}"), 21.0), step(hook, raw(b'{"x": "\xed\xa0\x80"}'), 22.0)]
-        out["malformed_stdin_" + hook] = lab({}, steps)
-    return out
+    steps = [step(hook, t, float(i)) for i, t in enumerate(bad)]
+    return steps + [step(hook, raw(b"\xff\xfe{}"), 20.0), step(hook, raw(b"\xef\xbb\xbf{}"), 21.0), step(hook, raw(b'{"x": "\xed\xa0\x80"}'), 22.0)]
+
+
+def unreadable_values():
+    """One value the budget hook cannot read in each place it reads one: the agent goes on, and harness.jsonl says what was skipped."""
+    store = "__statera__/.harness/"
+    ev = lambda aid, kind, **more: dict(dict(worker(aid, "murmuration:author"), hook_event_name=kind), **more)
+    # the dispatch: a figure in other digits, one too small to divide by, a name that is not a string
+    steps = bad_stdin("budget") + [step("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="t1", tool_input=dict(subagent_type="murmuration:author", name=5,
+                                        prompt="Budget: USD \u0663\nTime: min 0.0000001\n")), 23.0)]
+    # a damaged dispatch record, then a start with a damaged brief and a damaged event field
+    brief = "Your name is author-w01-a.\nBudget: USD 1,5.0.0\nTime: min 10\n"
+    usage = lambda rid, **more: json.dumps({"type": "assistant", "requestId": rid, "message": {"model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 30000}, **more}}) + "\n"
+    odd = (usage("a", content=5) + usage(7, content=[{"type": "text", "text": 5}]) + usage("b", model=5, usage={"input_tokens": "9", "output_tokens": 100}) + '{"usage": \n'
+           + rec_coord("Budget: USD \u0663\nGo on.", T0) + rec_coord("Time: min 30\nGo on.", T0).replace(iso(T0), "yesterday"))
+    start = ev("u1", "SubagentStart", permission_mode=5)
+    steps += [step("budget", start, 24.0, {TX % "u1": rec_user(brief), store + "pending/0.json": json.dumps({"type": "murmuration:author", "t": T0 + 23, "B": "3", "T": 5, "b_set": True, "t_set": True})}),
+              step("budget", ev("u1", "PostToolUse", tool_name="Bash"), 30.0, {TX % "u1": rec_user(brief) + odd}),
+              step("budget", ev("u1", "SubagentStop"), 40.0),
+              # a saved state that cannot be read: the hook stays silent and leaves it, so no limit is reset
+              step("budget", ev("u2", "PostToolUse", tool_name="Bash"), 50.0, {TX % "u2": rec_user("Go.\n") + usd_asst("a", 9.0), store + "u2.json": '{"B": "1"}'}),
+              step("budget", ev("u2", "SubagentStop"), 51.0)]
+    return lab({}, steps)
 
 
 def handoff():
@@ -457,6 +483,7 @@ PAYLOADS = build()
 for _hook, _group in PAYLOADS.items():
     if _hook in ("budget", "handback", "user_words"):
         _group.update({n + "_renamed": renamed(sc) for n, sc in list(_group.items()) if n != "no_lab"})   # before the family scenarios: only the research ones are doubled
+PAYLOADS["budget"]["unreadable_values"] = unreadable_values()
 PAYLOADS["git_guard"].update(git_guard_scenarios())
 for _hook, _scenarios in family_scenarios().items():
     PAYLOADS[_hook].update(_scenarios)

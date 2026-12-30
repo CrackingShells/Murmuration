@@ -5,7 +5,7 @@
 //! ```
 //!
 //! murmuration budget    the port of scripts/budget.py; murmuration handback    the port of scripts/handback.py; murmuration git_guard    the lean front of scripts/git_guard.py; murmuration registry    the lean front of scripts/registry.py.
-//! An event the port does not model is handed to the Python script (`$CLAUDE_PLUGIN_ROOT/scripts/run_hook.py`) before anything is written.
+//! For the hooks other than `budget`, which has no Python side, an event the port does not model is handed to the Python script (`$CLAUDE_PLUGIN_ROOT/scripts/run_hook.py`) before anything is written.
 //! `--version` prints the release `MURMURATION_VERSION` named at compile time (CI sets it before the build), else `(unreleased build)`.
 
 #![deny(unsafe_code)]
@@ -100,7 +100,7 @@ fn run_hook(which: &'static str) -> ExitCode {
             return Ok(None);
         };
         match which {
-            "budget" => budget::run(&event),
+            "budget" => budget::run(&event).map_err(hook::Stop::from),
             "git_guard" => git_guard::run(&event),
             "registry" => registry::run(&event),
             _ => handback::run(&event),
@@ -113,6 +113,8 @@ fn run_hook(which: &'static str) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Ok(Ok(None) | Err(hook::Stop::Silent))) => ExitCode::SUCCESS,
+        // `budget` has no Python side: a panic or a thread that cannot start ends it silently
+        _ if which == "budget" => ExitCode::SUCCESS,
         Ok(Ok(Err(hook::Stop::Delegate))) | Ok(Err(_)) | Err(_) => delegate(which, &raw),
     }
 }

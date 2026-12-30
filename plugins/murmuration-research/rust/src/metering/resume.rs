@@ -2,8 +2,8 @@
 
 use super::price::{CHARS_PER_TOKEN, LONG_HAIKU, PRICES};
 use super::transcript::Req;
-use super::Picked;
-use crate::hook::{Num, R};
+use super::{Picked, Skipped};
+use crate::hook::Num;
 use crate::json::{self, Value};
 use crate::text::{self, text, Text};
 use std::collections::HashSet;
@@ -54,6 +54,7 @@ pub(super) struct Saved {
     /// the open requests
     pub(super) tail: Vec<(Option<Text>, Req)>,
     pub(super) picked: Vec<Picked>,
+    pub(super) skipped: Skipped,
 }
 
 /// Where a read of the transcript ended and what it has accumulated.
@@ -72,6 +73,7 @@ pub(super) struct Resume {
     /// the open requests
     pub(super) tail: Vec<(Option<Text>, Req)>,
     pub(super) picked: Vec<Picked>,
+    pub(super) skipped: Skipped,
     /// the rows of the requests this read closed, to write at row `base` of the `.bin`
     pub(super) rows: Vec<u8>,
     pub(super) base: usize,
@@ -211,6 +213,7 @@ fn dump_resume(r: &Resume) -> String {
         ("bincrc", vi(r.bincrc)),
         ("tail", Value::Arr(tail)),
         ("picked", Value::Arr(picked)),
+        ("skipped", Value::Arr(r.skipped.iter().map(|k| Value::Str(text(k))).collect())),
     ]);
     let mut out = String::new();
     json::dump(&body, &mut out);
@@ -370,13 +373,15 @@ fn parse_resume(d: &Value, rows: &[u8], n: usize) -> Option<Saved> {
         let Some(Value::Str(text)) = p.get("text") else { return None };
         picked.push(Picked { text: text.clone(), ts: opt_f(p.get("ts"))?, n: n_at, usd_before: Num::I0 });
     }
+    let Some(Value::Arr(kinds)) = d.get("skipped") else { return None };
+    let skipped = kinds.iter().map(|k| if let Value::Str(t) = k { Some(text::string(t)) } else { None }).collect::<Option<Skipped>>()?;
     let tailcrc = u32::try_from(int_in(d.get("tailcrc"), 0, i128::from(u32::MAX))?).ok()?;
     let brief = opt_t(d.get("brief"))?;
-    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, brief, closed, tail, picked })
+    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, brief, closed, tail, picked, skipped })
 }
 
 /// Appends the rows of the requests just closed to the `.bin` (past what the `.json` named, which a crash may have left longer), then replaces the `.json`.
-pub(super) fn save_resume(dir: &Path, aid: &str, r: &Resume) -> R<()> {
+pub(super) fn save_resume(dir: &Path, aid: &str, r: &Resume) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom, Write};
     let mut fh = plain_open(&scan_path(dir, aid, "bin"), true, true)?;
     fh.seek(SeekFrom::Start((r.base * ROW) as u64))?;

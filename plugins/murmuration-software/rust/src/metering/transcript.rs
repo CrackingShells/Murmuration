@@ -2,14 +2,13 @@
 
 use super::price::figures_of;
 use super::resume::{crc32, crc32_from, identity, key_hash, Closed, Resume, Saved, ROW, SCAN_KEEP, SCAN_WINDOW};
-use super::{Pick, Picked, Usage};
-use crate::hook::{self, getd, opt_text, path_text, sum, Num, Stop, R};
+use super::{Pick, Picked, Skipped, Usage};
+use crate::hook::{self, opt_text, path_text, sum, Num};
 use crate::json::{self, Value};
 use crate::text::{self, text, Text};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 
-const MAX_INPUT_DEPTH: usize = 40;
 
 #[derive(Default)]
 pub(super) struct Req {
@@ -22,14 +21,6 @@ pub(super) struct Req {
     pub(super) cw: i128,
     pub(super) cw5: i128,
     pub(super) cw1: i128,
-}
-
-fn depth_ok(v: &Value, d: usize) -> bool {
-    match v {
-        Value::Arr(a) => d < MAX_INPUT_DEPTH && a.iter().all(|x| depth_ok(x, d + 1)),
-        Value::Obj(o) => d < MAX_INPUT_DEPTH && o.iter().all(|(_, x)| depth_ok(x, d + 1)),
-        _ => true,
-    }
 }
 
 /// `handback.dumps(v, sort_keys=True)`.
@@ -63,72 +54,87 @@ fn dump_sorted(v: &Value, out: &mut String) {
     }
 }
 
-fn block_text(b: &Value) -> R<Text> {
+/// The text of a content block as it is counted for the output estimate.
+fn block_text(b: &Value, skipped: &mut Skipped) -> Text {
     if let Some(input) = b.get("input") {
-        if !depth_ok(input, 0) {
-            return Err(Stop::Delegate);
-        }
         let mut s = String::new();
         dump_sorted(input, &mut s);
-        return Ok(text(&s));
+        return text(&s);
     }
     for key in ["text", "thinking"] {
         match b.get(key) {
-            Some(Value::Str(t)) if !t.is_empty() => return Ok(t.clone()),
-            Some(x) if x.truthy() => return Err(Stop::Delegate),
+            Some(Value::Str(t)) if !t.is_empty() => return t.clone(),
+            Some(x) if x.truthy() => {
+                skip(skipped, "content");
+                break;
+            }
             _ => {}
         }
     }
-    Ok(Vec::new())
+    Vec::new()
 }
 
-fn plain_text(content: Option<&Value>) -> R<Option<Text>> {
+/// The text of a user message; `None` for a tool result.
+fn plain_text(content: Option<&Value>, skipped: &mut Skipped) -> Option<Text> {
     match content {
-        Some(Value::Str(t)) => Ok(Some(t.clone())),
+        Some(Value::Str(t)) => Some(t.clone()),
         Some(Value::Arr(items)) => {
             let blocks: Vec<&Value> = items.iter().filter(|b| matches!(b, Value::Obj(_))).collect();
-            if blocks.iter().any(|b| matches!(b.get("type"), Some(Value::Str(t)) if text::eq(t, "tool_result"))) {
-                return Ok(None);
+            if blocks.iter().any(|b| has_str(b.get("type"), "tool_result")) {
+                return None;
             }
             let mut parts: Vec<Text> = Vec::new();
-            for b in blocks.iter().filter(|b| matches!(b.get("type"), Some(Value::Str(t)) if text::eq(t, "text"))) {
+            for b in blocks.iter().filter(|b| has_str(b.get("type"), "text")) {
                 match b.get("text") {
                     None => parts.push(Vec::new()),
                     Some(Value::Str(t)) => parts.push(t.clone()),
-                    Some(_) => return Err(Stop::Silent),
+                    Some(_) => skip(skipped, "content"),
                 }
             }
-            Ok(Some(text::join_with(&parts, '\n')))
+            Some(text::join_with(&parts, '\n'))
         }
-        Some(x @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) if x.truthy() => Err(Stop::Silent),
-        _ => Ok(Some(Vec::new())),
+        other => {
+            if other.is_some_and(Value::truthy) {
+                skip(skipped, "content");
+            }
+            Some(Vec::new())
+        }
     }
 }
 
-fn or_obj(v: Option<&Value>) -> R<Option<&Value>> {
-    match v {
-        None => Ok(None),
-        Some(x) if !x.truthy() => Ok(None),
-        Some(x @ Value::Obj(_)) => Ok(Some(x)),
-        Some(_) => Err(Stop::Silent),
-    }
+fn skip(skipped: &mut Skipped, kind: &str) {
+    skipped.insert(kind.to_string());
 }
 
-fn int_of(v: Option<&Value>) -> R<i128> {
-    match v {
-        None | Some(Value::Null) => Ok(0),
-        Some(Value::Bool(b)) => Ok(i128::from(*b)),
-        Some(Value::Int(s)) => s.parse::<i64>().map(i128::from).map_err(|_| Stop::Delegate),
-        Some(_) => Err(Stop::Delegate),
+/// A token count: 0 when absent, and when it is not a whole number (noted).
+fn int_of(v: Option<&Value>, skipped: &mut Skipped) -> i128 {
+    let n = match v {
+        None | Some(Value::Null) => Some(0),
+        Some(Value::Bool(b)) => Some(i64::from(*b)),
+        Some(Value::Int(s)) => s.parse::<i64>().ok(),
+        Some(_) => None,
+    };
+    if n.is_none() {
+        skip(skipped, "tokens");
     }
+    i128::from(n.unwrap_or(0))
 }
 
 fn has_str(v: Option<&Value>, s: &str) -> bool {
     matches!(v, Some(Value::Str(t)) if text::eq(t, s))
 }
 
+/// A line's record, or nothing when it is not JSON or is nested too deeply (noted).
+fn parse(line: &str, skipped: &mut Skipped) -> Option<Value> {
+    let rec = json::loads(line).ok();
+    if rec.is_none() {
+        skip(skipped, "line");
+    }
+    rec
+}
+
 enum Outcome {
-    /// the file cannot be read, or has a line that is not JSON
+    /// the file cannot be read
     Unreadable,
     /// the resume point does not fit the file
     Cold,
@@ -137,13 +143,13 @@ enum Outcome {
 
 /// Reads a subagent transcript from the resume point `prev`, or from its start. A last line without a newline is still being written and is left for the next read.
 #[allow(clippy::too_many_lines)]
-fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
+fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> Outcome {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut fh) = File::open(path) else {
-        return Ok(Outcome::Unreadable);
+        return Outcome::Unreadable;
     };
     let Ok(meta) = fh.metadata() else {
-        return Ok(Outcome::Unreadable);
+        return Outcome::Unreadable;
     };
     let (dev, ino) = identity(&meta);
     let fresh = prev.is_none();
@@ -151,38 +157,30 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
     let mut data: Vec<u8> = Vec::new();
     let mut prefix: Vec<u8> = Vec::new();
     let (mut tail, mut brief, mut picked, mut closed) = (Vec::new(), None, Vec::new(), Closed::default());
+    let mut skipped = Skipped::new();
     if let Some(p) = prev {
         off = p.off;
         if meta.len() < off || (dev, ino) != (p.dev, p.ino) {
-            return Ok(Outcome::Cold);
+            return Outcome::Cold;
         }
         if off > 0 {
             // CAST: the window is at most SCAN_WINDOW, and off > 0
             let win = off.min(SCAN_WINDOW as u64) as usize;
             prefix.resize(win, 0);
             if fh.seek(SeekFrom::Start(off - win as u64)).is_err() || fh.read_exact(&mut prefix).is_err() || prefix.last() != Some(&b'\n') || crc32(&prefix) != p.tailcrc {
-                return Ok(Outcome::Cold);
+                return Outcome::Cold;
             }
         }
-        (tail, brief, picked, closed) = (p.tail, p.brief, p.picked, p.closed);
+        (tail, brief, picked, closed, skipped) = (p.tail, p.brief, p.picked, p.closed, p.skipped);
     }
     if fh.read_to_end(&mut data).is_err() {
-        return Ok(Outcome::Unreadable);
+        return Outcome::Unreadable;
     }
     let read = data.len() as u64;
     let shut: HashSet<u64> = closed.hashes.iter().copied().collect();
     let mut index: HashMap<Option<Text>, usize> = HashMap::new();
     for (i, (k, _)) in tail.iter().enumerate() {
         index.insert(k.clone(), i);
-    }
-    macro_rules! parse {
-        ($line:expr) => {
-            match json::loads($line) {
-                Ok(v) => v,
-                Err(text::Fault::Recursion) => return Err(Stop::Silent),
-                Err(_) => continue, // a line that is not JSON is skipped
-            }
-        };
     }
     let mut used = 0usize;
     for chunk in data.split_inclusive(|&b| b == b'\n') {
@@ -201,17 +199,17 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
         };
         for line in parts {
             if brief.is_none() && line.contains("\"user\"") {
-                let rec = parse!(line);
-                if has_str(getd(&rec, "type")?, "user") {
-                    let msg = or_obj(rec.get("message"))?;
-                    brief = Some(plain_text(msg.and_then(|m| m.get("content")))?.unwrap_or_default());
+                let Some(rec) = parse(line, &mut skipped) else { continue };
+                if has_str(rec.get("type"), "user") {
+                    let msg = rec.get("message");
+                    brief = Some(plain_text(msg.and_then(|m| m.get("content")), &mut skipped).unwrap_or_default());
                 }
             } else if line.contains("\"origin\"") {
-                let rec = parse!(line);
-                let att = or_obj(getd(&rec, "attachment")?)?;
-                let (txt, origin): (Option<Text>, Option<&Value>) = if has_str(getd(&rec, "type")?, "user") {
-                    let msg = or_obj(rec.get("message"))?;
-                    (plain_text(msg.and_then(|m| m.get("content")))?, rec.get("origin"))
+                let Some(rec) = parse(line, &mut skipped) else { continue };
+                let att = rec.get("attachment");
+                let (txt, origin): (Option<Text>, Option<&Value>) = if has_str(rec.get("type"), "user") {
+                    let msg = rec.get("message");
+                    (plain_text(msg.and_then(|m| m.get("content")), &mut skipped), rec.get("origin"))
                 } else if has_str(att.and_then(|a| a.get("type")), "queued_command") {
                     let a = att.unwrap_or(&Value::Null);
                     (if let Some(Value::Str(t)) = a.get("prompt") { Some(t.clone()) } else { None }, a.get("origin"))
@@ -219,13 +217,24 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
                     (None, None)
                 };
                 if let Some(txt) = txt.filter(|t| !t.is_empty()) {
-                    let o = or_obj(origin)?;
-                    if has_str(o.and_then(|o| o.get("kind")), "coordinator") {
-                        if let Some(text) = pick(&txt)? {
+                    if has_str(origin.and_then(|o| o.get("kind")), "coordinator") {
+                        let (kept, unreadable) = pick(&txt);
+                        if unreadable {
+                            skip(&mut skipped, "raise");
+                        }
+                        if let Some(text) = kept {
                             let ts = match rec.get("timestamp") {
                                 None | Some(Value::Null) => None,
-                                Some(Value::Str(t)) => hook::parse_iso(&path_text(t)?)?.map(|us| us as f64 / 1e6),
-                                Some(_) => return Err(Stop::Delegate),
+                                stamp => {
+                                    let us = match stamp {
+                                        Some(Value::Str(t)) => path_text(t).and_then(|s| hook::parse_iso(&s)).ok().flatten(),
+                                        _ => None,
+                                    };
+                                    if us.is_none() {
+                                        skip(&mut skipped, "time");
+                                    }
+                                    us.map(|us| us as f64 / 1e6)
+                                }
                             };
                             picked.push(Picked { text, ts, n: closed.hashes.len() + tail.len(), usd_before: Num::I0 });
                         }
@@ -235,8 +244,8 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
             if !line.contains("\"usage\"") {
                 continue;
             }
-            let rec = parse!(line);
-            let msg = or_obj(getd(&rec, "message")?)?;
+            let Some(rec) = parse(line, &mut skipped) else { continue };
+            let msg = rec.get("message");
             let usev = msg.and_then(|m| m.get("usage"));
             if !has_str(rec.get("type"), "assistant") {
                 continue;
@@ -247,9 +256,9 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
                 Some(c @ Value::Obj(_)) => Some(c),
                 _ => None,
             };
-            let (inp, out, cr, cw) = (int_of(usev.get("input_tokens"))?, int_of(usev.get("output_tokens"))?, int_of(usev.get("cache_read_input_tokens"))?, int_of(usev.get("cache_creation_input_tokens"))?);
-            let cw5 = int_of(cc.and_then(|c| c.get("ephemeral_5m_input_tokens")))?;
-            let cw1 = int_of(cc.and_then(|c| c.get("ephemeral_1h_input_tokens")))?;
+            let mut count = |v: Option<&Value>, k: &str| int_of(v.and_then(|v| v.get(k)), &mut skipped);
+            let (inp, out, cr, cw) = (count(Some(usev), "input_tokens"), count(Some(usev), "output_tokens"), count(Some(usev), "cache_read_input_tokens"), count(Some(usev), "cache_creation_input_tokens"));
+            let (cw5, cw1) = (count(cc, "ephemeral_5m_input_tokens"), count(cc, "ephemeral_1h_input_tokens"));
             let mut key: Option<Text> = None;
             for cand in [rec.get("requestId"), msg.and_then(|m| m.get("id")), rec.get("uuid")] {
                 match cand {
@@ -260,15 +269,22 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
                             break;
                         }
                     }
-                    Some(_) => return Err(Stop::Delegate),
+                    Some(_) => {
+                        key = None;
+                        skip(&mut skipped, "request_id");
+                    }
                 }
             }
-            let model = opt_text(msg.and_then(|m| m.get("model")))?.cloned();
+            let model = opt_text(msg.and_then(|m| m.get("model"))).unwrap_or_else(|_| {
+                skip(&mut skipped, "model");
+                None
+            });
+            let model = model.cloned();
             let idx = match index.get(&key) {
                 Some(&i) => i,
                 None => {
                     if !shut.is_empty() && (0..4).any(|f| shut.contains(&(key_hash(&key, 0, 0) | f))) {
-                        return Ok(Outcome::Cold); // a record of a request closed in the saved point: its content is gone
+                        return Outcome::Cold; // a record of a request closed in the saved point: its content is gone
                     }
                     tail.push((key.clone(), Req { model: model.clone(), ..Req::default() }));
                     index.insert(key, tail.len() - 1);
@@ -285,11 +301,11 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
             match msg.and_then(|m| m.get("content")) {
                 Some(Value::Arr(items)) => {
                     for b in items.iter().filter(|b| matches!(b, Value::Obj(_))) {
-                        let t = block_text(b)?;
+                        let t = block_text(b, &mut skipped);
                         old.blocks.insert(t);
                     }
                 }
-                Some(x @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) if x.truthy() => return Err(Stop::Silent),
+                Some(x) if x.truthy() && !matches!(x, Value::Str(_)) => skip(&mut skipped, "content"),
                 _ => {}
             }
             old.fast = old.fast || has_str(usev.get("speed"), "fast");
@@ -301,7 +317,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
     }
     let mut figs = Vec::with_capacity(tail.len());
     for (_, r) in &tail {
-        figs.push(figures_of(r)?);
+        figs.push(figures_of(r));
     }
     let mut costs = closed.costs.clone();
     costs.extend(figs.iter().map(|f| f.0));
@@ -317,6 +333,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
         requests: closed.live + figs.iter().map(|f| f.2).sum::<i64>(),
         unpriced: closed.unpriced + figs.iter().map(|f| f.3).sum::<i64>(),
         picked: picked.clone(),
+        skipped: skipped.clone(),
     };
     // the oldest leave the open requests: their figures go to the file
     let leave = tail.len().saturating_sub(SCAN_KEEP);
@@ -334,48 +351,48 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> R<Outcome> {
     window.extend_from_slice(&data[..used]);
     let tailcrc = crc32(&window[window.len().saturating_sub(SCAN_WINDOW)..]);
     let bincrc = crc32_from(closed.crc, &rows);
-    let resume = Resume { off, dev, ino, tailcrc, bincrc, fresh, brief, nclosed: base + leave, live, unpriced, tail, picked, rows, base, read };
-    Ok(Outcome::Done(usage, resume))
+    let resume = Resume { off, dev, ino, tailcrc, bincrc, fresh, brief, nclosed: base + leave, live, unpriced, tail, picked, skipped, rows, base, read };
+    Outcome::Done(usage, resume)
 }
 
 /// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at.
-pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick) -> R<Option<(Usage, Resume)>> {
+pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick) -> Option<(Usage, Resume)> {
     let outcome = if prev.is_some() {
-        match scan_from(path, prev, pick)? {
-            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick)?,
+        match scan_from(path, prev, pick) {
+            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick),
             o => o,
         }
     } else {
-        scan_from(path, None, pick)?
+        scan_from(path, None, pick)
     };
-    Ok(match outcome {
+    match outcome {
         Outcome::Done(s, r) => Some((s, r)),
         _ => None,
-    })
+    }
 }
 
-/// Reads a subagent transcript once. `Ok(None)` where Python returns `None` (unreadable file, a line that is not JSON).
-pub(super) fn scan(path: &str, pick: Pick) -> R<Option<Usage>> {
-    Ok(scan_resume(path, None, pick)?.map(|(u, _)| u))
+/// Reads a subagent transcript once; nothing when it cannot be read.
+pub(super) fn scan(path: &str, pick: Pick) -> Option<Usage> {
+    scan_resume(path, None, pick).map(|(u, _)| u)
 }
 
 // ---- the main thread's context ----
 
 const HANDOFF_TAIL: u64 = 1 << 20;
 
-/// The main thread's latest context size (`context_tokens` of budget.py); `Err` for what Python lets propagate (a recursion error), which silences the hook.
-pub(crate) fn context_size(path: &str) -> R<Option<i128>> {
+/// The tokens in the main thread's latest context, read from the transcript's tail (`context_tokens` of budget.py).
+pub(crate) fn context_size(path: &str) -> Option<i128> {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = File::open(path) else {
-        return Ok(None);
+        return None;
     };
     let Ok(size) = f.metadata().map(|m| m.len()) else {
-        return Ok(None);
+        return None;
     };
     let start = size.saturating_sub(HANDOFF_TAIL);
     let mut data = Vec::new();
     if f.seek(SeekFrom::Start(start)).is_err() || f.read_to_end(&mut data).is_err() {
-        return Ok(None);
+        return None;
     }
     if start > 0 {
         data = data.iter().position(|b| *b == b'\n').map_or_else(Vec::new, |i| data[i + 1..].to_vec());
@@ -384,11 +401,7 @@ pub(crate) fn context_size(path: &str) -> R<Option<i128>> {
         if !line.windows(7).any(|w| w == b"\"usage\"") {
             continue;
         }
-        let rec = match json::loads(&String::from_utf8_lossy(line)) {
-            Ok(v) => v,
-            Err(text::Fault::Recursion) => return Err(Stop::Silent),
-            Err(_) => continue,
-        };
+        let Ok(rec) = json::loads(&String::from_utf8_lossy(line)) else { continue };
         let msg = rec.get("message");
         let use_ = msg.and_then(|m| m.get("usage"));
         if !matches!(rec, Value::Obj(_)) || !has_str(rec.get("type"), "assistant") || rec.get("isSidechain").is_some_and(Value::truthy) || !matches!(use_, Some(Value::Obj(_)))
@@ -404,10 +417,10 @@ pub(crate) fn context_size(path: &str) -> R<Option<i128>> {
             })
             .sum();
         if total > 0 {
-            return Ok(Some(total));
+            return Some(total);
         }
     }
-    Ok(None)
+    None
 }
 
 #[cfg(test)]
@@ -423,7 +436,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("mf-ctx-{}.jsonl", std::process::id()));
         let tokens = |body: String| {
             std::fs::write(&path, body).unwrap();
-            context_size(path.to_str().unwrap()).unwrap()
+            context_size(path.to_str().unwrap())
         };
         assert_eq!(tokens(rec(10, "") + &rec(99, "\"isSidechain\": true, ")), Some(12));
         assert_eq!(tokens(rec(10, "") + &filler.repeat(1200)), None, "a record beyond the tail is not read");
@@ -447,8 +460,8 @@ mod tests {
     }
 
     /// Keeps any message that has a budget line, whole.
-    fn pick(t: &[u32]) -> R<Option<Text>> {
-        Ok(crate::text::string(t).contains("Budget: USD ").then(|| t.to_vec()))
+    fn pick(t: &[u32]) -> (Option<Text>, bool) {
+        (crate::text::string(t).contains("Budget: USD ").then(|| t.to_vec()), false)
     }
 
     fn same(a: &Usage, b: &Usage, label: &str) {
@@ -471,14 +484,14 @@ mod tests {
             std::fs::OpenOptions::new().append(true).create(true).open(&f).unwrap().write_all(data.as_bytes()).unwrap();
         };
         let call = |label: &str| {
-            let got = scan_agent(&root, aid, &fp, 0, pick).unwrap().unwrap();
-            same(&got, &scan(&fp, pick).unwrap().unwrap(), label);
+            let got = scan_agent(&root, aid, &fp, 0, pick).unwrap();
+            same(&got, &scan(&fp, pick).unwrap(), label);
             got
         };
         let next = || {
             let prev = load_resume(&root, aid);
             let off = prev.as_ref().map(|p| p.off);
-            let (_, r) = scan_resume(&fp, prev, pick).unwrap().unwrap();
+            let (_, r) = scan_resume(&fp, prev, pick).unwrap();
             (r.read, std::fs::metadata(&f).unwrap().len(), off)
         };
         let mut body = String::from("{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Budget: USD 1.00\"}}\n");

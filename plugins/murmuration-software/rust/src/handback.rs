@@ -234,8 +234,14 @@ fn message(ev: &Ev) -> Option<Text> {
 fn show(t: &Option<Text>) -> R<String> {
     match t {
         None => Ok("None".into()),
-        Some(t) => path_text(t).map(|s| s.replace('\0', "\0")),
+        Some(t) => Ok(path_text(t)?.replace('\0', "\0")),
     }
+}
+
+fn name_of(ev: &Ev) -> R<Text> {
+    let aid: Text = ev.agent_id.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| text("unknown"));
+    let stem = hook::transcript_of(ev.agent_transcript_path.as_ref(), ev.transcript_path.as_ref(), &aid).map(|p| path_text(&p)).transpose()?;
+    Ok(hook::agent_name(&aid, ev.agent_type.as_ref(), stem.as_deref()))
 }
 
 fn handle(ev: &Ev, root: &str) -> R<()> {
@@ -246,7 +252,7 @@ fn handle(ev: &Ev, root: &str) -> R<()> {
     if msg.is_none() && !is(&ev.kind, "SubagentStop") {
         return Ok(());
     }
-    let name = hook::agent_name(ev.agent_id.as_ref(), ev.agent_type.as_ref(), ev.transcript_path.as_ref(), ev.agent_transcript_path.as_ref())?;
+    let name = name_of(ev)?;
     let name_s = path_text(&name)?;
     let file = match wave_of(&name) {
         Some(w) => format!("wave-{w}-{name_s}.md"),
@@ -342,7 +348,7 @@ fn gate(ev: &Ev, root: &str) -> R<Option<String>> {
     if !ev.agent_type.as_ref().is_some_and(|t| profile::get().needs_report(t)) {
         return Ok(None);
     }
-    let name = hook::agent_name(ev.agent_id.as_ref(), ev.agent_type.as_ref(), ev.transcript_path.as_ref(), ev.agent_transcript_path.as_ref())?;
+    let name = name_of(ev)?;
     if has_report(root, &name) {
         return Ok(None);
     }
@@ -370,7 +376,8 @@ pub(crate) fn run(v: &Value) -> R<Option<String>> {
         return Ok(None);
     };
     let ev = event(v)?;
-    let Some(root) = hook::lab_root(ev.cwd.as_ref())? else {
+    let cwd = ev.cwd.as_ref().map(|t| path_text(t)).transpose()?;
+    let Some(root) = hook::lab_root(cwd.as_deref())? else {
         // no lab: the gate and the saving both return at once
         return Ok(None);
     };

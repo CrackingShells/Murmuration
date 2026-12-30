@@ -1,14 +1,15 @@
-//! `budget`: the port of `scripts/budget.py` (notes at 50, 75, 87.5, 93.75 and 100+ percent, the 150 percent block, dispatch records, raises).
+//! `budget`: notes at 50, 75, 87.5, 93.75 and 100+ percent, the 150 percent block, dispatch records, raises.
 //!
-//! Same stdout, same exit code (0), same lines in `<store>/harness.jsonl`, same state files. An event or a file whose shape the port does not model returns
-//! `Stop::Delegate` before anything is written; the caller then runs the Python script.
+//! The port of `scripts/budget.py`, with the same stdout, exit code (0), lines in `<store>/harness.jsonl` and state files. It has no Python side: a value it cannot read
+//! counts as absent and is logged, and nothing here can ask for a delegation (the hook fails only with an I/O error).
 
-use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, truthy_text, Num, Rec, Stop, J, R};
+use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
 use crate::metering::{agent_usage, context_size};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
+use std::io;
 use std::path::PathBuf;
 
 const SCHEDULE: [f64; 4] = [0.5, 0.75, 0.875, 0.9375];
@@ -21,9 +22,9 @@ const FLOOR_MIN: f64 = 3.0;
 const BASIS: &str = "input and cache exact; output = max(recorded, content chars / 1.3)";
 const OVER_SENTENCE: &str = "If one or two more steps finish the result, finish it. Otherwise hand back now: what you have, what is missing, and what more budget would buy.";
 
-/// The event's fields, each checked for the type the platform sends.
+/// The event's fields. One of a type the platform does not send counts as absent and is named in `unreadable`.
 struct Ev {
-    cwd: Option<Text>,
+    cwd: Option<String>,
     kind: Option<String>,
     tool_name: Option<String>,
     agent_id: Option<Text>,
@@ -35,32 +36,58 @@ struct Ev {
     transcript_path: Option<Text>,
     agent_transcript_path: Option<Text>,
     mode: Option<Text>,
-    handback_in_batch: R<bool>,
+    handback_in_batch: bool,
+    unreadable: Vec<&'static str>,
 }
 
-fn small(t: Option<&Text>) -> R<Option<String>> {
-    t.map(|t| path_text(t)).transpose()
+/// The string at `key`; a value of another type is named in `bad`.
+fn string_field(v: &Value, key: &'static str, bad: &mut Vec<&'static str>) -> Option<Text> {
+    opt_text(v.get(key)).map_or_else(
+        |_| {
+            bad.push(key);
+            None
+        },
+        |t| t.cloned(),
+    )
 }
 
-fn event(v: &Value) -> R<Ev> {
-    let tool_calls = match v.get("tool_calls") {
-        Some(Value::Arr(items)) => Ok(items.iter().any(|c| matches!(c.get("tool_name"), Some(Value::Str(t)) if text::eq(t, "SubagentHandback")))),
-        Some(x @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) if x.truthy() => Err(Stop::Silent),
-        _ => Ok(false),
+/// `string_field` of a string that becomes part of a path or a comparison: it must be fit for a path.
+fn path_field(v: &Value, key: &'static str, bad: &mut Vec<&'static str>) -> Option<Text> {
+    let t = string_field(v, key, bad)?;
+    if path_text(&t).is_err() {
+        bad.push(key);
+        return None;
+    }
+    Some(t)
+}
+
+fn event(v: &Value) -> Ev {
+    let mut bad = Vec::new();
+    let handback_in_batch = match v.get("tool_calls") {
+        Some(Value::Arr(items)) => items.iter().any(|c| matches!(c.get("tool_name"), Some(Value::Str(t)) if text::eq(t, "SubagentHandback"))),
+        Some(x @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) if x.truthy() => {
+            bad.push("tool_calls");
+            false
+        }
+        _ => false,
     };
     let tool_input = match v.get("tool_input") {
         None | Some(Value::Null) => None,
         Some(o @ Value::Obj(_)) => Some(o.clone()),
-        Some(_) => return Err(Stop::Delegate),
+        Some(_) => {
+            bad.push("tool_input");
+            None
+        }
     };
-    Ok(Ev {
-        cwd: opt_text(v.get("cwd"))?.cloned(),
-        kind: small(opt_text(v.get("hook_event_name"))?)?,
-        tool_name: small(opt_text(v.get("tool_name"))?)?,
-        agent_id: truthy_text(v.get("agent_id"))?.cloned(),
-        agent_type: opt_text(v.get("agent_type"))?.cloned(),
+    let as_string = |t: Option<Text>| t.map(|t| text::string(&t));
+    Ev {
+        cwd: as_string(path_field(v, "cwd", &mut bad)),
+        kind: as_string(path_field(v, "hook_event_name", &mut bad)),
+        tool_name: as_string(path_field(v, "tool_name", &mut bad)),
+        agent_id: path_field(v, "agent_id", &mut bad).filter(|t| !t.is_empty()),
+        agent_type: string_field(v, "agent_type", &mut bad),
         tool_input,
-        tool_use_id: opt_text(v.get("tool_use_id"))?.cloned(),
+        tool_use_id: string_field(v, "tool_use_id", &mut bad),
         answer_agent: match v.get("tool_response") {
             Some(r @ Value::Obj(_)) => match r.get("agentId") {
                 Some(Value::Str(t)) if !t.is_empty() => Some(t.clone()),
@@ -68,11 +95,22 @@ fn event(v: &Value) -> R<Ev> {
             },
             _ => None,
         },
-        transcript_path: opt_text(v.get("transcript_path"))?.cloned(),
-        agent_transcript_path: opt_text(v.get("agent_transcript_path"))?.cloned(),
-        mode: opt_text(v.get("permission_mode"))?.cloned(),
-        handback_in_batch: tool_calls,
-    })
+        transcript_path: path_field(v, "transcript_path", &mut bad),
+        agent_transcript_path: path_field(v, "agent_transcript_path", &mut bad),
+        mode: string_field(v, "permission_mode", &mut bad),
+        handback_in_batch,
+        unreadable: bad,
+    }
+}
+
+/// One line per value that was skipped. Only the dispatch, the start and the stop of an agent write them: once per run.
+fn log_unreadable(root: &str, who: &Rec, what: &[&str]) -> io::Result<()> {
+    for w in what {
+        let mut r = who.clone();
+        r.set("event", J::S("unreadable".into())).set("what", J::S((*w).into()));
+        log_line(root, &r)?;
+    }
+    Ok(())
 }
 
 // ---- the brief's lines ----
@@ -111,57 +149,49 @@ fn figure_line<'a>(t: &'a [u32], prefix: &str) -> Option<(&'a [u32], &'a [u32])>
     None
 }
 
-fn line_figure(t: &[u32], prefix: &str) -> R<Option<f64>> {
-    let Some((_, num)) = figure_line(t, prefix) else {
-        return Ok(None);
-    };
-    if num.iter().any(|&c| c >= 128) {
-        return Err(Stop::Delegate);
-    }
+/// What the first figure line of `prefix` holds: `None` without one, `Some(None)` for a figure that cannot be read (other digits than ASCII, too large, or too small to divide by).
+fn line_figure(t: &[u32], prefix: &str) -> Option<Option<f64>> {
+    let (_, num) = figure_line(t, prefix)?;
     let s: String = num.iter().filter_map(|&c| char::from_u32(c)).collect();
-    let x: f64 = s.parse().map_err(|_| Stop::Delegate)?;
-    if !x.is_finite() {
-        return Err(Stop::Delegate);
-    }
-    Ok(Some(x))
+    Some(s.parse::<f64>().ok().filter(|&x| x.is_finite() && (x == 0.0 || x >= 1e-6)))
 }
 
 const FIGURES: [&str; 2] = ["Budget: USD ", "Time: min "];
 
-/// The USD and the minutes a coordinator's message adds: its figure lines, when above zero.
-fn raise_in(t: &[u32]) -> R<[Option<f64>; 2]> {
-    let [usd, mins] = FIGURES.map(|p| line_figure(t, p).map(|x| x.filter(|&x| x > 0.0)));
-    Ok([usd?, mins?])
+/// The USD and the minutes a coordinator's message adds: its figure lines, when readable and above zero.
+fn raise_in(t: &[u32]) -> [Option<f64>; 2] {
+    FIGURES.map(|p| line_figure(t, p).flatten().filter(|&x| x > 0.0))
 }
 
-/// Of a coordinator's message that raises a limit, the figure lines: all `raise_in` reads.
-fn pick_raise(t: &[u32]) -> R<Option<Text>> {
-    if raise_in(t)? == [None, None] {
-        return Ok(None);
+/// Of a coordinator's message that raises a limit, the figure lines (all `raise_in` reads); and whether a figure of it cannot be read.
+fn pick_raise(t: &[u32]) -> (Option<Text>, bool) {
+    let unreadable = FIGURES.iter().any(|p| line_figure(t, p) == Some(None));
+    if raise_in(t) == [None, None] {
+        return (None, unreadable);
     }
     let lines: Vec<Text> = FIGURES.iter().filter_map(|p| figure_line(t, p)).map(|(line, _)| line.to_vec()).collect();
-    Ok(Some(text::join_with(&lines, '\n')))
+    (Some(text::join_with(&lines, '\n')), unreadable)
 }
 
 /// The figure a brief sets and whether it set it.
-fn figure(brief: &[u32], prefix: &str, default: f64) -> R<(f64, bool)> {
-    match line_figure(brief, prefix)? {
-        Some(x) if x > 0.0 => {
-            if x < 1e-6 {
-                return Err(Stop::Delegate);
-            }
-            Ok((x, true))
-        }
-        _ => Ok((default, false)),
+fn figure(brief: &[u32], prefix: &str, default: f64) -> (f64, bool) {
+    match line_figure(brief, prefix).flatten() {
+        Some(x) if x > 0.0 => (x, true),
+        _ => (default, false),
     }
 }
 
-fn budget_for(role: &str, brief: &[u32]) -> R<(f64, bool)> {
-    figure(brief, "Budget: USD ", profile::get().usd(role))
+/// The names of the brief's figures that cannot be read.
+fn unreadable_figures(brief: &[u32]) -> Vec<&'static str> {
+    FIGURES.iter().zip(["budget_usd", "time_min"]).filter(|(p, _)| line_figure(brief, p) == Some(None)).map(|(_, name)| name).collect()
 }
 
-fn time_for(role: &str, brief: &[u32]) -> R<(f64, bool)> {
-    figure(brief, "Time: min ", profile::get().minutes(role))
+fn budget_for(role: &str, brief: &[u32]) -> (f64, bool) {
+    figure(brief, FIGURES[0], profile::get().usd(role))
+}
+
+fn time_for(role: &str, brief: &[u32]) -> (f64, bool) {
+    figure(brief, FIGURES[1], profile::get().minutes(role))
 }
 
 // ---- state ----
@@ -220,55 +250,59 @@ fn dump_state(st: &St) -> String {
     o
 }
 
-fn num_of(v: &Value) -> R<Num> {
+fn num_of(v: &Value) -> Option<Num> {
     match v {
-        Value::Float(x) => Ok(Num::F(*x)),
-        Value::Int(s) if s == "0" => Ok(Num::I0),
-        _ => Err(Stop::Delegate),
+        Value::Float(x) => Some(Num::F(*x)),
+        Value::Int(s) if s == "0" => Some(Num::I0),
+        _ => None,
     }
 }
 
-fn float_of(v: &Value) -> R<f64> {
+fn float_of(v: &Value) -> Option<f64> {
     match v {
-        Value::Float(x) if x.is_finite() => Ok(*x),
-        _ => Err(Stop::Delegate),
+        Value::Float(x) if x.is_finite() => Some(*x),
+        _ => None,
     }
 }
 
-fn int64(v: &Value) -> R<i64> {
+fn int64(v: &Value) -> Option<i64> {
     match v {
-        Value::Int(s) => s.parse().map_err(|_| Stop::Delegate),
-        _ => Err(Stop::Delegate),
+        Value::Int(s) => s.parse().ok(),
+        _ => None,
     }
 }
 
-fn bool_of(v: &Value) -> R<bool> {
+fn bool_of(v: &Value) -> Option<bool> {
     match v {
-        Value::Bool(b) => Ok(*b),
-        _ => Err(Stop::Delegate),
+        Value::Bool(b) => Some(*b),
+        _ => None,
     }
 }
 
-fn parse_state(v: &Value) -> R<St> {
+/// The state of an object with the keys every release has written, each of its type; nothing otherwise.
+fn parse_state(v: &Value) -> Option<St> {
     let Value::Obj(items) = v else {
-        return Err(Stop::Silent);
+        return None;
     };
     let names: Vec<String> = items.iter().map(|(k, _)| text::string(k)).collect();
     let with: Vec<String> = KEYS.iter().map(ToString::to_string).collect();
     let without: Vec<String> = KEYS.iter().filter(|k| **k != "base_recorded").map(ToString::to_string).collect();
     if names != with && names != without {
-        return Err(Stop::Delegate);
+        return None;
     }
-    let g = |k: &str| v.get(k).ok_or(Stop::Delegate);
+    let g = |k: &str| v.get(k);
     let st = St {
         role: match g("role")? {
             Value::Str(t) => t.clone(),
-            _ => return Err(Stop::Delegate),
+            _ => return None,
         },
         b: float_of(g("B")?)?,
         t: float_of(g("T")?)?,
         base: num_of(g("base")?)?,
-        base_recorded: v.get("base_recorded").map(num_of).transpose()?,
+        base_recorded: match g("base_recorded") {
+            Some(x) => Some(num_of(x)?),
+            None => None,
+        },
         acc: float_of(g("acc")?)?,
         run_start: float_of(g("run_start")?)?,
         run_open: bool_of(g("run_open")?)?,
@@ -281,23 +315,23 @@ fn parse_state(v: &Value) -> R<St> {
         warned: bool_of(g("warned")?)?,
     };
     if st.b < 1e-6 && st.b != 0.0 || st.t < 1e-6 && st.t != 0.0 || st.b < 0.0 || st.t < 0.0 {
-        return Err(Stop::Delegate);
+        return None;
     }
-    Ok(st)
+    Some(st)
 }
 
-fn state_file(root: &str, aid: &str) -> R<PathBuf> {
+fn state_file(root: &str, aid: &str) -> io::Result<PathBuf> {
     Ok(harness_dir(root)?.join(format!("{aid}.json")))
 }
 
-/// What `load_state` found: nothing (no file, not JSON, or JSON `null`), a JSON value that is not an object (Python fails when it first indexes it), or a state.
+/// What `load_state` found: nothing (no file, not JSON, or JSON `null`), a JSON value that is not a readable state (the hook stays silent and leaves the file), or a state.
 enum Loaded {
     Nothing,
     Bad,
     State(St),
 }
 
-fn load_state(root: &str, aid: &str) -> R<Loaded> {
+fn load_state(root: &str, aid: &str) -> io::Result<Loaded> {
     let path = state_file(root, aid)?;
     let Ok(bytes) = std::fs::read(&path) else {
         return Ok(Loaded::Nothing);
@@ -305,16 +339,15 @@ fn load_state(root: &str, aid: &str) -> R<Loaded> {
     let Ok(s) = String::from_utf8(bytes) else {
         return Ok(Loaded::Nothing);
     };
-    match json::loads(&s) {
-        Ok(Value::Null) => Ok(Loaded::Nothing),
-        Ok(v @ Value::Obj(_)) => Ok(Loaded::State(parse_state(&v)?)),
-        Ok(_) => Ok(Loaded::Bad),
-        Err(text::Fault::Recursion) => Err(Stop::Silent),
-        Err(_) => Ok(Loaded::Nothing),
-    }
+    Ok(match json::loads(&s) {
+        Ok(Value::Null) => Loaded::Nothing,
+        Ok(v) => parse_state(&v).map_or(Loaded::Bad, Loaded::State),
+        Err(text::Fault::Recursion) => Loaded::Bad,
+        Err(_) => Loaded::Nothing,
+    })
 }
 
-fn save_state(root: &str, aid: &str, st: &St) -> R<()> {
+fn save_state(root: &str, aid: &str, st: &St) -> io::Result<()> {
     let path = state_file(root, aid)?;
     let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
     std::fs::write(&tmp, dump_state(st))?;
@@ -423,7 +456,7 @@ fn due(frac: f64) -> i64 {
 
 // ---- the dispatch records ----
 
-fn pending_dir(root: &str) -> R<PathBuf> {
+fn pending_dir(root: &str) -> io::Result<PathBuf> {
     Ok(harness_dir(root)?.join("pending"))
 }
 
@@ -436,7 +469,7 @@ fn base_rec(root_id: &Ev, name: &Text) -> Rec {
     r
 }
 
-fn warn_floor(root: &str, who: &Rec, b: Option<f64>, t: Option<f64>) -> R<()> {
+fn warn_floor(root: &str, who: &Rec, b: Option<f64>, t: Option<f64>) -> io::Result<()> {
     for (what, value, floor) in [("budget_usd", b, FLOOR_USD), ("time_min", t, FLOOR_MIN)] {
         if let Some(value) = value.filter(|v| *v < floor) {
             let mut r = who.clone();
@@ -450,11 +483,11 @@ fn warn_floor(root: &str, who: &Rec, b: Option<f64>, t: Option<f64>) -> R<()> {
     Ok(())
 }
 
-fn dispatch_name(tin: &Value, prompt: &[u32], kind: &Text) -> R<Text> {
-    Ok(match truthy_text(tin.get("name"))? {
-        Some(n) => n.clone(),
-        None => hook_your_name(prompt).unwrap_or_else(|| kind.clone()),
-    })
+fn dispatch_name(tin: &Value, prompt: &[u32], kind: &Text, bad: &mut Vec<&'static str>) -> Text {
+    match string_field(tin, "name", bad).filter(|t| !t.is_empty()) {
+        Some(n) => n,
+        None => hook::your_name(prompt).unwrap_or_else(|| kind.clone()),
+    }
 }
 
 /// The tool call's id as it is kept in a record's file name: letters, digits, `_` and `-`.
@@ -466,25 +499,27 @@ fn use_id(ev: &Ev) -> String {
     id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect()
 }
 
-fn names_dir(root: &str) -> R<PathBuf> {
+fn names_dir(root: &str) -> io::Result<PathBuf> {
     Ok(harness_dir(root)?.join("names"))
 }
 
 /// PostToolUse on the Agent tool: the answer names the new agent's id (`tool_response.agentId`), the one field that ties an agent to its dispatch.
 /// A background dispatch answers before the agent starts: the record moves to `names/<id>.json`, and the start claims it by id. A foreground one answers after
 /// the agent started already, the record is its own and leaves the records in play, and one `named` line says who the agent is.
-fn bind(ev: &Ev, root: &str, _now: f64) -> R<Option<String>> {
+fn bind(ev: &Ev, root: &str) -> io::Result<()> {
     let tin = ev.tool_input.clone().unwrap_or(Value::Obj(Vec::new()));
-    let kind = truthy_text(tin.get("subagent_type"))?.cloned().unwrap_or_default();
+    let kind = string_field(&tin, "subagent_type", &mut Vec::new()).unwrap_or_default();
     let (Some(aid), Some(tuid)) = (&ev.answer_agent, &ev.tool_use_id) else {
-        return Ok(None);
+        return Ok(());
     };
     if profile::get().prefix_len_of(&kind).is_none() || tuid.is_empty() {
-        return Ok(None);
+        return Ok(());
     }
-    let aid = path_text(aid)?;
+    let Ok(aid) = path_text(aid) else {
+        return Ok(());
+    };
     if !safe_id(&aid) {
-        return Ok(None);
+        return Ok(());
     }
     let started = state_file(root, &aid)?.exists();
     let suffix = format!("-{}.json", use_id(ev));
@@ -506,7 +541,7 @@ fn bind(ev: &Ev, root: &str, _now: f64) -> R<Option<String>> {
             if std::fs::create_dir_all(&nd).is_err() || std::fs::write(nd.join(format!("{aid}.json")), body).is_err() || std::fs::remove_file(&path).is_err() {
                 continue;
             }
-            return Ok(None);
+            return Ok(());
         }
         if std::fs::remove_file(&path).is_err() {
             continue;
@@ -514,13 +549,13 @@ fn bind(ev: &Ev, root: &str, _now: f64) -> R<Option<String>> {
         break;
     }
     if started {
-        let prompt = truthy_text(tin.get("prompt"))?.cloned().unwrap_or_default();
-        let name = dispatch_name(&tin, &prompt, &kind)?;
+        let prompt = string_field(&tin, "prompt", &mut Vec::new()).unwrap_or_default();
+        let name = dispatch_name(&tin, &prompt, &kind, &mut Vec::new());
         let mut r = Rec::default();
         r.set("event", J::S("named".into())).set("agent_id", J::S(aid)).set("name", J::T(name)).set("type", J::T(kind));
         log_line(root, &r)?;
     }
-    Ok(None)
+    Ok(())
 }
 
 /// An agent id that can be a file name: letters, digits, `_` and `-`.
@@ -528,21 +563,19 @@ fn safe_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-fn dispatch(ev: &Ev, root: &str, now: f64) -> R<Option<String>> {
+fn dispatch(ev: &Ev, root: &str, now: f64) -> io::Result<()> {
     let tin = ev.tool_input.clone().unwrap_or(Value::Obj(Vec::new()));
-    let kind = match truthy_text(tin.get("subagent_type"))? {
-        Some(t) => t.clone(),
-        None => Vec::new(),
-    };
+    let mut bad = ev.unreadable.clone();
+    let kind = string_field(&tin, "subagent_type", &mut bad).unwrap_or_default();
     let prof = profile::get();
     let Some(skip) = prof.prefix_len_of(&kind) else {
-        return Ok(None);
+        return Ok(());
     };
     let role = text::string(&kind[skip..]);
-    let prompt = truthy_text(tin.get("prompt"))?.cloned().unwrap_or_default();
-    let (b, b_set) = budget_for(&role, &prompt)?;
-    let (t, t_set) = time_for(&role, &prompt)?;
-    let name = dispatch_name(&tin, &prompt, &kind)?;
+    let prompt = string_field(&tin, "prompt", &mut bad).unwrap_or_default();
+    let (b, b_set) = budget_for(&role, &prompt);
+    let (t, t_set) = time_for(&role, &prompt);
+    let name = dispatch_name(&tin, &prompt, &kind, &mut bad);
     let dir = pending_dir(root)?;
     std::fs::create_dir_all(&dir)?;
     let key = format!("{now:014.3}-{}", use_id(ev));
@@ -562,12 +595,9 @@ fn dispatch(ev: &Ev, root: &str, now: f64) -> R<Option<String>> {
     std::fs::write(dir.join(format!("{key}.json")), body)?;
     let mut who = Rec::default();
     who.set("name", J::T(name)).set("type", J::T(kind));
-    warn_floor(root, &who, b_set.then_some(b), t_set.then_some(t))?;
-    Ok(None)
-}
-
-fn hook_your_name(chars: &[u32]) -> Option<Text> {
-    hook::your_name(chars)
+    bad.extend(unreadable_figures(&prompt));
+    log_unreadable(root, &who, &bad)?;
+    warn_floor(root, &who, b_set.then_some(b), t_set.then_some(t))
 }
 
 struct Pending {
@@ -575,69 +605,62 @@ struct Pending {
     rec: Value,
 }
 
-fn num_val(v: Option<&Value>) -> R<f64> {
+fn num_val(v: Option<&Value>) -> Option<f64> {
     match v {
-        Some(Value::Float(x)) => Ok(*x),
-        Some(Value::Int(s)) => s.parse::<i64>().map(|i| i as f64).map_err(|_| Stop::Delegate),
-        _ => Err(Stop::Delegate),
+        Some(Value::Float(x)) => Some(*x),
+        Some(Value::Int(s)) => s.parse::<i64>().ok().map(|i| i as f64),
+        _ => None,
     }
 }
 
+/// True when a dispatch record holds the figures a start takes from it.
+fn readable(rec: &Value) -> bool {
+    ["B", "T"].iter().all(|k| num_val(rec.get(k)).is_some()) && ["b_set", "t_set"].iter().all(|k| matches!(rec.get(k), Some(Value::Bool(_))))
+}
+
 /// The record that `bind` moved to this agent's id, removed: its start is tied to its dispatch, nothing is left to guess.
-fn claim_by_id(root: &str, aid: &str) -> R<Option<(Value, bool, Option<Text>)>> {
+fn claim_by_id(root: &str, aid: &str) -> io::Result<Option<(Value, bool, Option<Text>)>> {
     if !safe_id(aid) {
         return Ok(None);
     }
     let path = names_dir(root)?.join(format!("{aid}.json"));
     let Ok(bytes) = std::fs::read(&path) else { return Ok(None) };
     let Ok(s) = String::from_utf8(bytes) else { return Ok(None) };
-    let rec = match json::loads(&s) {
-        Ok(v) => v,
-        Err(text::Fault::Recursion) => return Err(Stop::Silent),
-        Err(_) => return Ok(None),
-    };
+    let Ok(rec) = json::loads(&s) else { return Ok(None) };
     if std::fs::remove_file(&path).is_err() {
         return Ok(None);
     }
-    Ok(matches!(rec, Value::Obj(_)).then_some((rec, false, None)))
+    if !readable(&rec) {
+        log_unreadable(root, Rec::default().set("agent_id", J::S(aid.into())), &["pending"])?;
+        return Ok(None);
+    }
+    Ok(Some((rec, false, None)))
 }
 
 /// What a start can know of its dispatch when no answer has tied it: (record, mixed, candidates). The fresh records of this agent type are the dispatches that may be this agent's.
 /// When there is one, it is this agent's and is removed and used. When there are several nothing is removed (a record leaves only when its own answer names the agent
 /// that owns it, or when it expires): `mixed` says the figures differ, `candidates` lists the names, comma-joined, when they differ, so that the true one is always among them.
-fn claim_pending(root: &str, kind: Option<&Text>, now: f64) -> R<(Option<Value>, bool, Option<Text>)> {
+fn claim_pending(root: &str, aid: &str, kind: Option<&Text>, now: f64) -> io::Result<(Option<Value>, bool, Option<Text>)> {
     let dir = pending_dir(root)?;
     let mut names: Vec<String> = match std::fs::read_dir(&dir) {
         Ok(rd) => rd.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.ends_with(".json") && !n.starts_with('.')).collect(),
         Err(_) => Vec::new(),
     };
     names.sort_by(|a, b| text(a).cmp(&text(b)));
-    let mut parsed: Vec<Pending> = Vec::new();
+    let mut found: Vec<Pending> = Vec::new();
     for n in names {
         let path = dir.join(&n);
         let Ok(bytes) = std::fs::read(&path) else { continue };
         let Ok(s) = String::from_utf8(bytes) else { continue };
         let Ok(rec) = json::loads(&s) else { continue };
-        if !matches!(rec, Value::Obj(_)) {
-            return Err(Stop::Delegate);
-        }
-        match rec.get("t") {
-            None => {}
-            Some(_) => {
-                num_val(rec.get("t"))?;
+        if now - num_val(rec.get("t")).unwrap_or(0.0) > PENDING_TTL {
+            let _ = std::fs::remove_file(&path);
+        } else if matches!((rec.get("type"), kind), (Some(Value::Str(a)), Some(b)) if a == b) {
+            if readable(&rec) {
+                found.push(Pending { path, rec });
+            } else {
+                log_unreadable(root, Rec::default().set("agent_id", J::S(aid.into())), &["pending"])?;
             }
-        }
-        parsed.push(Pending { path, rec });
-    }
-    let mut found: Vec<Pending> = Vec::new();
-    for p in parsed {
-        let t = if p.rec.get("t").is_some() { num_val(p.rec.get("t"))? } else { 0.0 };
-        if now - t > PENDING_TTL {
-            let _ = std::fs::remove_file(&p.path);
-        } else if matches!((p.rec.get("type"), kind), (Some(Value::Str(a)), Some(b)) if a == b) {
-            num_val(p.rec.get("B"))?;
-            num_val(p.rec.get("T"))?;
-            found.push(p);
         }
     }
     if found.is_empty() {
@@ -650,13 +673,8 @@ fn claim_pending(root: &str, kind: Option<&Text>, now: f64) -> R<(Option<Value>,
         }
     };
     let keys: Vec<Option<Text>> = found.iter().map(key).collect();
-    let (b0, t0) = (num_val(found[0].rec.get("B"))?, num_val(found[0].rec.get("T"))?);
-    let mut figures_same = true;
-    for o in &found {
-        if num_val(o.rec.get("B"))? != b0 || num_val(o.rec.get("T"))? != t0 {
-            figures_same = false;
-        }
-    }
+    let figures = |p: &Pending| (num_val(p.rec.get("B")), num_val(p.rec.get("T")));
+    let figures_same = found.iter().all(|o| figures(o) == figures(&found[0]));
     let names_equal = keys.iter().all(|k| *k == keys[0]);
     if found.len() == 1 {
         for p in &found {
@@ -743,7 +761,7 @@ fn lead_policy(root: &str) -> (Option<&'static str>, Option<Value>) {
 }
 
 /// Main thread, PostToolBatch: the hand-off notice, once per session (`handoff_notice` in budget.py).
-fn handoff_notice(v: &Value, root: &str) -> R<Option<String>> {
+fn handoff_notice(v: &Value, root: &str) -> io::Result<Option<String>> {
     let Some(Value::Str(sid)) = v.get("session_id") else {
         return Ok(None);
     };
@@ -775,7 +793,7 @@ fn handoff_notice(v: &Value, root: &str) -> R<Option<String>> {
     if mark.exists() {
         return Ok(None);
     }
-    let Some(used) = context_size(&path_text(tp)?)? else {
+    let Some(used) = path_text(tp).ok().and_then(|p| context_size(&p)) else {
         return Ok(None);
     };
     let limit = handoff_figure(Some(&at)).unwrap_or(f64::INFINITY);
@@ -802,22 +820,20 @@ fn handoff_notice(v: &Value, root: &str) -> R<Option<String>> {
 // ---- the hook ----
 
 /// The hook's stdout (with its newline) or nothing. Writes state and log lines as a side effect.
-pub(crate) fn run(v: &Value) -> R<Option<String>> {
+pub(crate) fn run(v: &Value) -> io::Result<Option<String>> {
     let Value::Obj(_) = v else {
         return Ok(None);
     };
-    let ev = event(v)?;
+    let ev = event(v);
     let now = now();
-    let root = hook::lab_root(ev.cwd.as_ref())?;
+    let root = hook::lab_root(ev.cwd.as_deref())?;
     if let Some(root) = &root {
         if ev.kind.as_deref() == Some("PreToolUse") && matches!(ev.tool_name.as_deref(), Some("Agent" | "Task")) && ev.agent_id.is_none() {
-            return dispatch(&ev, root, now).map(|_| None);
+            return dispatch(&ev, root, now).map(|()| None);
         }
         if ev.kind.as_deref() == Some("PostToolUse") && matches!(ev.tool_name.as_deref(), Some("Agent" | "Task")) && ev.agent_id.is_none() {
-            return bind(&ev, root, now).map(|_| None);
+            return bind(&ev, root).map(|()| None);
         }
-    }
-    if let Some(root) = &root {
         if ev.kind.as_deref() == Some("PostToolBatch") && ev.agent_id.is_none() {
             return handoff_notice(v, root).map(|o| o.map(|s| s + "\n"));
         }
@@ -832,7 +848,7 @@ pub(crate) fn run(v: &Value) -> R<Option<String>> {
     let Some(root) = root else {
         return Ok(None);
     };
-    let aid = path_text(ev.agent_id.as_ref().unwrap_or(&Vec::new()))?;
+    let aid = text::string(ev.agent_id.as_deref().unwrap_or_default());
     let dir = harness_dir(&root)?;
     let lock = File::create(dir.join(format!("{aid}.lock")))?;
     lock.lock()?;
@@ -842,63 +858,52 @@ pub(crate) fn run(v: &Value) -> R<Option<String>> {
 }
 
 #[allow(clippy::too_many_lines)]
-fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> R<Option<String>> {
+fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Result<Option<String>> {
     let kind = ev.kind.clone().unwrap_or_default();
-    let path: Option<Text> = match (&ev.agent_transcript_path, &ev.agent_id, &ev.transcript_path) {
-        (Some(p), _, _) if !p.is_empty() => Some(p.clone()),
-        (_, Some(id), Some(tp)) if !tp.is_empty() => {
-            let mut s: Text = tp[..tp.len().saturating_sub(6)].to_vec();
-            if !s.is_empty() && s.last() != Some(&47) {
-                s.push(47);
-            }
-            s.extend(text("subagents/agent-"));
-            s.extend(id.iter());
-            s.extend(text(".jsonl"));
-            Some(s)
-        }
-        _ => None,
-    };
+    let id = ev.agent_id.as_deref().unwrap_or_default();
+    let path = hook::transcript_of(ev.agent_transcript_path.as_ref(), ev.transcript_path.as_ref(), id).map(|p| text::string(&p));
     let seen = match &path {
-        Some(p) => {
-            agent_usage(&harness_dir(root)?, aid, &path_text(p)?, pick_raise)?
-        }
+        Some(p) => agent_usage(&harness_dir(root)?, aid, p, pick_raise),
         None => None,
     };
-    let mut name = hook::agent_name(ev.agent_id.as_ref(), ev.agent_type.as_ref(), ev.transcript_path.as_ref(), ev.agent_transcript_path.as_ref())?;
+    let mut name = hook::agent_name(id, ev.agent_type.as_ref(), path.as_deref());
     let loaded = load_state(root, aid)?;
     let bad = matches!(loaded, Loaded::Bad);
     let mut st = match loaded {
         Loaded::State(s) => Some(s),
         _ => None,
     };
+    if matches!(kind.as_str(), "SubagentStart" | "SubagentStop") {
+        let mut what = ev.unreadable.clone();
+        what.extend(bad.then_some("state"));
+        what.extend(seen.as_ref().map(|s| unreadable_figures(&s.brief)).unwrap_or_default());
+        log_unreadable(root, &base_rec(ev, &name), &what)?;
+    }
     if kind == "SubagentStart" {
         if bad {
-            return Err(Stop::Silent);
+            return Ok(None);
         }
         if st.is_none() {
             let (rec, mixed, cands) = match claim_by_id(root, aid)? {
                 Some((r, m, p)) => (Some(r), m, p),
-                None => claim_pending(root, ev.agent_type.as_ref(), now)?,
+                None => claim_pending(root, aid, ev.agent_type.as_ref(), now)?,
             };
             let brief: &[u32] = seen.as_ref().map_or(&[], |s| &s.brief);
-            let (mut b, b_set) = budget_for(role, brief)?;
-            let (mut t, t_set) = time_for(role, brief)?;
+            let (mut b, b_set) = budget_for(role, brief);
+            let (mut t, t_set) = time_for(role, brief);
             let mut source = if b_set || t_set { "brief" } else { "default" };
             if let (Some(rec), None) = (&rec, &seen) {
-                let flag = |k: &str| match rec.get(k) {
-                    Some(Value::Bool(x)) => Ok(*x),
-                    _ => Err(Stop::Delegate),
-                };
+                let flag = |k: &str| matches!(rec.get(k), Some(Value::Bool(true)));
                 source = if mixed {
                     "unknown"
-                } else if flag("b_set")? || flag("t_set")? {
+                } else if flag("b_set") || flag("t_set") {
                     "brief"
                 } else {
                     "default"
                 };
                 if !mixed {
-                    b = num_val(rec.get("B"))?;
-                    t = num_val(rec.get("T"))?;
+                    b = num_val(rec.get("B")).unwrap_or(b);
+                    t = num_val(rec.get("T")).unwrap_or(t);
                 }
             }
             let s0 = St {
@@ -952,7 +957,7 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> R<Opti
         return Ok(None);
     };
     if bad {
-        return Err(Stop::Silent);
+        return Ok(None);
     }
     let mut st = st.unwrap_or(St {
         role: text(role),
@@ -974,24 +979,23 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> R<Opti
     let base_log = base_rec(ev, &name);
     if !st.warned {
         st.warned = true;
-        let b = line_figure(&seen.brief, "Budget: USD ")?.map(|_| budget_for(role, &seen.brief)).transpose()?.map(|x| x.0);
-        let t = line_figure(&seen.brief, "Time: min ")?.map(|_| time_for(role, &seen.brief)).transpose()?.map(|x| x.0);
-        warn_floor(root, &base_log, b, t)?;
+        let set = |(x, set): (f64, bool)| set.then_some(x);
+        warn_floor(root, &base_log, set(budget_for(role, &seen.brief)), set(time_for(role, &seen.brief)))?;
     }
     if !st.run_open && kind != "SubagentStop" {
         st.run_start = now;
         st.run_open = true;
     }
     if !st.brief_read {
-        st.b = budget_for(role, &seen.brief)?.0;
-        st.t = time_for(role, &seen.brief)?.0;
+        st.b = budget_for(role, &seen.brief).0;
+        st.t = time_for(role, &seen.brief).0;
         st.brief_read = true;
     }
     // apply the raises this state has not seen
     let new_from = usize::try_from(st.raises_done).unwrap_or(0).min(seen.picked.len());
     let changed = new_from < seen.picked.len();
     for r in &seen.picked[new_from..] {
-        let [usd, minutes] = raise_in(&r.text)?;
+        let [usd, minutes] = raise_in(&r.text);
         let used_at = r.usd_before.sub(st.base);
         let mins_at = active_at(&st, r.ts, now) / 60.0;
         let before = (st.b, st.t);
@@ -1041,11 +1045,14 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> R<Opti
         field_rec.set("active_s", J::F(round(st.acc, 1)));
         let mut rec = base_log.clone();
         rec.set("event", J::S("end".into())).set("k", J::I(st.k)).set("stops", J::I(st.stops));
+        if !seen.skipped.is_empty() {
+            rec.set("skipped", J::L(seen.skipped.iter().cloned().collect()));
+        }
         log_line(root, &with_fields(rec, &field_rec))?;
         return Ok(None);
     }
     if kind == "PostToolBatch" {
-        if ev.handback_in_batch? {
+        if ev.handback_in_batch {
             save_state(root, aid, &st)?;
             return Ok(None);
         }
