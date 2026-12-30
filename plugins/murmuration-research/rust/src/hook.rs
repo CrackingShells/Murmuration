@@ -1,10 +1,11 @@
 //! What `budget` and `handback` share: the stop signals, Python-compatible number and time formatting, the lab's files (log, state folder), the agent's name, SHA-256.
 //!
-//! An event the port does not model resolves to `Stop::Delegate`: the caller runs the Python script on the same stdin before any file was written.
+//! In the hooks that have a Python script, an event the port does not model resolves to `Stop::Delegate`: the caller runs the script on the same stdin before any file was
+//! written. `budget` has none: the helpers it shares give `Unmodeled` or an I/O error, neither of which can say "delegate" there.
 
 use crate::json::{self, Value};
 use crate::text::{self, text, Text};
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 /// Why the port stops.
@@ -18,8 +19,18 @@ pub(crate) enum Stop {
 
 pub(crate) type R<T> = Result<T, Stop>;
 
-impl From<std::io::Error> for Stop {
-    fn from(_: std::io::Error) -> Self {
+/// A value of a shape the port does not model: `handback` and the guards delegate it, `budget` counts it as absent.
+#[derive(Debug)]
+pub(crate) struct Unmodeled;
+
+impl From<Unmodeled> for Stop {
+    fn from(_: Unmodeled) -> Self {
+        Self::Delegate
+    }
+}
+
+impl From<io::Error> for Stop {
+    fn from(_: io::Error) -> Self {
         Self::Silent
     }
 }
@@ -172,8 +183,8 @@ pub(crate) fn iso_local(t: f64, ms: bool) -> String {
 }
 
 /// The seconds since the epoch, as microseconds, of an ISO time of the exact forms `iso_local` and the platform write
-/// (`YYYY-MM-DDTHH:MM:SS[.f+](Z|+HH:MM)`); `Ok(None)` when it is of that form but not a valid time (Python raises `ValueError`); `Delegate` for any other form.
-pub(crate) fn parse_iso(s: &str) -> R<Option<i64>> {
+/// (`YYYY-MM-DDTHH:MM:SS[.f+](Z|+HH:MM)`); `Ok(None)` when it is of that form but not a valid time (Python raises `ValueError`); `Unmodeled` for any other form.
+pub(crate) fn parse_iso(s: &str) -> Result<Option<i64>, Unmodeled> {
     let b = s.as_bytes();
     let digit = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
     let num = |i: usize, n: usize| s.get(i..i + n).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
@@ -190,7 +201,7 @@ pub(crate) fn parse_iso(s: &str) -> R<Option<i64>> {
         && b[16] == b':'
         && (17..19).all(digit);
     if !shape {
-        return Err(Stop::Delegate);
+        return Err(Unmodeled);
     }
     let mut i = 19;
     let mut frac = 0i64;
@@ -201,7 +212,7 @@ pub(crate) fn parse_iso(s: &str) -> R<Option<i64>> {
             i += 1;
         }
         if i == start {
-            return Err(Stop::Delegate);
+            return Err(Unmodeled);
         }
         let mut d: String = s[start..i].chars().take(6).collect();
         while d.len() < 6 {
@@ -218,7 +229,7 @@ pub(crate) fn parse_iso(s: &str) -> R<Option<i64>> {
             }
             (h * 3600 + m * 60) * if tz.starts_with('-') { -1 } else { 1 }
         }
-        _ => return Err(Stop::Delegate),
+        _ => return Err(Unmodeled),
     };
     let (y, mo, d, hh, mi, ss) = (num(0, 4), num(5, 2), num(8, 2), num(11, 2), num(14, 2), num(17, 2));
     let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
@@ -277,34 +288,26 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
 
 // ---- values and strings ----
 
-/// A value the Python code reads with `event.get(key)` and uses as a string: `Some` for a string, `None` for null or absent, `Delegate` for any other type.
-pub(crate) fn opt_text(v: Option<&Value>) -> R<Option<&Text>> {
+/// A value the Python code reads with `event.get(key)` and uses as a string: `Some` for a string, `None` for null or absent, `Unmodeled` for any other type.
+pub(crate) fn opt_text(v: Option<&Value>) -> Result<Option<&Text>, Unmodeled> {
     match v {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Str(t)) => Ok(Some(t)),
-        Some(_) => Err(Stop::Delegate),
+        Some(_) => Err(Unmodeled),
     }
 }
 
 /// `opt_text`, with the empty string counted as absent (Python truthiness).
-pub(crate) fn truthy_text(v: Option<&Value>) -> R<Option<&Text>> {
+pub(crate) fn truthy_text(v: Option<&Value>) -> Result<Option<&Text>, Unmodeled> {
     Ok(opt_text(v)?.filter(|t| !t.is_empty()))
 }
 
 /// A path component from a string: no lone surrogate and no NUL (Python would raise in `open`).
-pub(crate) fn path_text(t: &[u32]) -> R<String> {
+pub(crate) fn path_text(t: &[u32]) -> Result<String, Unmodeled> {
     if t.iter().any(|&c| (0xD800..0xE000).contains(&c) || c == 0) {
-        return Err(Stop::Delegate);
+        return Err(Unmodeled);
     }
     Ok(text::string(t))
-}
-
-/// `dict.get(key)` where Python raises `AttributeError` on a non-dict: `Silent`.
-pub(crate) fn getd<'a>(v: &'a Value, key: &str) -> R<Option<&'a Value>> {
-    match v {
-        Value::Obj(_) => Ok(v.get(key)),
-        _ => Err(Stop::Silent),
-    }
 }
 
 // ---- the lab ----
@@ -322,11 +325,11 @@ fn py_dirname(p: &str) -> String {
     }
 }
 
-fn py_abspath(p: &str) -> R<String> {
+fn py_abspath(p: &str) -> io::Result<String> {
     let full = if p.starts_with('/') {
         p.to_string()
     } else {
-        let cwd = std::env::current_dir().map_err(|_| Stop::Silent)?;
+        let cwd = std::env::current_dir()?;
         format!("{}/{p}", cwd.to_string_lossy().trim_end_matches('/'))
     };
     let t = text::normpath(&text(&full));
@@ -405,14 +408,11 @@ fn nt_abspath(p: &str, cwd: &str) -> String {
 /// The nearest folder, from the event's cwd upward and then `CLAUDE_PROJECT_DIR`, that holds the profile's `marker` folder (`handback.lab_root`).
 ///
 /// The paths are Python's `os.path` of the host: on Windows, `ntpath` (backslashes, drives), so that the root, which the start note names, is the string the Python script has.
-pub(crate) fn lab_root(cwd: Option<&Text>) -> R<Option<String>> {
-    let given = match cwd {
-        Some(t) if !t.is_empty() => path_text(t)?,
-        _ => String::new(),
-    };
+pub(crate) fn lab_root(cwd: Option<&str>) -> io::Result<Option<String>> {
+    let given = cwd.unwrap_or_default().to_string();
     let windows = crate::platform::OS == crate::platform::Os::Windows;
     let mut p = if windows {
-        let here = std::env::current_dir().map_err(|_| Stop::Silent)?;
+        let here = std::env::current_dir()?;
         nt_abspath(&given, &here.to_string_lossy())
     } else {
         py_abspath(&given)?
@@ -441,6 +441,7 @@ pub(crate) enum J {
     I(i64),
     F(f64),
     N(Num),
+    L(Vec<String>),
 }
 
 /// A log record: keys in the order set; `set` replaces a key as `dict(..., key=...)` does.
@@ -485,11 +486,12 @@ pub(crate) fn dump_j(v: &J, out: &mut String) {
         J::F(f) => json::dump(&Value::Float(*f), out),
         J::N(Num::I0) => out.push('0'),
         J::N(Num::F(f)) => json::dump(&Value::Float(*f), out),
+        J::L(items) => json::dump(&Value::Arr(items.iter().map(|s| Value::Str(text(s))).collect()), out),
     }
 }
 
 /// Appends one JSON line (with `t`) to the lab's `harness.jsonl` in one write (`handback.log_line`).
-pub(crate) fn log_line(root: &str, record: &Rec) -> R<()> {
+pub(crate) fn log_line(root: &str, record: &Rec) -> io::Result<()> {
     let mut r = record.clone();
     r.set("t", J::S(iso_local(now(), true)));
     let line = format!("{}\n", r.dump_sorted());
@@ -499,7 +501,7 @@ pub(crate) fn log_line(root: &str, record: &Rec) -> R<()> {
 }
 
 /// The lab's store folder (the profile's `store`), made when it is not there yet (`handback.store_dir`).
-pub(crate) fn store_dir(root: &str) -> R<PathBuf> {
+pub(crate) fn store_dir(root: &str) -> io::Result<PathBuf> {
     let path = Path::new(root).join(&crate::profile::get().store);
     if !path.is_dir() {
         std::fs::create_dir_all(&path)?;
@@ -508,9 +510,9 @@ pub(crate) fn store_dir(root: &str) -> R<PathBuf> {
 }
 
 /// `os.path.abspath` of the host (`ntpath` on Windows).
-pub(crate) fn abspath(p: &str) -> R<String> {
+pub(crate) fn abspath(p: &str) -> io::Result<String> {
     if crate::platform::OS == crate::platform::Os::Windows {
-        let here = std::env::current_dir().map_err(|_| Stop::Silent)?;
+        let here = std::env::current_dir()?;
         Ok(nt_abspath(p, &here.to_string_lossy()))
     } else {
         py_abspath(p)
@@ -518,7 +520,7 @@ pub(crate) fn abspath(p: &str) -> R<String> {
 }
 
 /// The folder of per-agent state files, created with a `.gitignore` that ignores everything in it (`handback.harness_dir`).
-pub(crate) fn harness_dir(root: &str) -> R<PathBuf> {
+pub(crate) fn harness_dir(root: &str) -> io::Result<PathBuf> {
     let path = store_dir(root)?.join(HARNESS);
     if !path.is_dir() {
         std::fs::create_dir_all(&path)?;
@@ -578,49 +580,44 @@ pub(crate) fn your_name(chars: &[u32]) -> Option<Text> {
     None
 }
 
-/// `handback.agent_name`: the `.meta.json` name, else the brief's `Your name is`, else `type-id`.
-pub(crate) fn agent_name(agent_id: Option<&Text>, agent_type: Option<&Text>, transcript_path: Option<&Text>, agent_transcript_path: Option<&Text>) -> R<Text> {
-    let aid: Text = agent_id.filter(|t| !t.is_empty()).cloned().unwrap_or_else(|| text("unknown"));
-    let stem: Option<Text> = match (agent_transcript_path.filter(|t| !t.is_empty()), transcript_path.filter(|t| !t.is_empty())) {
-        (Some(p), _) => Some(p.clone()),
-        (None, Some(tp)) => {
-            let mut s: Text = tp[..tp.len().saturating_sub(6)].to_vec();
-            if !s.is_empty() && s.last() != Some(&47) {
-                s.push(47);
-            }
-            s.extend(text("subagents/agent-"));
-            s.extend(aid.iter());
-            s.extend(text(".jsonl"));
-            Some(s)
+/// The agent's transcript: the one the event names, else the sidechain file beside the session's.
+pub(crate) fn transcript_of(agent_transcript_path: Option<&Text>, transcript_path: Option<&Text>, aid: &[u32]) -> Option<Text> {
+    if let Some(p) = agent_transcript_path.filter(|t| !t.is_empty()) {
+        return Some(p.clone());
+    }
+    let tp = transcript_path.filter(|t| !t.is_empty())?;
+    let mut s: Text = tp[..tp.len().saturating_sub(6)].to_vec();
+    if !s.is_empty() && s.last() != Some(&47) {
+        s.push(47);
+    }
+    s.extend(text("subagents/agent-"));
+    s.extend(aid);
+    s.extend(text(".jsonl"));
+    Some(s)
+}
+
+/// `handback.agent_name`: the `.meta.json` name beside the transcript `stem`, else the brief's `Your name is`, else `type-id`.
+pub(crate) fn agent_name(aid: &[u32], agent_type: Option<&Text>, stem: Option<&str>) -> Text {
+    if let Some(stem) = stem {
+        let cut = stem.char_indices().rev().nth(5).map_or(0, |(i, _)| i);
+        let meta_path = format!("{}.meta.json", &stem[..cut]);
+        let meta = std::fs::read(&meta_path).ok().and_then(|b| String::from_utf8(b).ok()).and_then(|s| json::loads(&s).ok()).and_then(|v| match v.get("name") {
+            Some(Value::Str(t)) => Some(t.clone()),
+            _ => None,
+        });
+        if let Some(n) = meta.filter(valid_name) {
+            return n;
         }
-        _ => None,
-    };
-    if let Some(stem) = &stem {
-        if let Ok(stem_s) = path_text(stem) {
-            let meta_path = format!("{}.meta.json", text::string(&stem[..stem.len().saturating_sub(6)]));
-            let meta = std::fs::read(&meta_path).ok().and_then(|b| String::from_utf8(b).ok()).and_then(|s| json::loads(&s).ok()).and_then(|v| match v.get("name") {
-                Some(Value::Str(t)) => Some(t.clone()),
-                _ => None,
-            });
-            if let Some(n) = meta.filter(valid_name) {
-                return Ok(n);
-            }
-            let brief = read_chars(&stem_s).and_then(|chars| your_name(&chars));
-            if let Some(n) = brief.filter(valid_name) {
-                return Ok(n);
-            }
-        } else {
-            return Err(Stop::Delegate);
+        let brief = read_chars(stem).and_then(|chars| your_name(&chars));
+        if let Some(n) = brief.filter(valid_name) {
+            return n;
         }
     }
     let kind: Text = agent_type.filter(|t| !t.is_empty()).cloned().unwrap_or_else(|| text("agent"));
-    if kind.iter().any(|&c| c >= 0x80) {
-        return Err(Stop::Delegate);
-    }
     let mut out: Text = text::string(&kind).to_lowercase().chars().map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' { u32::from(c) } else { 45 }).collect();
     out.push(45);
     out.extend(aid.iter().take(8));
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
