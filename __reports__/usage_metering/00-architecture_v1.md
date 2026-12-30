@@ -263,7 +263,7 @@ Consequences:
 
 - **No fallback for budgets.** Where no binary can run, agents work without budgets and the session start message says so. Transcripts remain and can be counted later.
 - **Every case needs a result in Rust.** About 25 places in `budget.rs` hand unusual input to Python today (`Stop::Delegate`). An unreadable value is skipped and logged; it never fails the agent.
-- **The guards move first.** `budget.py --selftest` holds about 730 lines of checks that vanish with the file, and `budget.rs` has three tests. What the self-test protects becomes recorded scenarios or Rust tests before the file goes.
+- **The guards move first.** `budget.py --selftest` holds about 730 lines of checks that vanish with the file, and `budget.rs` has three tests. Before the file goes, each check is sorted: one that names a future mistake it would catch becomes a Rust test or a scenario; one that only confirms the code works is run a last time against the binary, then dropped.
 - **The installed binary needs a new name.** All plugin versions share one data folder, so an older session could put back a binary that calls the deleted `budget.py`.
 - **Python tools run the binary shipped in their own plugin,** `bin/<target>/`, so its version matches theirs. In a development checkout that binary can be older than the Rust sources, so an override is needed.
 
@@ -302,7 +302,7 @@ Rust accepts the agent state only with its exact list of keys, so the new state 
 
 | Question | Test | Life |
 |:--|:--|:--|
-| Did moving the code change behaviour? | Recorded golden scenarios, unedited, replayed on the binary | keep |
+| Did moving the code change behaviour? | Recorded golden scenarios, unedited, replayed on the binary | through release B, then reviewed |
 | Do Python and Rust agree on real transcripts before Python goes? | Replay of local transcripts through both; every difference explained | one-off, release B |
 | Does reading in pieces equal one full read, also after a truncated, replaced or damaged file? | Rust tests | keep |
 | Do parallel calls send one stop? | Test against the built binary | keep |
@@ -315,7 +315,7 @@ Rust accepts the agent state only with its exact list of keys, so the new state 
 | Does the live check stay fast? | Timing on a large transcript; today about 2-4 ms per check | one-off |
 | Does the refresh see the gateway in a real hook? | Live probe | one-off, release D |
 
-Each lasting test must be seen failing on an injected bug. `golden_hooks.py` never rewrites a recorded scenario: a result that changes on purpose gets a new named scenario, listed in the pull request.
+A test is kept only if it names a future mistake it would catch. A check that only confirms new code is run once, its result noted, and not committed. Each lasting test must be seen failing on an injected bug. `golden_hooks.py` never rewrites a recorded scenario: a result that changes on purpose gets a new named scenario, listed in the pull request.
 
 Two gaps to close first:
 
@@ -368,11 +368,11 @@ There is no umbrella roadmap.
 Read [release A's hand-over note](01-knowledge_transfer_v0.md) first.
 
 - **Goal:** same behaviour, one implementation.
-- **Scope:** move the self-test's guards; cut `core/rust/src/metering/` out of `budget.rs`; give every delegated case a result; add `murmuration usage`; adapt the installer; delete `budget.py` (section 6, "Rust only", and section 7).
+- **Scope:** sort the self-test's checks and move only the guards (section 6); cut `core/rust/src/metering/` out of `budget.rs`; give every delegated case a result; add `murmuration usage`; adapt the installer; delete `budget.py` (section 6, "Rust only", and section 7).
 - **Guards to move before `budget.py` goes:** its self-test is the only check that the hook and `/lab-status` use the same prices, and CI runs it only on Windows. No recorded scenario covers the resume point of large transcripts.
 - **Not here:** an agent's end record can miss its last request (USD 0.0409 recorded, 0.0440 in the transcript). The suspected cause is that the stop hook reads the transcript before the final message is written. B keeps this behaviour, so the replay must not count it as a new difference; release C fixes it.
 - **Probe:** can the MCP server and `/lab-status` run the plugin's shipped binary on macOS, Linux and Windows?
-- **Done when:** recorded scenarios are unchanged, the replay through both hooks has no unexplained difference, and `install_smoke` passes on all three systems, with one live check on Windows.
+- **Done when:** recorded scenarios are unchanged, the replay through both hooks has no unexplained difference, and `install_smoke` passes on all three systems, with one live check on Windows. Then, as the last step, the recorded budget scenarios are reviewed by the same rule and the ones that only confirm are removed.
 
 ### C. Tokens as data, prices afterwards
 
