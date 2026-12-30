@@ -6,12 +6,14 @@ mod price;
 mod resume;
 mod transcript;
 
-use crate::hook::Num;
+use crate::hook::{sum, Num};
 use crate::text::Text;
+use price::{cache_write_5m, charged_output, figures_of};
 use resume::{load_resume, plain_file, save_resume, scan_path};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::Path;
-use transcript::{scan, scan_resume};
+use transcript::{requests, scan, scan_resume};
 
 pub(crate) use transcript::context_size;
 
@@ -53,6 +55,54 @@ const SCAN_MIN: u64 = 1 << 16;
 /// The usage of an agent's transcript, or nothing when it cannot be opened. `dir` is the store's harness folder, where the resume point is kept; the caller holds the agent's lock.
 pub(crate) fn agent_usage(dir: &Path, agent: &str, transcript: &str, pick: Pick) -> Option<Usage> {
     scan_agent(dir, agent, transcript, SCAN_MIN, pick)
+}
+
+/// What the requests of one model add up to.
+#[derive(Default)]
+pub(crate) struct ModelTotals {
+    pub(crate) requests: i64,
+    pub(crate) input: i128,
+    /// the output tokens charged, not the recorded count: for each request the larger of that count and the estimate from its content
+    pub(crate) output: i128,
+    pub(crate) cache_read: i128,
+    /// with the cache writes of unsaid duration
+    pub(crate) cache_write_5m: i128,
+    pub(crate) cache_write_1h: i128,
+    /// as the hook charges it
+    pub(crate) usd: f64,
+}
+
+/// A whole transcript, by model name as the transcript writes it (empty when it writes none).
+pub(crate) struct Totals {
+    pub(crate) models: BTreeMap<Text, ModelTotals>,
+    /// requests of a model without a price, charged at a fallback price
+    pub(crate) unpriced: i64,
+}
+
+/// The totals of a transcript, read whole with the reader and the price of `agent_usage`; no resume point.
+pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
+    std::fs::File::open(transcript)?;
+    let requests = requests(transcript).ok_or_else(|| io::Error::other("cannot be read"))?;
+    let mut totals = Totals { models: BTreeMap::new(), unpriced: 0 };
+    let mut costs: BTreeMap<Text, Vec<f64>> = BTreeMap::new();
+    for (_, r) in &requests {
+        let (cost, _, live, unpriced) = figures_of(r);
+        let name = r.model.clone().unwrap_or_default();
+        costs.entry(name.clone()).or_default().push(cost);
+        let m = totals.models.entry(name).or_default();
+        m.requests += live;
+        m.input += r.inp;
+        m.output += charged_output(r);
+        m.cache_read += r.cr;
+        m.cache_write_5m += cache_write_5m(r);
+        m.cache_write_1h += r.cw1;
+        totals.unpriced += unpriced;
+    }
+    for (name, m) in &mut totals.models {
+        m.usd = costs.get(name).map_or(0.0, |c| sum(c).f());
+    }
+    totals.models.retain(|_, m| m.requests > 0 || m.usd > 0.0); // Claude Code's own `<synthetic>` records hold nothing
+    Ok(totals)
 }
 
 /// `agent_usage` that keeps a resume point from `min` bytes on.

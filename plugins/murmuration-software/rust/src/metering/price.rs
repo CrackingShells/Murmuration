@@ -45,16 +45,25 @@ fn usd_of(model: &Option<Text>, r: &Req, out: i128) -> f64 {
         }
         Some(p) => p,
     };
-    let cw5 = r.cw5 + 0.max(r.cw - r.cw5 - r.cw1);
+    let cw5 = cache_write_5m(r);
     let usd = ((r.inp as f64) * p[0] + (out as f64) * p[1] + (r.cr as f64) * p[2] + (cw5 as f64) * p[3] + (r.cw1 as f64) * p[4]) / 1e6;
     usd * if r.fast { 2.0 } else { 1.0 }
 }
 
+/// The cache write tokens charged at the 5 minute price: those said to be, and those of unsaid duration.
+pub(super) fn cache_write_5m(r: &Req) -> i128 {
+    r.cw5 + 0.max(r.cw - r.cw5 - r.cw1)
+}
+
+/// The output tokens charged: the recorded count, or the estimate from the content when that is larger (a transcript can record a stream's first count only).
+pub(super) fn charged_output(r: &Req) -> i128 {
+    let chars: usize = r.blocks.iter().map(Vec::len).sum();
+    r.out.max((chars as f64 / CHARS_PER_TOKEN) as i128)
+}
+
 /// The figures of an open request: cost, recorded cost, live, unpriced.
 pub(super) fn figures_of(r: &Req) -> (f64, f64, i64, i64) {
-    let chars: usize = r.blocks.iter().map(Vec::len).sum();
-    let est = (chars as f64 / CHARS_PER_TOKEN) as i128;
-    let cost = usd_of(&r.model, r, r.out.max(est));
+    let cost = usd_of(&r.model, r, charged_output(r));
     let recorded = usd_of(&r.model, r, r.out);
     let synthetic = r.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>"));
     let live = !synthetic || r.inp + r.out + r.cr + r.cw != 0;

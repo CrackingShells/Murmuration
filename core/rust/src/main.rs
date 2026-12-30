@@ -1,11 +1,14 @@
 //! `murmuration`: the Murmuration plugin's hook entry points in one binary.
 //!
 //! ```text
+//! murmuration usage --transcript <file>
 //! murmuration --version
 //! ```
 //!
 //! murmuration budget    the port of scripts/budget.py; murmuration handback    the port of scripts/handback.py; murmuration git_guard    the lean front of scripts/git_guard.py; murmuration registry    the lean front of scripts/registry.py.
 //! For the hooks other than `budget`, which has no Python side, an event the port does not model is handed to the Python script (`$CLAUDE_PLUGIN_ROOT/scripts/run_hook.py`) before anything is written.
+//! `usage` prints what a transcript cost, as JSON: `format` (1), per model its requests, tokens by type and USD as the budget hook charges them, and `unpriced_requests`.
+//! `output` is the charged count (see `metering::ModelTotals`). Exit 2 on other arguments, 1 with a message when the file cannot be read. Provisional: not yet a contract.
 //! `--version` prints the release `MURMURATION_VERSION` named at compile time (CI sets it before the build), else `(unreleased build)`.
 
 #![deny(unsafe_code)]
@@ -85,13 +88,54 @@ fn delegate(which: &str, raw: &[u8]) -> ExitCode {
     }
 }
 
+/// Runs `f` on a thread whose stack holds the deepest JSON the parser accepts.
+fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> std::io::Result<std::thread::Result<T>> {
+    std::thread::Builder::new().stack_size(STACK_BYTES).spawn(f).map(std::thread::JoinHandle::join)
+}
+
+fn print_usage(transcript: String) -> ExitCode {
+    let file = transcript.clone();
+    let failure = match on_big_stack(move || metering::transcript_usage(&file).map(|t| usage_json(&t))) {
+        Ok(Ok(Ok(out))) => {
+            println!("{out}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(Ok(Err(e))) => e.to_string(),
+        Ok(Err(_)) => "the read failed".to_string(),
+        Err(e) => e.to_string(),
+    };
+    eprintln!("murmuration usage: {transcript}: {failure}");
+    ExitCode::FAILURE
+}
+
+fn usage_json(totals: &metering::Totals) -> String {
+    use json::Value;
+    let int = |n: i128| Value::Int(n.to_string());
+    let obj = |fields: Vec<(&str, Value)>| Value::Obj(fields.into_iter().map(|(k, v)| (text::text(k), v)).collect());
+    let models = totals.models.iter().map(|(name, m)| {
+        let fields = vec![
+            ("requests", int(m.requests.into())),
+            ("input", int(m.input)),
+            ("output", int(m.output)),
+            ("cache_read", int(m.cache_read)),
+            ("cache_write_5m", int(m.cache_write_5m)),
+            ("cache_write_1h", int(m.cache_write_1h)),
+            ("usd", Value::Float(m.usd)),
+        ];
+        (name.clone(), obj(fields))
+    });
+    let mut out = String::new();
+    json::dump(&obj(vec![("format", int(1)), ("models", Value::Obj(models.collect())), ("unpriced_requests", int(totals.unpriced.into()))]), &mut out);
+    out
+}
+
 fn run_hook(which: &'static str) -> ExitCode {
     let mut raw = Vec::new();
     if std::io::stdin().read_to_end(&mut raw).is_err() {
         return ExitCode::SUCCESS;
     }
     let input = raw.clone();
-    let worker = std::thread::Builder::new().stack_size(STACK_BYTES).spawn(move || {
+    let worker = on_big_stack(move || {
         let Ok(s) = String::from_utf8(input) else {
             return Ok(None);
         };
@@ -106,7 +150,7 @@ fn run_hook(which: &'static str) -> ExitCode {
             _ => handback::run(&event),
         }
     });
-    match worker.map(std::thread::JoinHandle::join) {
+    match worker {
         Ok(Ok(Ok(Some(out)))) => {
             let mut o = std::io::stdout().lock();
             let _ = o.write_all(out.as_bytes()).and_then(|()| o.flush());
@@ -119,6 +163,11 @@ fn run_hook(which: &'static str) -> ExitCode {
     }
 }
 
+fn usage_error() -> ExitCode {
+    eprintln!("usage: murmuration budget | handback | git_guard | registry | usage --transcript <file> | --version");
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -126,15 +175,16 @@ fn main() -> ExitCode {
         Some("handback") => run_hook("handback"),
         Some("git_guard") => run_hook("git_guard"),
         Some("registry") => run_hook("registry"),
+        Some("usage") => match (args.next().as_deref(), args.next(), args.next()) {
+            (Some("--transcript"), Some(file), None) => print_usage(file),
+            _ => usage_error(),
+        },
         Some("--version" | "-V") => {
             // not CARGO_PKG_VERSION: the release bump rewrites plugin.json only, so CI stamps the version it is about to cut
             let version = option_env!("MURMURATION_VERSION").filter(|v| !v.is_empty());
             println!("murmuration {}", version.unwrap_or("(unreleased build)"));
             ExitCode::SUCCESS
         }
-        _ => {
-            eprintln!("usage: murmuration budget | handback | git_guard | registry | --version");
-            ExitCode::from(2)
-        }
+        _ => usage_error(),
     }
 }

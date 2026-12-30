@@ -143,7 +143,7 @@ enum Outcome {
 
 /// Reads a subagent transcript from the resume point `prev`, or from its start. A last line without a newline is still being written and is left for the next read.
 #[allow(clippy::too_many_lines)]
-fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> Outcome {
+fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize) -> Outcome {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut fh) = File::open(path) else {
         return Outcome::Unreadable;
@@ -336,7 +336,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> Outcome {
         skipped: skipped.clone(),
     };
     // the oldest leave the open requests: their figures go to the file
-    let leave = tail.len().saturating_sub(SCAN_KEEP);
+    let leave = tail.len().saturating_sub(keep);
     let (mut rows, mut live, mut unpriced) = (Vec::with_capacity(leave * ROW), closed.live, closed.unpriced);
     for ((k, _), f) in tail.iter().zip(&figs).take(leave) {
         rows.extend(key_hash(k, f.2, f.3).to_le_bytes());
@@ -358,15 +358,23 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick) -> Outcome {
 /// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at.
 pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick) -> Option<(Usage, Resume)> {
     let outcome = if prev.is_some() {
-        match scan_from(path, prev, pick) {
-            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick),
+        match scan_from(path, prev, pick, SCAN_KEEP) {
+            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP),
             o => o,
         }
     } else {
-        scan_from(path, None, pick)
+        scan_from(path, None, pick, SCAN_KEEP)
     };
     match outcome {
         Outcome::Done(s, r) => Some((s, r)),
+        _ => None,
+    }
+}
+
+/// Every request of a transcript, in the order they appear; nothing when it cannot be read.
+pub(super) fn requests(path: &str) -> Option<Vec<(Option<Text>, Req)>> {
+    match scan_from(path, None, |_| (None, false), usize::MAX) {
+        Outcome::Done(_, r) => Some(r.tail),
         _ => None,
     }
 }
