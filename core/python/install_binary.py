@@ -11,6 +11,8 @@ On any doubt (and where no binary fits the platform) there are no budgets: the b
 answer: `systemMessage`, which the user sees, and `additionalContext`, which the model sees. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
 The names are `bin/murmuration-hooks.exe` and its stamp `bin/murmuration-hooks.exe.verified`, whatever the OS. Every installed version of the plugin shares one data folder, and older ones own `bin/murmuration.exe` with its stamp (0.2.0: `bin/murmuration` and `bin/.verified`): none of those is read, written or removed, so an older session cannot put back a binary that calls a script a newer one dropped. Copies are atomic (temporary file, then rename), so concurrent
 sessions installing into one data folder never expose a partial file. A stamp file next to the binary records what was verified; while binary, sources and stamp agree and the installed file still starts here, the self-test is not repeated.
+`/reload-plugins` switches a running session to the hook rows of an updated plugin without a SessionStart. So a UserPromptSubmit row runs this with `--if-missing`, which installs only where nothing under these names was
+ever put or refused in the data folder, and otherwise does nothing.
 Whatever fails ends in that message and exit 0, also where what was installed before cannot be replaced (a data folder that cannot be written, an exe held open on Windows). Only missing plugin variables exit 1, with a line on stderr.
 """
 import hashlib
@@ -271,12 +273,13 @@ def put_binary(root, src, dest, stamp):
 
 
 def put_launcher(root, dest, stamp):
-    """Replace what is installed by the launcher; on Windows by nothing."""
+    """Replace what is installed by the launcher; on Windows by nothing but a stamp that says so."""
     try:
         os.remove(stamp)
     except OSError:
         pass
-    if WINDOWS:   # the launcher is a POSIX shell script, which no Windows exec runs: leave no file, so that a stale binary does not keep running either
+    if WINDOWS:   # the launcher is a POSIX shell script, which no Windows exec runs: leave no program, so that a stale binary does not keep running either
+        atomic_write(stamp, b"refused", 0o644)   # so that `--if-missing` does not try, and tell, at each prompt
         try:
             os.remove(dest)
         except FileNotFoundError:
@@ -289,6 +292,12 @@ def put_launcher(root, dest, stamp):
     except OSError:
         pass
     atomic_write(dest, body, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+
+
+def untried(data):
+    """Whether no install was ever put or refused in this data folder, so that the hook rows exec a file that is not there."""
+    dest = os.path.join(data, "bin", "murmuration-hooks.exe")
+    return not os.path.exists(dest) and not os.path.exists(dest + ".verified")
 
 
 def install(root, data, target, local=None):
@@ -374,6 +383,7 @@ def selftest():
         old = {"murmuration": b"0.2.0 binary", ".verified": b"0.2.0 stamp", "murmuration.exe": b"0.4.5 binary", "murmuration.exe.verified": b"0.4.5 stamp"}   # older versions' files in the shared data folder: neither the binary install nor the doubt branches (below) may touch them
         for n, data in old.items():
             write(os.path.join(tmp, "control-data", "bin", n), data, 0o644)
+        assert untried(os.path.join(tmp, "control-data")), "an older version's files are not an install of this one"
         state, reason = install(root, os.path.join(tmp, "control-data"), target)
         assert (state, reason) == ("binary", None), (state, reason)
         assert open(os.path.join(tmp, "control-data", "bin", "murmuration-hooks.exe"), "rb").read() == stand_in
@@ -384,7 +394,7 @@ def selftest():
                 assert open(os.path.join(data_dir, "bin", n), "rb").read() == was, n
             return sorted(set(os.listdir(os.path.join(data_dir, "bin"))) - set(old))
 
-        assert untouched(os.path.join(tmp, "control-data")) == ["murmuration-hooks.exe", "murmuration-hooks.exe.verified"]
+        assert untouched(os.path.join(tmp, "control-data")) == ["murmuration-hooks.exe", "murmuration-hooks.exe.verified"] and not untried(os.path.join(tmp, "control-data"))
         assert doubt(root, None).startswith("no binary is built for this platform")
 
         def flip(path):
@@ -510,7 +520,7 @@ def selftest():
             mutate(root)
             state, reason = install(root, data, target)
             assert state == "launcher" and "Rust sources changed" in reason, (state, reason)
-            assert untouched(data) == [], os.listdir(os.path.join(data, "bin"))
+            assert untouched(data) == ["murmuration-hooks.exe.verified"] and not untried(data), "a refusal is told once, not at each prompt: %s" % os.listdir(os.path.join(data, "bin"))
             assert install(root, data, target) == ("launcher", reason)   # nothing to remove the second time
         finally:
             WINDOWS = was
@@ -536,6 +546,11 @@ def main():
     if not root or not data:
         sys.stderr.write("murmuration install: CLAUDE_PLUGIN_ROOT or CLAUDE_PLUGIN_DATA is not set; the hook binary is not installed and the budget and hand-back hooks will fail\n")
         return 1
+    event = "SessionStart"
+    if "--if-missing" in sys.argv[1:]:
+        if not untried(data):
+            return 0
+        event = "UserPromptSubmit"
     state, reason = install(root, data, TARGETS.get((platform.system(), platform.machine())), os.environ.get("MURMURATION_EXE"))
     if state == "binary":
         return 0
@@ -555,7 +570,7 @@ def main():
         else:
             others = "The plugin's other hooks run as Python scripts."
         note = "%s: budgets are off on this machine, because %s. Agents run without limits: no budget or time notes and no stop at a ceiling. %s" % (label, reason, others)
-    sys.stdout.write(json.dumps({"systemMessage": note, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
+    sys.stdout.write(json.dumps({"systemMessage": note, "hookSpecificOutput": {"hookEventName": event, "additionalContext": note}}))
     return 0
 
 

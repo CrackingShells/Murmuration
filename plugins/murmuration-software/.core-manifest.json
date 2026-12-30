@@ -33,7 +33,7 @@
   "scripts/cost_model/selftest.py": "92fcd90248d5c0a34a8f869d3f67abbcac07330c710d770e1304b488ec83e498",
   "scripts/git_guard.py": "994a38aa5635906ad7ec1f08c037ae7344d5c4a112672b7204847399e237fa08",
   "scripts/handback.py": "0d7fd9f8d81996860e756e939a8227df08f7262a35b0561d713b24cc932f41e7",
-  "scripts/install_binary.py": "284ce473f7fc2ba328bf1ec95a0efc4a0dbeffc3b688e5db31b624537b0f63db",
+  "scripts/install_binary.py": "09e24c49026e2c50e0e9800a666a45fcad65ccd295e882a9c181984bb9f9c88e",
   "scripts/leaf.py": "d820afe7b904d6e9d0fabafa461d4767cd1743f8ea4e4768fe5b0a01bd2a2350",
   "scripts/ledger.py": "acfdf3c1c4658827a3b95985440b441d7be1683a5ab4e4b40205116e73126fbf",
   "scripts/ledger_fixtures/restart_overhead.json": "a0c565156322c122864547fb824619149162617cbc14a894e6dff226c1586058",

@@ -459,6 +459,11 @@ jobs:
           said = [out for _, out in ceiling if out]
           if any(code for code, _ in ceiling) or len(said) != 1 or json.loads(said[0]).get("decision") != "block":
               errors.append("8 calls at the ceiling must give one stop and exit 0, got %r" % ceiling)
+          # /reload-plugins after an update: these rows run, no SessionStart did, and the next prompt must install what they exec
+          shutil.rmtree(bindir)
+          spawn("UserPromptSubmit install row", row("UserPromptSubmit", lambda g, h: "--if-missing" in h.get("args", [])), dict(hook_event_name="UserPromptSubmit", prompt="go"))
+          if not os.path.isfile(dest) or open(dest, "rb").read() != open(artefact, "rb").read():
+              errors.append("after an update inside a session the next prompt does not install the binary")
           # last, as it takes the installed binary away: the install row once more, on the same data folder, with a damaged binary
           with open(os.path.join(root, "bin", os.environ["TARGET"], os.path.basename(artefact)), "ab") as fh:
               fh.write(b"\0")
@@ -466,7 +471,7 @@ jobs:
           note = json.loads(again.stdout).get("systemMessage", "") if again is not None and again.stdout else ""   # what the user is shown
           if again is None or again.returncode != 0 or "budgets are off" not in note or "does not match its hash" not in note:
               errors.append("with a damaged binary the user is not told that budgets are off and why: %r" % note)
-          if os.path.exists(dest + ".verified"):
+          if os.path.exists(dest + ".verified") and open(dest + ".verified", encoding="utf-8").read() != "refused":
               errors.append("with a damaged binary the stamp of the good one is still there")
           if os.name == "nt":   # no launcher on Windows: a binary that is no longer vouched for does not stay
               if os.path.exists(dest):
