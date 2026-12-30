@@ -13,7 +13,7 @@ a malformed one raises ProfileError.
 """
 import sys
 
-sys.dont_write_bytecode = True   # a selftest imports budget.py: leave no __pycache__ in the plugin tree
+sys.dont_write_bytecode = True   # a selftest imports other scripts: leave no __pycache__ in the plugin tree
 import json  # noqa: E402
 import math  # noqa: E402
 import os  # noqa: E402
@@ -222,6 +222,8 @@ def schema_keywords(node, found):
 def selftest():
     import copy
     import tempfile
+    sys.path.insert(0, HERE)
+    import handback
     schema = load_schema()
     unsupported = schema_keywords(schema, set()) - KEYWORDS
     assert not unsupported, "the schema uses keywords the validator lacks: %s" % sorted(unsupported)
@@ -242,6 +244,12 @@ def selftest():
             return
         raise AssertionError("accepted: %s" % text)
 
+    def hooks_read(plug):
+        """The same file through the hooks' own reader."""
+        os.environ["CLAUDE_PLUGIN_ROOT"] = plug
+        del handback._PROFILE[:]
+        return handback.hook_profile()
+
     # 1. a valid profile loads
     assert validate_profile(copy.deepcopy(profile)) and not validate(profile)
     with tempfile.TemporaryDirectory() as tmp:
@@ -252,6 +260,9 @@ def selftest():
         got, over = load_profile(plug, proj)   # no override file: normal
         assert got == profile and over == {}, (got, over)
         assert load_profile(plug)[1] == {} and load_profile(plug, None)[0] == profile
+        lean = hooks_read(plug)
+        assert {k: lean[k] for k in ("problem", "name", "prefix", "marker", "store", "scratch", "other", "roles")} == dict(
+            problem=None, name="demo", prefix="demo:", marker="__demo__", store="__demo__", scratch="__tmp__", other=(1.0, 5.0), roles={"worker": (2.0, 15.0, "none")}), ("the hooks read another profile", lean)
         # 2. a value without `source` is rejected; so is a bad shape
         rejects(dict(profile, policy={"lambda": {"value": 9}}), "missing 'source'")
         rejects(dict(profile, policy={"lambda": {"value": 9, "source": ""}}), "does not match")
@@ -330,7 +341,7 @@ def selftest():
                 assert want in str(e) and "policy.json" in str(e), (text, str(e))
             else:
                 raise AssertionError("accepted %s" % text)
-        for text in ("[]", "null", '{"name": "a", "name": "b"}'):
+        for text in ("[]", "null", json.dumps(profile)[:-1] + ', "name": "b"}'):
             open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n").write(text)
             try:
                 load_profile(plug)
@@ -338,7 +349,8 @@ def selftest():
                 assert "profile.json" in str(e), str(e)
             else:
                 raise AssertionError("accepted profile %s" % text)
-    research_profile_matches_budget_tables()
+            assert hooks_read(plug)["problem"] == "unreadable", "the hooks accept the profile %s" % text
+    research_profile_matches_fallback(handback)
     print("PASS")
 
 
@@ -357,46 +369,36 @@ def front_matter(path):
     raise AssertionError("%s: front matter is not closed" % path)
 
 
-def compare_research(plugin, profile, budget):
-    """Assert that `profile` agrees with budget.py's tables, the agent files' front matter and budget.PRICES."""
-    roles = profile["roles"]
-    assert {r: v["budget_usd"] for r, v in roles.items()} == budget.DEFAULT, "budget_usd drifted from budget.DEFAULT"
-    assert {r: v["time_min"] for r, v in roles.items()} == budget.TIME_DEFAULT, "time_min drifted from budget.TIME_DEFAULT"
-    assert (profile["prefix"], profile["marker"], profile["store"], profile["scratch"]) == ("murmuration-research:", "__statera__", "__statera__", "__instrumenta__")
-    assert profile.get("prefix_aliases") == ["murmuration:"], "the pre-rename prefix is an alias for one release (remove it in the next minor release)"
-    assert [r for r, v in roles.items() if v["handback_check"] == "report"] == [budget_explorer(budget)], "handback_check drifted"
-    assert (profile["other_role"]["budget_usd"], profile["other_role"]["time_min"]) == (2.0, 15.0), "the fallback for an unlisted role changed"
-    assert (budget.OTHER_ROLE, budget.OTHER_TIME) == (2.0, 15.0), "budget.py does not read other_role"
+def compare_research(plugin, profile, handback, prices):
+    """Assert that `profile` agrees with the hooks' fallback (handback.RESEARCH_FALLBACK), the agent files' front matter and the prices of `/lab-status`."""
+    assert handback._values(profile) == handback.RESEARCH_FALLBACK, "the profile drifted from handback.RESEARCH_FALLBACK"
     turns = profile["policy"]["worker.turn_limit"]["value"]
-    for role, v in roles.items():
+    for role, v in profile["roles"].items():
         fm = front_matter(os.path.join(plugin, "agents", role + ".md"))
         assert fm["model"] == v["model"], "%s: model %s in the profile, %s in agents/%s.md" % (role, v["model"], fm["model"], role)
         assert int(fm["maxTurns"]) == turns, "%s: maxTurns %s, worker.turn_limit %s" % (role, fm["maxTurns"], turns)
-    row = budget.PRICES["claude-sonnet-5-5"]
+    row = prices["claude-sonnet-5-5"]
     ratios = profile["policy"]["price_ratios"]["value"]
-    assert (ratios["rho"], ratios["alpha"]) == (row[2] / row[0], row[3] / row[0]), "price_ratios drifted from budget.PRICES"
+    assert (ratios["rho"], ratios["alpha"]) == (row[2] / row[0], row[3] / row[0]), "price_ratios drifted from lab_status.PRICES"
 
 
-def budget_explorer(budget):
-    return budget.EXPLORER.split(":", 1)[1] if hasattr(budget, "EXPLORER") else "explorer"
-
-
-def research_profile_matches_budget_tables():
-    """The research plugin's profile equals the plugin's own tables, so drift between the two fails early. A mutated copy must fail."""
+def research_profile_matches_fallback(handback):
+    """The research plugin's profile equals what the hooks do without one, so drift between the two fails early. A mutated copy must fail."""
     import copy
-    plugin = os.path.normpath(os.path.join(HERE, "..", "..", "plugins", "murmuration-research"))
+    above = os.path.dirname(os.path.dirname(HERE))   # the repository from core/python, its plugins/ from a vendored copy
+    plugin = os.path.join(above if os.path.basename(above) == "plugins" else os.path.join(above, "plugins"), "murmuration-research")
     if not os.path.isdir(os.path.join(plugin, "scripts")):
-        return print("research_profile_matches_budget_tables: skipped (no plugins/murmuration-research beside core/)")
+        return print("research_profile_matches_fallback: skipped (this is an installed plugin, not the repository)")
     sys.path.insert(0, os.path.join(plugin, "scripts"))
-    import budget   # an import failure fails the selftest
+    from lab_status import PRICES   # an import failure fails the selftest
     profile, _ = load_profile(plugin)
-    compare_research(plugin, profile, budget)
+    compare_research(plugin, profile, handback, PRICES)
 
     def mutated(edit):
         p = copy.deepcopy(profile)
         edit(p)
         try:
-            compare_research(plugin, p, budget)
+            compare_research(plugin, p, handback, PRICES)
         except AssertionError:
             return
         raise AssertionError("a mutated profile still matched")

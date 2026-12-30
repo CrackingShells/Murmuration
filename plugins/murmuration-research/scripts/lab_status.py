@@ -1022,6 +1022,30 @@ def _write(path, text):
         fh.write(text)
 
 
+def prices_match_the_hook(tmp):
+    """One request per price rule costs the same here and in the budget hook. The hook's side is `murmuration usage`, run by the binary that MURMURATION_EXE names, else by the shipped one
+    (built from the last release's sources: name your own build after a price change)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build_manifest
+    import install_binary
+    target = install_binary.TARGETS.get((install_binary.platform.system(), install_binary.platform.machine()), "none")
+    exe = os.environ.get("MURMURATION_EXE") or os.path.join(os.path.dirname(sys.path[0]), "bin", target, build_manifest.binary_name(target))
+    every_kind = {"input_tokens": 10007, "output_tokens": 1009, "cache_read_input_tokens": 20011, "cache_creation_input_tokens": 7001,
+                  "cache_creation": {"ephemeral_5m_input_tokens": 3001, "ephemeral_1h_input_tokens": 4000}}
+    requests = [(model, every_kind) for model in PRICES]
+    requests += [("claude-haiku-5-5", dict(every_kind, cache_read_input_tokens=100003)), ("claude-opus-5-6", dict(every_kind, speed="fast"))]
+    path = os.path.join(tmp, "prices.jsonl")
+    _write(path, "".join(json.dumps({"type": "assistant", "requestId": "p%d" % i, "message": {"id": "p%d" % i, "model": model, "usage": use, "stop_reason": "end_turn"}}) + "\n"
+                         for i, (model, use) in enumerate(requests)))
+    done = subprocess.run([exe, "usage", "--transcript", path], capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, ("no usage from", exe, done.stderr)
+    hook = {model: row["usd"] for model, row in json.loads(done.stdout)["models"].items()}
+    here = collections.Counter()
+    for msg in parse_transcript(path, [])[0].values():
+        here[msg["model"]] += message_usd(msg["model"], msg["usage"])
+    assert hook.keys() == here.keys() and all(abs(hook[m] - here[m]) < 1e-9 for m in here), ("/lab-status and the budget hook price differently", dict(here), hook)
+
+
 def selftest():
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.join(tmp, "my.project_x")
@@ -1501,8 +1525,7 @@ def selftest():
         n = by_sid["s2"]["rows"][("main thread", opus)]
         assert abs(n["usd"] - (4.0 + 8.0)) < 1e-9, n  # 1M input at $4 + 1M cache write for 1 hour at $8
         assert by_sid["s2"]["rows"][("main thread", "claude-mystery-1")]["unpriced"] == 1
-        assert abs(message_usd("claude-haiku-5-5", {"input_tokens": 200000}) - 0.5 * 0.2) < 1e-9  # long-prompt Haiku
-        assert abs(message_usd(opus, {"output_tokens": 1000000, "speed": "fast"}) - 40.0) < 1e-9
+        prices_match_the_hook(tmp)
         merged = {}
         for part in ({"output_tokens": 5}, {"output_tokens": 1000000, "speed": "fast", "server_tool_use": {"web_search_requests": 1}},
                      {"output_tokens": 1000000, "server_tool_use": {"web_search_requests": 2, "web_fetch_requests": 4}}):
