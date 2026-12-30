@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SessionStart hook: put the plugin's hook program where the hook rows exec it, `${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe` on every OS (subcommands `budget`, `handback`), once per session; the Rust binary only when nothing doubts it.
+"""SessionStart hook: put the plugin's hook program where the hook rows exec it, `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe` on every OS (subcommands `budget`, `handback`), once per session; the Rust binary only when nothing doubts it.
 
 Python standard library only; hooks.json starts it in exec form (`python3 -S -I install_binary.py`, no shell).
 The binary for this platform (`bin/<target>/<binary name>`: macOS or Linux, arm64/aarch64 or x86_64, or Windows x86_64; the name and the target list come from scripts/build_manifest.py) is installed only when all of these hold:
@@ -8,7 +8,7 @@ The binary for this platform (`bin/<target>/<binary name>`: macOS or Linux, arm6
   (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), gives the Python scripts' stdout, exit code, log kinds and hand-back file.
 On any doubt (and where no binary fits the platform) it installs a launcher that runs `scripts/run_hook.py` instead, and tells the session why: a SessionStart
 `additionalContext` line the model sees, and a line on stderr. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and the budget and hand-back hooks fail without blocking until a binary installs.
-The names are `bin/murmuration.exe` and its stamp `bin/murmuration.exe.verified`, whatever the OS: version 0.2.0 owns `bin/murmuration` and `bin/.verified` in the same data folder, and the two versions must not overwrite each other's files. Copies are atomic (temporary file, then rename), so concurrent
+The names are `bin/murmuration-hooks.exe` and its stamp `bin/murmuration-hooks.exe.verified`, whatever the OS. Every installed version of the plugin shares one data folder, and older ones own `bin/murmuration.exe` with its stamp (0.2.0: `bin/murmuration` and `bin/.verified`): none of those is read, written or removed, so an older session cannot put back a binary that calls a script a newer one dropped. Copies are atomic (temporary file, then rename), so concurrent
 sessions installing into one data folder never expose a partial file. A stamp file next to the binary records what was verified; while binary, sources and stamp agree, the self-test is not repeated.
 Errors that stop the install itself (a data folder that cannot be written, the plugin variables missing) exit 1 with a message on stderr; the budget and hand-back rows then fail without blocking anything.
 """
@@ -226,7 +226,7 @@ def install(root, data, target):
     """Install and return (state, reason): state is 'binary' or 'launcher'; reason says why the launcher."""
     dest_dir = os.path.join(data, "bin")
     os.makedirs(dest_dir, exist_ok=True)
-    dest, stamp = os.path.join(dest_dir, "murmuration.exe"), os.path.join(dest_dir, "murmuration.exe.verified")
+    dest, stamp = os.path.join(dest_dir, "murmuration-hooks.exe"), os.path.join(dest_dir, "murmuration-hooks.exe.verified")
     reason = doubt(root, target)
     if reason is None:
         src = os.path.join(root, "bin", target, load_manifest_tool(root).binary_name(target))
@@ -328,14 +328,20 @@ def selftest():
         # positive control: nothing doubts it, and install() puts the binary in place
         root = fresh("control")
         assert doubt(root, target) is None, doubt(root, target)
-        old = {"murmuration": b"0.2.0 binary", ".verified": b"0.2.0 stamp"}   # version 0.2.0's files in the shared data folder: installing the binary must not touch them (the Windows doubt branch below is checked against a copy of them too)
+        old = {"murmuration": b"0.2.0 binary", ".verified": b"0.2.0 stamp", "murmuration.exe": b"0.4.5 binary", "murmuration.exe.verified": b"0.4.5 stamp"}   # older versions' files in the shared data folder: neither the binary install nor the doubt branches (below) may touch them
         for n, data in old.items():
             write(os.path.join(tmp, "control-data", "bin", n), data, 0o644)
         state, reason = install(root, os.path.join(tmp, "control-data"), target)
         assert (state, reason) == ("binary", None), (state, reason)
-        assert open(os.path.join(tmp, "control-data", "bin", "murmuration.exe"), "rb").read() == launcher_body(root) + b"# stands in for the binary\n"
-        assert os.path.isfile(os.path.join(tmp, "control-data", "bin", "murmuration.exe.verified")) and sorted(os.listdir(os.path.join(tmp, "control-data", "bin"))) == [".verified", "murmuration", "murmuration.exe", "murmuration.exe.verified"]
-        assert all(open(os.path.join(tmp, "control-data", "bin", n), "rb").read() == data for n, data in old.items())
+        assert open(os.path.join(tmp, "control-data", "bin", "murmuration-hooks.exe"), "rb").read() == launcher_body(root) + b"# stands in for the binary\n"
+
+        def untouched(data_dir):
+            """The data folder holds the older versions' files, byte for byte, and returns what else it holds."""
+            for n, was in old.items():
+                assert open(os.path.join(data_dir, "bin", n), "rb").read() == was, n
+            return sorted(set(os.listdir(os.path.join(data_dir, "bin"))) - set(old))
+
+        assert untouched(os.path.join(tmp, "control-data")) == ["murmuration-hooks.exe", "murmuration-hooks.exe.verified"]
         assert doubt(root, None).startswith("no binary is built for this platform")
 
         def flip(path):
@@ -407,7 +413,7 @@ def selftest():
             mutate(root)
             state, reason = install(root, data, target)
             assert state == "launcher" and reason is not None and want in reason, (name, state, reason)
-            assert open(os.path.join(data, "bin", "murmuration.exe"), "rb").read() == launcher_body(root) and not os.path.exists(os.path.join(data, "bin", "murmuration.exe.verified")), name
+            assert open(os.path.join(data, "bin", "murmuration-hooks.exe"), "rb").read() == launcher_body(root) and not os.path.exists(os.path.join(data, "bin", "murmuration-hooks.exe.verified")), name
             if name.startswith("stale"):
                 d = doubt(root, target)
                 assert (d is None) == (name == "stale_new"), (name, d)   # the old manifest is caught by a hash; the regenerated one only by the self-tests
@@ -428,26 +434,27 @@ def selftest():
             assert outs[0] == outs[1], (user, outs)
         # a replace that fails (an exe held open, taken here as a directory in the way) leaves no copy behind
         root = fresh("held")
-        os.makedirs(os.path.join(tmp, "held-data", "bin", "murmuration.exe", "x"))
+        os.makedirs(os.path.join(tmp, "held-data", "bin", "murmuration-hooks.exe", "x"))
         try:
             install(root, os.path.join(tmp, "held-data"), target)
             raise AssertionError("the install did not fail")
         except OSError:
             pass
-        assert sorted(os.listdir(os.path.join(tmp, "held-data", "bin"))) == ["murmuration.exe"], os.listdir(os.path.join(tmp, "held-data", "bin"))
-        # Windows has no launcher: the doubt branch removes the binary and its stamp (taken on this host by setting WINDOWS), and leaves 0.2.0's files alone
+        assert sorted(os.listdir(os.path.join(tmp, "held-data", "bin"))) == ["murmuration-hooks.exe"], os.listdir(os.path.join(tmp, "held-data", "bin"))
+        # Windows has no launcher: the doubt branch removes the binary and its stamp (taken on this host by setting WINDOWS), and leaves the older versions' files alone
         global WINDOWS
         was, WINDOWS = WINDOWS, True
         try:
             root = fresh("windows")
             data = os.path.join(tmp, "windows-data")
             assert install(root, data, target) == ("binary", None)
-            write(os.path.join(data, "bin", "murmuration"), b"0.2.0 binary", 0o644)
+            for n, was in old.items():
+                write(os.path.join(data, "bin", n), was, 0o644)
             mutate = m_sources
             mutate(root)
             state, reason = install(root, data, target)
             assert state == "launcher" and "Rust sources changed" in reason, (state, reason)
-            assert sorted(os.listdir(os.path.join(data, "bin"))) == ["murmuration"], os.listdir(os.path.join(data, "bin"))
+            assert untouched(data) == [], os.listdir(os.path.join(data, "bin"))
             assert install(root, data, target) == ("launcher", reason)   # nothing to remove the second time
         finally:
             WINDOWS = was

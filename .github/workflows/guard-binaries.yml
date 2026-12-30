@@ -400,18 +400,18 @@ jobs:
                   errors.append("install_binary.py exited %d" % install.returncode)
               if install.stdout:
                   errors.append("the launcher was installed, not the binary (stdout is not empty)")
-          if not os.path.isfile(os.path.join(bindir, "murmuration.exe.verified")):
-              errors.append("no bin/murmuration.exe.verified stamp")
-          dest = os.path.join(bindir, "murmuration.exe")
+          if not os.path.isfile(os.path.join(bindir, "murmuration-hooks.exe.verified")):
+              errors.append("no bin/murmuration-hooks.exe.verified stamp")
+          dest = os.path.join(bindir, "murmuration-hooks.exe")
           if not os.path.isfile(dest):
-              errors.append("no bin/murmuration.exe")
+              errors.append("no bin/murmuration-hooks.exe")
           elif open(dest, "rb").read() != open(artefact, "rb").read():
-              errors.append("bin/murmuration.exe is not the CI artefact %s" % artefact)
+              errors.append("bin/murmuration-hooks.exe is not the CI artefact %s" % artefact)
           else:
               shown = subprocess.run([dest, "--version"], capture_output=True).stdout.decode().strip()
               print("installed binary: %s" % shown, flush=True)
               if shown != "murmuration " + os.environ["VERSION"]:
-                  errors.append("bin/murmuration.exe prints %r, not murmuration %s" % (shown, os.environ["VERSION"]))
+                  errors.append("bin/murmuration-hooks.exe prints %r, not murmuration %s" % (shown, os.environ["VERSION"]))
           # every row that execs the installed binary finds a file there
           for event, groups in hooks.items():
               for g in groups:

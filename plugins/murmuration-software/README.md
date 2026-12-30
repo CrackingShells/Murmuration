@@ -68,7 +68,7 @@ published specs, not run.
 
 ## Hook binaries
 
-The hooks run `${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe`. The first session copies a compiled binary
+The hooks run `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe`. The first session copies a compiled binary
 from `bin/` after checking it against `bin/manifest.json`; with no `bin/` (or any doubt) it installs a
 launcher that runs `scripts/run_hook.py`, and says so. The binaries are prebuilt.
 Python 3 is needed either way.

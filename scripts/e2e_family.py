@@ -6,7 +6,7 @@
                                                  CLAUDE_CONFIG_DIR (and HOME), the installed skills, agents and MCP tools listed, the directory deleted
 
 Gate 1 is `scripts/golden_hooks.py --check` and the hand-off scorer is `scripts/e2e_handoff.py`; both are run or imported here, not copied.
-Hooks run the way hooks.json runs them: `install_binary.py` puts `${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe` in a data folder of its own per plugin (the Python launcher when the plugin
+Hooks run the way hooks.json runs them: `install_binary.py` puts `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe` in a data folder of its own per plugin (the Python launcher when the plugin
 ships no verified binary), and the hook rows exec that file with the event on stdin. The MCP servers run over stdio with JSON-RPC lines. Nothing needs a model: where a check would,
 it is not made here and the report says so.
 
@@ -91,15 +91,15 @@ def install_hooks(plug, tmp):
     done = run(plug, "install_binary.py", [], tmp, data=data)
     if done.returncode:
         raise RuntimeError("install_binary %s: %s" % (plug["key"], done.stderr.strip()))
-    exe = os.path.join(data, "bin", "murmuration.exe")
+    exe = os.path.join(data, "bin", "murmuration-hooks.exe")
     with open(exe, "rb") as fh:
         head = fh.read(2)
     return data, ("launcher (scripts/run_hook.py)" if head == b"#!" else "binary") + ("; " + done.stderr.strip().splitlines()[0][:100] if done.stderr.strip() else "")
 
 
 def hook(plug, data, sub, event, cwd):
-    """The hooks.json row: `${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe <sub>` with the event on stdin. (returncode, parsed stdout or None)."""
-    done = subprocess.run([os.path.join(data, "bin", "murmuration.exe"), sub], input=json.dumps(event), capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env_for(plug, data))
+    """The hooks.json row: `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe <sub>` with the event on stdin. (returncode, parsed stdout or None)."""
+    done = subprocess.run([os.path.join(data, "bin", "murmuration-hooks.exe"), sub], input=json.dumps(event), capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env_for(plug, data))
     out = None
     if done.stdout.strip():
         try:
