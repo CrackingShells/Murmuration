@@ -616,15 +616,15 @@ mod tests {
         let priced = asst("s", 1, 0)
             + &asst("s", 1000, 0) // Sonnet: 2 input at 2 + 1000 output at 10 = 0.010004
             + &req("d", "claude-sonnet-5-5-20261001", "\"output_tokens\": 1000") // a dated name: 1000 at 10 = 0.01
-            + &req("f", "claude-opus-5-5", "\"output_tokens\": 1000, \"speed\": \"fast\"") // fast, twice the price: 1000 at 20, x 2 = 0.04
-            + &req("h", "claude-haiku-5-5", "\"input_tokens\": 200000, \"output_tokens\": 1000") // Haiku over 100k of prompt: 200000 at 0.50 + 1000 at 2.50 = 0.1025
+            + &req("f", "claude-opus-5-5", "\"input_tokens\": 1000, \"output_tokens\": 1000, \"speed\": \"fast\"") // fast, twice the price: (1000 at 4 + 1000 at 20) x 2 = 0.048
+            + &req("h", "claude-haiku-5-5", "\"input_tokens\": 1, \"cache_read_input_tokens\": 60000, \"cache_creation_input_tokens\": 40000, \"output_tokens\": 1000") // Haiku over 100k of prompt, the cache included: 1 at 0.50 + 60000 at 0.05 + 40000 at 0.625 + 1000 at 2.50 = 0.0305005
             + &req("w", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000, \"cache_creation\": {\"ephemeral_1h_input_tokens\": 100000}") // 1-hour writes: 100000 at 4 = 0.4
             + &req("u", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000") // writes of unsaid duration, at the 5-minute price: 100000 at 2.50 = 0.25
             + &req("r", "claude-sonnet-5-5", "\"cache_read_input_tokens\": 100000"); // reads: 100000 at 0.10 = 0.01
         std::fs::write(&f, priced).unwrap();
         let got = call("one request per price rule");
         assert_eq!((got.requests, got.unpriced), (7, 0));
-        assert!((got.usd.f() - 0.822_504).abs() < 1e-9, "{}", got.usd.f());
+        assert!((got.usd.f() - 0.758_504_5).abs() < 1e-9, "{}", got.usd.f());
         // what cannot be read is left out and named, the rest counts; a lone CR ends a line, a last line without a newline waits
         let (a, b, c) = (asst("c1", 10, 0), asst("c2", 10, 0), asst("c3", 5, 0));
         let odd = b.replace("\"input_tokens\": 2", "\"input_tokens\": \"2\"").replace("\"claude-sonnet-5-5\"", "5").replace("\"c2\"", "7")
