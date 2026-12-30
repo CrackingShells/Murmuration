@@ -17,7 +17,7 @@ The binary needs no Python for budgets, and an installer that puts it in place u
 ## Status
 ```mermaid
 graph TD
-    rust_hook[Rust hook]:::inprogress
+    rust_hook[Rust hook]:::done
     installer[Installer]:::done
     proof[Proof]:::planned
     classDef done       fill:#166534,color:#bbf7d0
@@ -30,7 +30,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `rust_hook.md` | 📄 Leaf Task | 🔄 In Progress |
+| `rust_hook.md` | 📄 Leaf Task | ✅ Done |
 | `installer.md` | 📄 Leaf Task | ✅ Done |
 | `proof/` | 📁 Directory | ⬜ Planned |
 

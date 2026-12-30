@@ -22,7 +22,7 @@ Metering, `core/rust/src/metering/`: it moves out of `budget.rs` and knows nothi
 
 `Usage` holds the brief, USD, recorded USD, requests, requests without a price, the picked messages and the kinds of value skipped. `pick` is a function on the text of a coordinator message; each picked message carries its text, its time (absent when unreadable) and the USD before it. `budget.rs` picks messages with a budget or time line and interprets them. Price table and formula stay private: nothing outside needs them in this release.
 
-Suggested files: `mod.rs` (entry points), `price.rs`, `transcript.rs`, `resume.rs`. The resume file stores picked messages instead of parsed raises, so its format number goes up; older files are ignored and rebuilt. The agent state keeps its exact format.
+Suggested files: `mod.rs` (entry points), `price.rs`, `transcript.rs`, `resume.rs`. The resume file stores picked messages instead of parsed raises, so its format number goes up to 3; older files are ignored and rebuilt. It also stores the kinds skipped so far, so that a later read still reports them. The agent state keeps its exact format.
 
 Reuse, do not rewrite: JSON in `json.rs`; text, digits, paths in `text.rs`; time, rounding, logging, lab and store folders in `hook.rs`; the profile in `profile.rs`. In Python, the readers of `handback.py` and the names in `build_manifest.py` and `install_binary.py` (`TARGETS`). This is a move: functions keep their body unless a row below changes it.
 
@@ -37,10 +37,11 @@ Delegated cases: the budget code gets an error type without a delegate variant, 
 | Content, or one content block | Adds nothing to the output estimate |
 | Model name | Unknown model, today's fallback price |
 | Request id | As a missing id |
-| Whole line (also nested too deeply) | Skipped, as a line that is not JSON |
+| Whole line (also nested deeper than the JSON parser accepts, about 10,000 levels) | Skipped, as a line that is not JSON. Only lines the reader has to parse are reported |
+| Tool input nested deeper than 40 levels | Counted like any other; the old limit is gone |
 | Saved agent state | As today's state that is not an object: file left as it is, hook silent, no limit reset |
-| Pending dispatch record | Skipped, expires as usual |
-| Event field | Counts as absent; without it the hook stays silent |
+| Pending dispatch record | Skipped, expires as usual. Logged at each start that meets it, so it can repeat |
+| Event field | Counts as absent; without agent id, agent type or tool input the hook stays silent and logs nothing |
 | Panic or no thread | Silent, exit 0 |
 
 Where it is logged: kinds skipped in a transcript: a `skipped` list on the agent's `end` record, left out when empty. It needs no extra write per call and no change to the agent state. The other rows: an `unreadable` record naming the value, written only by the dispatch, start and stop events, which happen once per run. This replaces the plan's "once per agent and kind", which would have needed a marker file or a new state key.
@@ -89,7 +90,7 @@ Only guards stay: a behaviour someone relies on, checked where they can see it, 
 |:--|:--|:--|:--|
 | Spend is the same read at once, in pieces, or after a truncated, replaced, rewritten or damaged file | Rust `a_transcript_read_in_pieces...`: keep, move with the code, damaged-field rows cut to one per distinct failure | rust_hook | Kept requests dropped on resume: "a partial last line", 192 requests, not 200. Tail checksum ignored: "rewritten in place: read whole", 0 bytes read, not 15400 |
 | A streamed request counts once; only the coordinator's own message raises a budget | Same test: extend with a quoted budget line in a tool result and one total worked out by hand | rust_hook | Output summed over records: (1, 0.010014), not (1, 0.010004). Any origin picked: 2 messages, not 1 |
-| An unreadable value never stops an agent | Same test, "lines that do not parse": extend. Scenario `unreadable_values` replaces `malformed_stdin_budget` and includes its case | rust_hook | A bad line ends the read: no usage (`unwrap` on `None`). Token skip not noted: `tokens` missing from `skipped`. Unreadable state read as none: `u2.json` rewritten in `unreadable_values`. Event fields not logged: its `harness.jsonl` differs |
+| An unreadable value never stops an agent | Same test, "lines that do not parse": extend. Scenario `unreadable_values` replaces `malformed_stdin_budget` and includes its case (golden group `budget`) | rust_hook | A bad line ends the read: no usage (`unwrap` on `None`). Token skip not noted: `tokens` missing from `skipped`. Unreadable state read as none: `u2.json` rewritten in `unreadable_values`. Event fields not logged: its `harness.jsonl` differs |
 | The start note names the lab with the system's path separator | Rust `start_note_joins...`: keep | rust_hook | Not rerun: unchanged by this leaf |
 | The hand-off notice uses the last main-thread record | Rust `context_size_is...`: keep, move with the code; compare with the `handoff` scenarios, drop if they already fail on the same bug | rust_hook | Sidechain record counted: Some(101), not Some(12). Both kept: with the first record taken instead of the last, the `handoff` scenarios still pass and this test fails, Some(12), not Some(22) |
 | An agent started from `hooks.json` gets its budget; parallel calls at the ceiling send one stop | `install_smoke`, dispatch step: continue to the ceiling with parallel calls; the visible stop replaces the look into the pending file | installer | State lock removed from a scratch build: `8 calls at the ceiling must give one stop and exit 0`, two to eight stops in five of five runs |

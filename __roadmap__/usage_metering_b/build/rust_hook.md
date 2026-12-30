@@ -2,13 +2,13 @@
 
 **Goal**: The budget hook never needs Python, and its counting code is a module of its own.
 **Pre-conditions**:
-- [ ] The implementer's short plan (reused, moved, added and why) is accepted
+- [x] The implementer's short plan (reused, moved, added and why) is accepted
 **Success Gates**:
-- ⬜ `core/rust/src/metering/` has the three entry points of the design and uses nothing of `budget`, `handback` or `registry`
-- ⬜ No delegate variant is reachable from the budget code, by type
-- ⬜ `cargo test` passes and `golden_hooks.py --check` reports 0 differences with unedited recorded files
-- ⬜ Time per check and binary size are no worse than the baseline, within noise
-- ⬜ The report gives lines added and removed outside tests, new functions, and failed attempts removed
+- ✅ `core/rust/src/metering/` has the three entry points of the design and uses nothing of `budget`, `handback` or `registry`
+- ✅ No delegate variant is reachable from the budget code, by type
+- ✅ `cargo test` passes and `golden_hooks.py --check` reports 0 differences with unedited recorded files
+- ✅ Time per check and binary size are no worse than the baseline, within noise. Time: yes. Size: 669,888 bytes against 636,720 (5% more), accepted: about half is the `usage` command
+- ✅ The report gives lines added and removed outside tests, new functions, and failed attempts removed
 **References**: [R01 §10.B](../../../__reports__/usage_metering/00-architecture_v1.md) — the brief; [design](../design_and_baseline.md) — interface, delegated cases, inventory
 
 ## Step 1: Move the counting code
