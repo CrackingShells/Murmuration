@@ -7,7 +7,7 @@
 # - an artefact missing or faulty (wrong name or type, other sources): assemble fails the job, Windows included; every target is required and no row has continue-on-error.
 # - a wrong-architecture binary: each build row checks `file` before upload (and assemble again); a runner label that moved to another architecture fails there.
 # - a vendored copy that differs from core/: `vendored` runs scripts/vendor_core.py --check on every event (pure Python, ubuntu only) and names the drifted file; `release` and `commit_back` wait for it.
-# - a hook whose output changed, a wrong price included: `golden` replays the recorded scenarios of core/tests/golden through the Python hooks and a binary it builds, on every event; `release` and `commit_back` wait for it.
+# - a hook whose output changed: `golden` replays the recorded scenarios of core/tests/golden through the Python hooks and a binary it builds, on every event; `release` and `commit_back` wait for it.
 # - the version a binary prints: `changes` computes the version the release will cut (`cz bump --dry-run`), every row builds with it as MURMURATION_VERSION and checks its own binary, bin/manifest.json records it, and `release` cuts nothing whose binaries print another. A push that releases with no source change rebuilds for that reason alone.
 name: guard-binaries
 # No path filter on a trigger: the commit check must run on every push to main, and a workflow skipped by `paths` leaves its checks pending. `changes` filters per job instead.
