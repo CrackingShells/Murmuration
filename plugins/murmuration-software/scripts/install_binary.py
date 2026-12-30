@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""SessionStart hook: put the plugin's hook program where the hook rows exec it, `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe` on every OS (subcommands `budget`, `handback`), once per session; the Rust binary only when nothing doubts it.
+"""SessionStart hook: put the plugin's hook program where the hook rows exec it, `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe` on every OS (subcommands `budget`, `handback`; in the software plugin also `registry`, `git_guard`), once per session; the Rust binary only when nothing doubts it.
 
 Python standard library only; hooks.json starts it in exec form (`python3 -S -I install_binary.py`, no shell).
 The binary for this platform (`bin/<target>/<binary name>`: macOS or Linux, arm64/aarch64 or x86_64, or Windows x86_64; the name and the target list come from scripts/build_manifest.py) is installed only when all of these hold:
   (a) its sha256 equals the one in `bin/manifest.json`, and the manifest lists every binary that bin/ holds;
   (b) the sha256 of `scripts/budget.py`, `handback.py`, `run_hook.py` and of the Rust sources (computed with scripts/build_manifest.py's rule) equal the manifest's, which binds the binary to the scripts and to the listed Rust sources that are on disk (the hashes do not show how the binary was built: CI building the binary and the manifest from one checkout does);
-  (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), gives the expected decisions and figures, log kinds and hand-back file.
-On any doubt (and where no binary fits the platform) there are no budgets: the budget hook exists only in the binary. It then installs a launcher that answers `budget` with nothing and runs the other hooks through `scripts/run_hook.py`, and tells the session why: a SessionStart
-`additionalContext` line the model sees, and a line on stderr. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
+  (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), gives the expected decisions and figures, log kinds and hand-back file, within DEADLINE_S.
+On any doubt (and where no binary fits the platform) there are no budgets: the budget hook exists only in the binary. It then installs a launcher that answers `budget` with nothing and runs the other hooks through `scripts/run_hook.py`, and tells the session why, in the SessionStart
+answer: `systemMessage`, which the user sees, and `additionalContext`, which the model sees. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
 The names are `bin/murmuration-hooks.exe` and its stamp `bin/murmuration-hooks.exe.verified`, whatever the OS. Every installed version of the plugin shares one data folder, and older ones own `bin/murmuration.exe` with its stamp (0.2.0: `bin/murmuration` and `bin/.verified`): none of those is read, written or removed, so an older session cannot put back a binary that calls a script a newer one dropped. Copies are atomic (temporary file, then rename), so concurrent
-sessions installing into one data folder never expose a partial file. A stamp file next to the binary records what was verified; while binary, sources and stamp agree, the self-test is not repeated.
-Errors that stop the install itself (a data folder that cannot be written, the plugin variables missing) exit 1 with a message on stderr; the budget and hand-back rows then fail without blocking anything.
+sessions installing into one data folder never expose a partial file. A stamp file next to the binary records what was verified; while binary, sources and stamp agree and the installed file still starts here, the self-test is not repeated.
+Whatever fails ends in that message and exit 0, also where what was installed before cannot be replaced (a data folder that cannot be written, an exe held open on Windows). Only missing plugin variables exit 1, with a line on stderr.
 """
 import hashlib
 import importlib.util
@@ -20,12 +20,14 @@ import platform
 import stat
 import subprocess
 import sys
+import time
 
 SCRIPTS = ["budget.py", "handback.py", "run_hook.py"]   # as in build_manifest.py
 # hosts whose installs are supported; the triples are build_manifest.ALL_TARGETS (platform.machine() says AMD64 on Windows)
 TARGETS = {("Darwin", "arm64"): "aarch64-apple-darwin", ("Darwin", "x86_64"): "x86_64-apple-darwin",
            ("Linux", "x86_64"): "x86_64-unknown-linux-gnu", ("Linux", "aarch64"): "aarch64-unknown-linux-gnu",
            ("Windows", "AMD64"): "x86_64-pc-windows-msvc"}
+DEADLINE_S = 6   # for running the binary at one session start. The hooks.json row is killed at 10 s, without a message; a new file's first start took up to 0.4 s (macOS and Windows scan it)
 WINDOWS = os.name == "nt"   # a name so that the self-test can take the Windows doubt branch on any host
 
 
@@ -111,10 +113,7 @@ def doubt(root, target):
         return "bin/manifest.json lists no binary for %s" % target
     if digest(src) != manifest["binaries"][target]:
         return "the binary bin/%s/%s does not match its hash in bin/manifest.json" % (target, name)
-    try:
-        extra = sorted(t for t in tool.present_binaries(root) if t not in manifest["binaries"])
-    except OSError as exc:
-        return "bin/ cannot be listed (%s)" % type(exc).__name__
+    extra = sorted(t for t in tool.present_binaries(root) if t not in manifest["binaries"])
     if extra:
         return "bin/ holds a binary for %s that bin/manifest.json does not list" % ", ".join(extra)
     scripts = manifest.get("scripts_sha256")
@@ -126,34 +125,31 @@ def doubt(root, target):
                 return "scripts/%s changed since the binaries were built" % n
         except OSError:
             return "scripts/%s cannot be read" % n
-    try:
-        return sources_doubt(root, tool, manifest)
-    except KeyboardInterrupt:
-        raise
-    except BaseException as exc:
-        return "the Rust sources cannot be hashed (%s)" % type(exc).__name__
+    return sources_doubt(root, tool, manifest)
 
 
-def answer_of(stdout):
-    """What a hook printed, as (decision, the text that carries its figures): ("silent", ""), ("note" | "block" | "deny", text), else ("other", the output)."""
+def answer_of(stdout, event):
+    """What a hook printed for `event`, if Claude Code would apply it, as (decision, the text that carries its figures): ("silent", ""), ("note" | "block" | "deny", text), else ("other", the output)."""
     if not stdout:
         return "silent", ""
     try:
         out = json.loads(stdout)
-        if out.get("decision") == "block":
+        if set(out) == {"decision", "reason"} and out["decision"] == "block":
             return "block", out["reason"]
         spec = out["hookSpecificOutput"]
-        if spec.get("permissionDecision") == "deny":
-            return "deny", spec["permissionDecisionReason"]
-        return "note", spec["additionalContext"]
+        if set(out) == {"hookSpecificOutput"} and spec["hookEventName"] == event:
+            if spec.get("permissionDecision") == "deny":
+                return "deny", spec["permissionDecisionReason"]
+            return "note", spec["additionalContext"]
     except (ValueError, KeyError, TypeError, AttributeError):
-        return "other", stdout.decode("utf-8", "replace")
+        pass
+    return "other", stdout.decode("utf-8", "replace")
 
 
-def hook_selftest(root, binary):
+def hook_selftest(root, binary, deadline):
     """Why the binary may not be installed, judged by running it, or None.
 
-    Six budget and hand-back events run in a temporary lab. Each must exit 0 with nothing on stderr and give the expected decision (silent, note, block or deny) with the figures and paths a user
+    Six budget and hand-back events run in a temporary lab, all before `deadline` (of time.monotonic). Each must exit 0 with nothing on stderr and give the expected decision (silent, note, block or deny) with the figures and paths a user
     relies on; the wording is not compared. The kinds of the lines in harness.jsonl and the hand-back file, a stored format, must be equal (the time of the hand-back aside)."""
     import re
     import tempfile
@@ -192,7 +188,9 @@ def hook_selftest(root, binary):
                 with open(tx, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(transcript)
             try:
-                p = subprocess.run([binary, which], input=json.dumps(dict(event, cwd=lab, transcript_path=lab + "/s.jsonl")).encode(), capture_output=True, timeout=10, env=env)
+                p = subprocess.run([binary, which], input=json.dumps(dict(event, cwd=lab, transcript_path=lab + "/s.jsonl")).encode(), capture_output=True, timeout=max(0, deadline - time.monotonic()), env=env)
+            except subprocess.TimeoutExpired:
+                return "the binary does not answer in time on this system (%g s)" % DEADLINE_S
             except (OSError, subprocess.SubprocessError) as exc:
                 if isinstance(exc, FileNotFoundError) and platform.system() == "Linux":   # the file is there: what is not found is the program loader it asks for
                     why = "it needs the glibc loader, which Alpine and other musl systems do not have"
@@ -203,7 +201,7 @@ def hook_selftest(root, binary):
                 line = p.stderr.decode("utf-8", "replace").strip().split("\n")[0][:200]
                 how = "exit %d" % p.returncode if p.returncode > 0 else "killed by signal %d" % -p.returncode
                 return "the binary fails on this system (%s%s)" % (how, ": " + line if line else "")
-            got, text = answer_of(p.stdout)
+            got, text = answer_of(p.stdout, event["hook_event_name"])
             if p.stderr or got != decision or not all(h in text for h in holds):
                 return "the binary gives other results than expected on the self-test (step %d, %s: expected %s %s, got %s %s, stderr %s)" % (
                     n, which, decision, holds, got, repr(text)[:160], repr(p.stderr)[:80])
@@ -230,12 +228,22 @@ def hook_selftest(root, binary):
     return None
 
 
-def atomic_write(dest, data, mode):
+def atomic_write(dest, data, mode, check=None):
+    """Put `data` at `dest` by rename, unless `check` of the temporary file returns a reason, which is then returned. The temporary file does not stay."""
     tmp = "%s.tmp%d" % (dest, os.getpid())
-    with open(tmp, "wb") as fh:
-        fh.write(data)
-    os.chmod(tmp, mode)
-    os.replace(tmp, dest)
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, mode)
+        bad = check and check(tmp)
+        if not bad:
+            os.replace(tmp, dest)
+        return bad
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def launcher_body(root):
@@ -243,40 +251,27 @@ def launcher_body(root):
     return ("#!/bin/sh\n[ \"$1\" = budget ] && exec cat >/dev/null\nexec python3 -S -I '%s' \"$1\"\n" % os.path.join(root, "scripts", "run_hook.py").replace("'", "'\\''")).encode()
 
 
-def install(root, data, target):
-    """Install and return (state, reason): state is 'binary' or 'launcher'; reason says why the launcher."""
-    dest_dir = os.path.join(data, "bin")
-    os.makedirs(dest_dir, exist_ok=True)
-    dest, stamp = os.path.join(dest_dir, "murmuration-hooks.exe"), os.path.join(dest_dir, "murmuration-hooks.exe.verified")
-    reason = doubt(root, target)
-    if reason is None:
-        src = os.path.join(root, "bin", target, load_manifest_tool(root).binary_name(target))
-        sha = digest(src)
-        want_stamp = json.dumps({"binary": sha, "scripts": {n: digest(os.path.join(root, "scripts", n)) for n in SCRIPTS}, "python": sys.version.split()[0]}, sort_keys=True)
-        try:
-            current = digest(dest) == sha and open(stamp, encoding="utf-8").read() == want_stamp
-        except OSError:
-            current = False
-        if current:
-            return "binary", None
-        tmp = "%s.tmp%d" % (dest, os.getpid())
-        with open(src, "rb") as fi, open(tmp, "wb") as fo:
-            fo.write(fi.read())
-        os.chmod(tmp, 0o755)
-        bad = hook_selftest(root, tmp)
-        if bad is None:
-            try:
-                os.replace(tmp, dest)
-                atomic_write(stamp, want_stamp.encode(), 0o644)
-            except OSError:   # an exe held open by another session (Windows): do not leave the copy behind on every retry
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-                raise
-            return "binary", None
-        os.remove(tmp)
-        reason = bad
+def put_binary(root, target, dest, stamp):
+    """Put the binary, which nothing doubts, at `dest` if it behaves here; return why not, or None."""
+    src = os.path.join(root, "bin", target, load_manifest_tool(root).binary_name(target))
+    sha = digest(src)
+    want_stamp = json.dumps({"binary": sha, "scripts": {n: digest(os.path.join(root, "scripts", n)) for n in SCRIPTS}}, sort_keys=True)
+    deadline = time.monotonic() + DEADLINE_S
+    try:   # the stamp says what was verified, not that this system starts it: hosts with different C libraries can share a data folder
+        if digest(dest) == sha and open(stamp, encoding="utf-8").read() == want_stamp and subprocess.run([dest, "--version"], capture_output=True, timeout=DEADLINE_S).returncode == 0:
+            return None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    with open(src, "rb") as fh:
+        body = fh.read()
+    bad = atomic_write(dest, body, 0o755, lambda tmp: hook_selftest(root, tmp, deadline))
+    if bad is None:
+        atomic_write(stamp, want_stamp.encode(), 0o644)
+    return bad
+
+
+def put_launcher(root, dest, stamp):
+    """Replace what is installed by the launcher; on Windows by nothing."""
     try:
         os.remove(stamp)
     except OSError:
@@ -286,14 +281,34 @@ def install(root, data, target):
             os.remove(dest)
         except FileNotFoundError:
             pass
-        return "launcher", reason
+        return
     body = launcher_body(root)
     try:
         if open(dest, "rb").read() == body:
-            return "launcher", reason
+            return
     except OSError:
         pass
     atomic_write(dest, body, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+
+
+def install(root, data, target):
+    """Install and return (state, reason). state is 'binary', 'launcher', or, where that could not be put in place, 'kept' (an earlier file stays) or 'nothing'; reason says why not the binary.
+    Every failure ends here, so that the session is always told."""
+    dest = os.path.join(data, "bin", "murmuration-hooks.exe")
+    stamp = dest + ".verified"
+    try:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        reason = doubt(root, target) or put_binary(root, target, dest, stamp)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:
+        reason = "the binary cannot be installed (%s: %s)" % (type(exc).__name__, exc)
+    if reason is None:
+        return "binary", None
+    try:
+        put_launcher(root, dest, stamp)
+    except OSError:
+        return ("kept" if os.path.exists(dest) else "nothing"), reason
     return "launcher", reason
 
 
@@ -309,8 +324,8 @@ def selftest():
     its own reason."""
     import shutil
     import tempfile
-    global WINDOWS, hook_selftest
-    accept_all = lambda root, binary: None   # stands in for the self-test wherever an install must succeed
+    global WINDOWS, DEADLINE_S, hook_selftest
+    accept_all = lambda root, binary, deadline: None   # stands in for the self-test wherever an install must succeed
     real_check, hook_selftest = hook_selftest, accept_all
     stand_in = b"#!/bin/sh\n# stands in for the binary\n"
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -404,6 +419,13 @@ def selftest():
             write(os.path.join(root, "bin", target, "murmuration"), b"#!/bin/sh\nexit 0\n")
             manifest(root)
 
+        def m_hang(root):
+            write(os.path.join(root, "bin", target, "murmuration"), b"#!/bin/sh\nexec sleep 2\n")   # answers each event, but late
+            manifest(root)
+
+        def m_deep(root):   # a manifest that is no error the reader expects
+            write(os.path.join(root, "bin", "manifest.json"), b"[" * 100000)
+
         def m_symlink(root):
             path = os.path.join(root, "bin", target, "murmuration")
             os.rename(path, path + ".real")
@@ -425,6 +447,8 @@ def selftest():
                  ("missing", m_missing, "is missing"),
                  ("stale_old", m_stale_old_manifest, "does not match its hash"),
                  ("stale_new", m_stale_new_manifest, "gives other results than expected on the self-test (step 2, budget: expected note"),
+                 ("hang", m_hang, "does not answer in time"),
+                 ("deep", m_deep, "cannot be installed (RecursionError"),
                  ("symlink", m_symlink, "is a symlink"),
                  ("loader_exits", m_loader_exits, "scripts/build_manifest.py cannot be loaded (SystemExit)"),
                  ("build_rs", m_new("rust/build.rs"), "Rust sources changed since the binaries were built (rust/build.rs)"),
@@ -446,16 +470,17 @@ def selftest():
             if name in ("sources", "stale_new"):   # a good install first: the mutation must replace it
                 assert install(root, data, target) == ("binary", None), name
             mutate(root)
-            if name == "stale_new":
-                hook_selftest = real_check
+            limit = DEADLINE_S
+            if name in ("stale_new", "hang"):
+                hook_selftest, DEADLINE_S = real_check, 0.5 if name == "hang" else limit
             state, reason = install(root, data, target)
-            hook_selftest = accept_all
+            hook_selftest, DEADLINE_S = accept_all, limit
             assert state == "launcher" and reason is not None and want in reason, (name, state, reason)
             assert open(os.path.join(data, "bin", "murmuration-hooks.exe"), "rb").read() == launcher_body(root) and not os.path.exists(os.path.join(data, "bin", "murmuration-hooks.exe.verified")), name
             assert launched(data, root, "budget", hook_event_name="SubagentStart") == (0, b"", b""), name
             if name == "sources":
                 code, out, _ = launched(data, root, "handback", hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={"message": "m"})
-                assert code == 0 and answer_of(out)[0] == "deny", (name, code, out)
+                assert code == 0 and answer_of(out, "PreToolUse")[0] == "deny", (name, code, out)
             if name.startswith("stale"):
                 d = doubt(root, target)
                 assert (d is None) == (name == "stale_new"), (name, d)   # the old manifest is caught by a hash; the regenerated one only by running it
@@ -465,14 +490,11 @@ def selftest():
         for rel in ("rust/.DS_Store", "rust/src/.DS_Store", "rust/target/release/x.rs", "rust/src/notes.txt"):
             write(os.path.join(os.path.join(tmp, "control"), rel), b"stray", 0o644)
         assert doubt(os.path.join(tmp, "control"), target) is None
-        # a replace that fails (an exe held open, taken here as a directory in the way) leaves no copy behind
+        # a replace that fails (an exe held open, taken here as a directory in the way) is still told, and leaves no copy behind
         root = fresh("held")
         os.makedirs(os.path.join(tmp, "held-data", "bin", "murmuration-hooks.exe", "x"))
-        try:
-            install(root, os.path.join(tmp, "held-data"), target)
-            raise AssertionError("the install did not fail")
-        except OSError:
-            pass
+        state, reason = install(root, os.path.join(tmp, "held-data"), target)
+        assert state == "kept" and "cannot be installed" in reason, (state, reason)
         assert sorted(os.listdir(os.path.join(tmp, "held-data", "bin"))) == ["murmuration-hooks.exe"], os.listdir(os.path.join(tmp, "held-data", "bin"))
         # Windows has no launcher: the doubt branch removes the binary and its stamp (taken on this host by setting WINDOWS), and leaves the older versions' files alone
         was, WINDOWS = WINDOWS, True
@@ -512,18 +534,26 @@ def main():
     if not root or not data:
         sys.stderr.write("murmuration install: CLAUDE_PLUGIN_ROOT or CLAUDE_PLUGIN_DATA is not set; the hook binary is not installed and the budget and hand-back hooks will fail\n")
         return 1
+    state, reason = install(root, data, TARGETS.get((platform.system(), platform.machine())))
+    if state == "binary":
+        return 0
     try:
-        state, reason = install(root, data, TARGETS.get((platform.system(), platform.machine())))
-    except Exception as exc:
-        sys.stderr.write("murmuration install: cannot install the hook binary into %s (%s: %s); the budget and hand-back hooks will fail until this is fixed\n" % (data, type(exc).__name__, exc))
-        return 1
-    if state == "launcher":
         label = plugin_profile(root)["name"]
-        others = ("The plugin's other hooks that need the binary (hand-backs; in the software plugin also the git guard and the agent registry) are off too until a binary installs." if WINDOWS
-                  else "The plugin's other hooks run as Python scripts.")
+    except KeyboardInterrupt:
+        raise
+    except BaseException:   # handback.py, which reads the profile, can be what is missing or broken
+        label = "murmuration"
+    if state == "kept":
+        note = "%s: the hook binary could not be installed, because %s. The file installed before cannot be replaced and stays in use until a later session replaces it: an earlier binary still enforces its budgets." % (label, reason)
+    else:
+        if state == "nothing":
+            others = "No file could be installed, so the hooks that run it fail without blocking."
+        elif WINDOWS:
+            others = "The plugin's other hooks that need the binary (hand-backs; in the software plugin also the git guard and the agent registry) are off too until a binary installs."
+        else:
+            others = "The plugin's other hooks run as Python scripts."
         note = "%s: budgets are off on this machine, because %s. Agents run without limits: no budget or time notes and no stop at a ceiling. %s" % (label, reason, others)
-        sys.stderr.write(note + "\n")
-        sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
+    sys.stdout.write(json.dumps({"systemMessage": note, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
     return 0
 
 
