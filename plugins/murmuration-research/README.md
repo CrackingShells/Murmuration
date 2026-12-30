@@ -188,7 +188,7 @@ Then start a new session. An update arrives only when the plugin's version numbe
 Without a real `python3`, `/lab` and `/lab-status` do not run, and the install, resume-brief and
 user-words hooks fail without blocking. The user-words hook runs in the background, so when it fails
 nothing is shown and your words go unrecorded. The budget and hand-back hooks run the installed
-binary: once a session with `python3` has installed it, only the rare event the binary hands to the
-Python hooks needs Python; until then they fail without blocking.
+binary: once a session with `python3` has installed it, budgets need no Python, and a hand-back needs it
+only in the rare case that the binary passes to the Python hook. Until then both fail without blocking.
 
 Source and documentation: <https://github.com/CrackingShells/Murmuration>. Licence: AGPL-3.0-only (`LICENSE`).

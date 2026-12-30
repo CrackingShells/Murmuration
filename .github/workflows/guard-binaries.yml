@@ -1,4 +1,4 @@
-# Builds the `murmuration` hook binary once per target from core/rust on five runners, checks each against the Python hooks, and commits bin/ back to main, into every plugin (plugins/*/profile.json), when everything agrees. Cases:
+# Builds the `murmuration` hook binary once per target from core/rust on five runners, checks each against the recorded scenarios and the Python hooks (budgets have no Python side), and commits bin/ back to main, into every plugin (plugins/*/profile.json), when everything agrees. Cases:
 # - the plugins: none is named here. Every step finds them with .github/scripts/ci_plugins.py, and .github/scripts/ship_bin.py copies the one build into each plugin's bin/ and writes each plugin's manifest from that plugin's own sources, so a plugin that was added or renamed changes no line below.
 # - main moves during the run: commit_back fetches origin/main, builds on that tip, commits only if the hashed sources (rust_sources_sha256, scripts_sha256) are unchanged, else exits 0 (the newer push runs its own build); it retries a rejected push 3 times.
 # - commit-back loop: a GITHUB_TOKEN push starts no workflow, and the bump commit carries [skip ci].
@@ -7,7 +7,7 @@
 # - an artefact missing or faulty (wrong name or type, other sources): assemble fails the job, Windows included; every target is required and no row has continue-on-error.
 # - a wrong-architecture binary: each build row checks `file` before upload (and assemble again); a runner label that moved to another architecture fails there.
 # - a vendored copy that differs from core/: `vendored` runs scripts/vendor_core.py --check on every event (pure Python, ubuntu only) and names the drifted file; `release` and `commit_back` wait for it.
-# - a hook whose output changed: `golden` replays the recorded scenarios of core/tests/golden through the Python hooks and a binary it builds, on every event; `release` and `commit_back` wait for it.
+# - a hook whose output changed: `golden` replays the recorded scenarios of core/tests/golden through a binary it builds and, except for budgets, the Python hooks, on every event; `release` and `commit_back` wait for it.
 # - the version a binary prints: `changes` computes the version the release will cut (`cz bump --dry-run`), every row builds with it as MURMURATION_VERSION and checks its own binary, bin/manifest.json records it, and `release` cuts nothing whose binaries print another. A push that releases with no source change rebuilds for that reason alone.
 name: guard-binaries
 # No path filter on a trigger: the commit check must run on every push to main, and a workflow skipped by `paths` leaves its checks pending. `changes` filters per job instead.
