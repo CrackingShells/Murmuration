@@ -480,8 +480,8 @@ def selftest():
             root = fresh("windows")
             data = os.path.join(tmp, "windows-data")
             assert install(root, data, target) == ("binary", None)
-            for n, was in old.items():
-                write(os.path.join(data, "bin", n), was, 0o644)
+            for n, body in old.items():
+                write(os.path.join(data, "bin", n), body, 0o644)
             mutate = m_sources
             mutate(root)
             state, reason = install(root, data, target)
