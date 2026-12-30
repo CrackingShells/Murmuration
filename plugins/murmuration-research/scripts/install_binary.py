@@ -12,7 +12,7 @@ answer: `systemMessage`, which the user sees, and `additionalContext`, which the
 The names are `bin/murmuration-hooks.exe` and its stamp `bin/murmuration-hooks.exe.verified`, whatever the OS. Every installed version of the plugin shares one data folder, and older ones own `bin/murmuration.exe` with its stamp (0.2.0: `bin/murmuration` and `bin/.verified`): none of those is read, written or removed, so an older session cannot put back a binary that calls a script a newer one dropped. Copies are atomic (temporary file, then rename), so concurrent
 sessions installing into one data folder never expose a partial file. A stamp file next to the binary records what was verified; while binary, sources and stamp agree and the installed file still starts here, the self-test is not repeated.
 `/reload-plugins` switches a running session to the hook rows of an updated plugin without a SessionStart. So a UserPromptSubmit row runs this with `--if-missing`, which installs only where nothing under these names was
-ever put or refused in the data folder, and otherwise does nothing.
+ever put or refused in the data folder, and otherwise does nothing: an earlier version's file under these names stays until the next SessionStart. In a data folder that cannot be written no refusal is kept, so it is told at each prompt.
 Whatever fails ends in that message and exit 0, also where what was installed before cannot be replaced (a data folder that cannot be written, an exe held open on Windows). Only missing plugin variables exit 1, with a line on stderr.
 """
 import hashlib
@@ -279,11 +279,11 @@ def put_launcher(root, dest, stamp):
     except OSError:
         pass
     if WINDOWS:   # the launcher is a POSIX shell script, which no Windows exec runs: leave no program, so that a stale binary does not keep running either
-        atomic_write(stamp, b"refused", 0o644)   # so that `--if-missing` does not try, and tell, at each prompt
         try:
             os.remove(dest)
         except FileNotFoundError:
             pass
+        atomic_write(stamp, b"refused", 0o644)   # after the removal, which must happen even on a full disk; so that `--if-missing` does not try, and tell, at each prompt
         return
     body = launcher_body(root)
     try:
