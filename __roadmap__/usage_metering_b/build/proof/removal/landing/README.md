@@ -11,7 +11,7 @@ The release is on `main`, cut by CI, and release C knows what it needs.
 - [ ] Eliott has agreed to the push and the pull request
 
 ## Success Gates
-- ✅ The pull request is merged with Eliott's agreement, and CI has cut the release
+- ⬜ The pull request is merged with Eliott's agreement, and CI has cut the release
 
 ## Status
 ```mermaid

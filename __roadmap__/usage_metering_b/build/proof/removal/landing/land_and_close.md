@@ -26,3 +26,15 @@ What differed from the brief, the probe's answer, the replay totals, what releas
 **Deliverables**: `__reports__/usage_metering/02-knowledge_transfer_v0.md`, `__reports__/usage_metering/README.md`
 **Consistency Checks**: `test -f __reports__/usage_metering/02-knowledge_transfer_v0.md` (expected: PASS)
 **Commit**: `reports(usage_metering): hand release B over to release C`
+
+## Update inside a running session
+
+Run on macOS with Claude Code 2.1.316: 0.4.5 of both plugins installed through a git marketplace, the update to this branch while a session runs, then an agent dispatch, `git push` from the agent and `git stash` over changes. A local stand-in answered for the model.
+
+| State of the session | Before the fix | After the fix |
+|:--|:--|:--|
+| Updated on disk, not reloaded | Budgets and git guard work: the session keeps the 0.4.5 rows and `murmuration.exe` | Same |
+| After `/reload-plugins` | Every row that runs the binary fails (`ENOENT`, not blocking): no budget, no git guard, until the next session start | The next prompt installs the binary; budgets and git guard work, no hook error |
+| After `/reload-plugins`, binary refused | Not run | The next prompt says once that budgets are off and why; the git guard works through the launcher |
+
+Fix: a UserPromptSubmit row runs `install_binary.py --if-missing` (about 30 ms when there is nothing to do). Left open: agents already running in the background have no budget and no git guard from the reload until the next prompt. Not run on Windows.

@@ -18,9 +18,9 @@ Second of the four usage-metering releases. The budget hook exists in Python and
 - ✅ `test ! -e core/python/budget.py` and no reference to it outside `__reports__/`, `__roadmap__/` and `__instrumenta__/`
 - ✅ The recorded `binary` results of every scenario kept are byte-identical to those of `bfe3364`
 - ✅ The replay through both hooks has no unexplained difference
-- ✅ `install_smoke` passes on macOS, Linux and Windows, and one live session on Windows shows a budget note
-- ✅ CI has cut the release after the merge, and its binaries print the new version
-- ✅ A knowledge-transfer note tells release C what differed and what it needs
+- ⬜ `install_smoke` passes on macOS, Linux and Windows, and one live session on Windows shows a budget note
+- ⬜ CI has cut the release after the merge, and its binaries print the new version
+- ⬜ A knowledge-transfer note tells release C what differed and what it needs
 
 ## Gotchas
 - `core/` is the source, `plugins/` the copy: edit `core/`, then `python3 -I scripts/vendor_core.py`.
