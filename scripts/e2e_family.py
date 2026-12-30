@@ -6,7 +6,7 @@
                                                  CLAUDE_CONFIG_DIR (and HOME), the installed skills, agents and MCP tools listed, the directory deleted
 
 Gate 1 is `scripts/golden_hooks.py --check` and the hand-off scorer is `scripts/e2e_handoff.py`; both are run or imported here, not copied.
-Hooks run the way hooks.json runs them: `install_binary.py` puts `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe` in a data folder of its own per plugin (the Python launcher when the plugin
+Hooks run the way hooks.json runs them: `install_binary.py` puts `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe` in a data folder of its own per plugin (a launcher without budgets when the plugin
 ships no verified binary), and the hook rows exec that file with the event on stdin. The MCP servers run over stdio with JSON-RPC lines. Nothing needs a model: where a check would,
 it is not made here and the report says so.
 

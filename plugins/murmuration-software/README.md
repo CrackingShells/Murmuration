@@ -69,9 +69,11 @@ published specs, not run.
 ## Hook binaries
 
 The hooks run `${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe`. The first session copies a compiled binary
-from `bin/` after checking it against `bin/manifest.json`; with no `bin/` (or any doubt) it installs a
-launcher that runs `scripts/run_hook.py`, and says so. The binaries are prebuilt.
-Python 3 is needed either way.
+from `bin/` after checking it against `bin/manifest.json` and running it on a few events. With no
+usable binary (none for the platform, as on Alpine and other musl Linux systems, or any doubt) there
+are no budgets: agents run without limits and the session is told why. A launcher then runs the other
+hooks through `scripts/run_hook.py`; on Windows there is no launcher, and they are off too.
+The binaries are prebuilt. Python 3 is needed either way.
 
 ## Git guard, registry, leaf report
 

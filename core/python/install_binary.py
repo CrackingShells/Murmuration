@@ -6,8 +6,8 @@ The binary for this platform (`bin/<target>/<binary name>`: macOS or Linux, arm6
   (a) its sha256 equals the one in `bin/manifest.json`, and the manifest lists every binary that bin/ holds;
   (b) the sha256 of `scripts/budget.py`, `handback.py`, `run_hook.py` and of the Rust sources (computed with scripts/build_manifest.py's rule) equal the manifest's, which binds the binary to the scripts and to the listed Rust sources that are on disk (the hashes do not show how the binary was built: CI building the binary and the manifest from one checkout does);
   (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), gives the expected decisions and figures, log kinds and hand-back file.
-On any doubt (and where no binary fits the platform) it installs a launcher that runs `scripts/run_hook.py` instead, and tells the session why: a SessionStart
-`additionalContext` line the model sees, and a line on stderr. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and the budget and hand-back hooks fail without blocking until a binary installs.
+On any doubt (and where no binary fits the platform) there are no budgets: the budget hook exists only in the binary. It then installs a launcher that answers `budget` with nothing and runs the other hooks through `scripts/run_hook.py`, and tells the session why: a SessionStart
+`additionalContext` line the model sees, and a line on stderr. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
 The names are `bin/murmuration-hooks.exe` and its stamp `bin/murmuration-hooks.exe.verified`, whatever the OS. Every installed version of the plugin shares one data folder, and older ones own `bin/murmuration.exe` with its stamp (0.2.0: `bin/murmuration` and `bin/.verified`): none of those is read, written or removed, so an older session cannot put back a binary that calls a script a newer one dropped. Copies are atomic (temporary file, then rename), so concurrent
 sessions installing into one data folder never expose a partial file. A stamp file next to the binary records what was verified; while binary, sources and stamp agree, the self-test is not repeated.
 Errors that stop the install itself (a data folder that cannot be written, the plugin variables missing) exit 1 with a message on stderr; the budget and hand-back rows then fail without blocking anything.
@@ -239,8 +239,8 @@ def atomic_write(dest, data, mode):
 
 
 def launcher_body(root):
-    """What runs where the binary is not installed: run_hook.py, with the subcommand (`budget` or `handback`)."""
-    return ("#!/bin/sh\nexec python3 -S -I '%s' \"$1\"\n" % os.path.join(root, "scripts", "run_hook.py").replace("'", "'\\''")).encode()
+    """What runs where the binary is not installed: nothing for `budget` (the event is read, so that its writer does not meet a closed pipe, and the hook says nothing), run_hook.py for the other subcommands."""
+    return ("#!/bin/sh\n[ \"$1\" = budget ] && exec cat >/dev/null\nexec python3 -S -I '%s' \"$1\"\n" % os.path.join(root, "scripts", "run_hook.py").replace("'", "'\\''")).encode()
 
 
 def install(root, data, target):
@@ -430,6 +430,15 @@ def selftest():
                  ("build_rs", m_new("rust/build.rs"), "Rust sources changed since the binaries were built (rust/build.rs)"),
                  ("cargo_config", m_new("rust/.cargo/config.toml"), "Rust sources changed since the binaries were built (rust/.cargo/config.toml)"),
                  ("nested_module", m_new("rust/src/sub/mod.rs"), "Rust sources changed since the binaries were built (rust/src/sub/mod.rs)")]
+        lab = os.path.join(tmp, "lab")
+        os.makedirs(os.path.join(lab, "__statera__"))   # the research defaults, which the copies run on (they hold no profile.json)
+
+        def launched(data, root, sub, **event):
+            """What the installed launcher answers to `sub` for a research agent in the lab: (exit code, stdout, stderr)."""
+            event = dict(event, cwd=lab, transcript_path=lab + "/s.jsonl", agent_id="a1", agent_type="murmuration-research:explorer")
+            p = subprocess.run([os.path.join(data, "bin", "murmuration-hooks.exe"), sub], input=json.dumps(event).encode(), capture_output=True, timeout=10, env=dict(os.environ, CLAUDE_PLUGIN_ROOT=root))
+            return p.returncode, p.stdout, p.stderr
+
         reasons = {}
         for name, mutate, want in cases:
             root = fresh(name)
@@ -443,6 +452,10 @@ def selftest():
             hook_selftest = accept_all
             assert state == "launcher" and reason is not None and want in reason, (name, state, reason)
             assert open(os.path.join(data, "bin", "murmuration-hooks.exe"), "rb").read() == launcher_body(root) and not os.path.exists(os.path.join(data, "bin", "murmuration-hooks.exe.verified")), name
+            assert launched(data, root, "budget", hook_event_name="SubagentStart") == (0, b"", b""), name
+            if name == "sources":
+                code, out, _ = launched(data, root, "handback", hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={"message": "m"})
+                assert code == 0 and answer_of(out)[0] == "deny", (name, code, out)
             if name.startswith("stale"):
                 d = doubt(root, target)
                 assert (d is None) == (name == "stale_new"), (name, d)   # the old manifest is caught by a hash; the regenerated one only by running it
@@ -506,10 +519,9 @@ def main():
         return 1
     if state == "launcher":
         label = plugin_profile(root)["name"]
-        if WINDOWS:
-            note = "%s: the plugin's budget and hand-back hooks are off on Windows, because %s. There is no launcher there; the hooks fail without blocking until a binary installs. A prebuilt binary ships in a later release." % (label, reason)
-        else:
-            note = "%s: the plugin's budget and hand-back hooks run as the Python scripts, not the Rust binary, because %s. Decisions are the Python scripts'. A prebuilt binary ships in a later release; until then the Python scripts decide, which is correct and slower." % (label, reason)
+        others = ("The plugin's other hooks that need the binary (hand-backs; in the software plugin also the git guard and the agent registry) are off too until a binary installs." if WINDOWS
+                  else "The plugin's other hooks run as Python scripts.")
+        note = "%s: budgets are off on this machine, because %s. Agents run without limits: no budget or time notes and no stop at a ceiling. %s" % (label, reason, others)
         sys.stderr.write(note + "\n")
         sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
     return 0

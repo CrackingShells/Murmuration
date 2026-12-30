@@ -47,9 +47,10 @@ nothing.
 The first session after the install copies the compiled hook binary for your machine into the
 plugin's data folder (`~/.claude/plugins/data/murmuration-research-cracking-shells/bin/`) after checking it
 against `bin/manifest.json`. It is installed only when its hash, the hashes of the sources it was built
-from, and a self-test against the Python hooks all agree. Otherwise the Python hooks run instead, which
-is correct and slower, and the session is told why. On Windows there is no such fallback: the budget
-and hand-back hooks fail, without blocking, until a binary installs.
+from, and a self-test with known results all agree. Otherwise there are no budgets: agents run without
+limits, and the session is told why. That is the case on Alpine and other musl Linux systems, which
+cannot run the shipped binary. The other hooks then run as Python scripts, except on Windows, where
+they fail, without blocking, until a binary installs.
 
 ## Hardening
 
