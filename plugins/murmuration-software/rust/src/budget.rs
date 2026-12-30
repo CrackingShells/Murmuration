@@ -1011,7 +1011,7 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         rec.set("frac", J::F(round(usd_frac, 4))).set("t_frac", J::F(round(t_frac, 4))).set("which", J::S(which.into())).set("basis", J::S(BASIS.into()));
         rec.set("requests", J::I(seen.requests)).set("unpriced", J::I(seen.unpriced)).set("active_s", J::F(round(active_s(st, now), 1)));
     };
-    // `fields` is read before last_seen changes and before a stop closes the run, as in the Python
+    // `fields` is read before last_seen changes and before a stop closes the run
     let mut field_rec = Rec::default();
     fields(&st, &mut field_rec);
     st.last_seen = now;

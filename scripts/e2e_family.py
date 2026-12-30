@@ -94,7 +94,7 @@ def install_hooks(plug, tmp):
     exe = os.path.join(data, "bin", "murmuration-hooks.exe")
     with open(exe, "rb") as fh:
         head = fh.read(2)
-    return data, ("launcher (scripts/run_hook.py)" if head == b"#!" else "binary") + ("; " + done.stderr.strip().splitlines()[0][:100] if done.stderr.strip() else "")
+    return data, ("launcher (scripts/run_hook.py)" if head == b"#!" else "binary" + (" from MURMURATION_EXE" if os.environ.get("MURMURATION_EXE") else "")) + ("; " + done.stderr.strip().splitlines()[0][:100] if done.stderr.strip() else "")
 
 
 def hook(plug, data, sub, event, cwd):

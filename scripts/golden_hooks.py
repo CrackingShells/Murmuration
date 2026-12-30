@@ -343,7 +343,7 @@ def build():
 
 
 def extra():
-    """{scenario name: scenario}: the profile states, a time crossing, malformed stdin. Budget and hand-back only (both runners)."""
+    """{scenario name: scenario}: the profile states, a time crossing, malformed stdin. Budget and hand-back only."""
     out = {}
     research = open(os.path.join(PLUGIN, "profile.json"), encoding="utf-8").read()
     brief = "Your name is explorer-w03-x.\nBudget: USD 50\nTime: min 2\n"
@@ -614,8 +614,20 @@ def drop_target():
         TARGET.clear()
 
 
+def without_budget(scenario):
+    """The scenario without its budget steps, which only the binary has; what they write goes to the step after them."""
+    steps, write = [], {}
+    for st in scenario["steps"]:
+        write.update(st["write"])
+        if st["hook"] != "budget":
+            steps.append(dict(st, write=write))
+            write = {}
+    return dict(scenario, steps=steps)
+
+
 def collect(with_binary):
-    result = {}
+    """(what each scenario gives, per group, name and runner; the same for the groups of EQUAL, on both runners, without the budget steps)"""
+    result, pairs = {}, {}
     try:
         exe = cargo_binary() if with_binary else None
         for hook, scenarios in GROUPS.items():
@@ -623,11 +635,16 @@ def collect(with_binary):
             for name, scenario in scenarios.items():
                 used = {st["hook"] for st in scenario["steps"]}
                 runners = ([] if "budget" in used else ["python"]) + (["binary"] if with_binary and used <= set(BINARY_HOOKS) else [])
+                if not runners and with_binary:
+                    raise ValueError("%s/%s: no runner has all its hooks" % (hook, name))
                 runs[name] = {r: run_scenario(r, scenario, exe) for r in runners}
+                if with_binary and hook in EQUAL:
+                    rest = without_budget(scenario)
+                    pairs[hook, name] = {r: run_scenario(r, rest, exe) for r in ("python", "binary")} if "budget" in used else runs[name]
             result[hook] = runs
     finally:
         drop_target()
-    return result
+    return result, pairs
 
 
 def dump(obj):
@@ -640,7 +657,7 @@ def golden_path(hook):
 
 def record(with_binary):
     os.makedirs(GOLDEN, exist_ok=True)
-    got = collect(with_binary)
+    got, _ = collect(with_binary)
     for hook, runs in got.items():
         if os.path.exists(golden_path(hook)):
             old = json.load(open(golden_path(hook), encoding="utf-8"))
@@ -657,7 +674,7 @@ def record(with_binary):
 
 
 def check(with_binary):
-    got, bad = collect(with_binary), []
+    (got, pairs), bad = collect(with_binary), []
     for hook, runs in got.items():
         want = json.load(open(golden_path(hook), encoding="utf-8"))
         for name, by_runner in runs.items():
@@ -667,10 +684,12 @@ def check(with_binary):
                     bad.append("%s/%s/%s: %s" % (hook, name, runner, first_difference(then, now)))
         missing = set(want) - set(runs)
         bad += ["%s/%s: golden without a scenario" % (hook, m) for m in sorted(missing)]
-    for group in EQUAL:   # the binary and the Python hooks are one behaviour: in every scenario of EQUAL that both run they print and write the same
-        for name, by_runner in got[group].items():
-            if len(by_runner) == 2 and dump(by_runner["binary"]) != dump(by_runner["python"]):
-                bad.append("%s/%s: binary and python differ: %s" % (group, name, first_difference(by_runner["python"], by_runner["binary"])))
+    for (group, name), by_runner in pairs.items():   # the binary and the Python hooks are one behaviour: on every scenario of EQUAL they print and write the same
+        if dump(by_runner["binary"]) != dump(by_runner["python"]):
+            bad.append("%s/%s: binary and python differ: %s" % (group, name, first_difference(by_runner["python"], by_runner["binary"])))
+    skipped = sum(not by_runner for runs in got.values() for by_runner in runs.values())
+    if skipped:
+        print("SKIP %d scenarios with a budget step, which only the binary runs" % skipped)
     for line in bad:
         print("FAIL", line)
     print("FAIL" if bad else "PASS", "golden_hooks", len(bad), "differences")
