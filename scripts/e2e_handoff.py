@@ -134,8 +134,19 @@ def policy(tmp, **entries):
         json.dump({"policy": {k: {"value": v, "source": "e2e"} for k, v in entries.items()}}, fh)
 
 
+def hook_binary():
+    """The binary to test: a local build (MURMURATION_EXE), else the shipped one, which must be built from these sources."""
+    sys.path.insert(0, SCRIPTS)
+    import build_manifest
+    import install_binary
+    reason = None if os.environ.get("MURMURATION_EXE") else install_binary.doubt(PLUGIN, build_manifest.host_target())
+    if reason:
+        sys.exit("FAIL the shipped binary is not the one to test: %s. Build core/rust and set MURMURATION_EXE to the result." % reason)
+    return build_manifest.host_binary(PLUGIN)
+
+
 def budget(tmp, event):
-    done = subprocess.run([sys.executable, "-S", "-I", os.path.join(SCRIPTS, "budget.py")], input=json.dumps(event), capture_output=True, text=True, encoding="utf-8", cwd=tmp, env=env_for())
+    done = subprocess.run([hook_binary(), "budget"], input=json.dumps(event), capture_output=True, text=True, encoding="utf-8", cwd=tmp, env=env_for())
     return json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] if done.stdout.strip() else None
 
 

@@ -18,7 +18,7 @@
     "lambda": {"value": 9, "source": "break-even from a simulated cost model, 2026; see README, Calibration"},
     "restart_overhead_K": {"low": 3, "high": 20, "source": "bracket 3–20 from a probe, unmeasured; to be re-measured"},
     "compaction_floor": {"value": {"main": 120000, "subagent": 77000}, "source": "measured on 2 multi-agent campaigns, 2026; see README, Calibration"},
-    "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "budget.py PRICES sonnet row (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
+    "price_ratios": {"value": {"rho": 0.05, "alpha": 1.25}, "source": "Sonnet row of the price table in rust/src/metering/price.rs (cache read / input, cache write 5 min / input), pricing page fetched 2026-10-19"},
     "lead.continuity": {"value": "compact", "source": "plugin default: the host compacts the session"},
     "worker.turn_limit": {"value": 150, "source": "the agents' maxTurns"},
     "cost_model": {"value": "cache_rule_v0", "source": "plugin default; see README"},

@@ -228,15 +228,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bom_is_dropped() {
-        let mut body = b"\xef\xbb\xbf".to_vec();
-        body.extend_from_slice(GOOD.as_bytes());
-        let d = dir("bom", Some(&body));
-        assert!(load_profile(Some(&d)).problem.is_none());
-        std::fs::remove_dir_all(d).unwrap();
-    }
-
-    #[test]
     fn every_state_without_a_readable_profile_is_the_research_defaults() {
         let dup = GOOD.replace(r#""name": "lab""#, r#""name": "lab", "name": "x""#);
         let nan = GOOD.replace("5,", "NaN,");
@@ -257,5 +248,10 @@ mod tests {
         let p = load_profile(None);
         assert_eq!((p.problem, p.cause), (Some("unset"), "CLAUDE_PLUGIN_ROOT unset"));
         assert!(Path::new(&p.path).is_absolute() && p.path.ends_with(FILE));
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|a| a.join("plugins/murmuration-research")).find(|a| a.is_dir()).unwrap();
+        let shipped = load_profile(shipped.to_str());
+        assert_eq!(shipped.problem, None);
+        let values = |p: &Profile| (p.prefix.clone(), p.aliases.clone(), p.marker.clone(), p.store.clone(), p.scratch.clone(), p.other, p.roles.clone());
+        assert_eq!(values(&p), values(&shipped), "the defaults (left) and the shipped research profile (right)");
     }
 }

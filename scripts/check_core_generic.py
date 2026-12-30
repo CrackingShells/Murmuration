@@ -3,7 +3,7 @@
 
 It fails on a `murmuration:` or `murmuration-research:` literal, a research role name written as a string literal, and a research folder (`__statera__`, `__reports__`, `__scrupuli__`, `__instrumenta__`,
 `__pondus__`, `__design__`) anywhere in core/python, core/rust, core/skills and core/*.json, except in
-  - tests: the selftests (functions named `selftest*`, `hook_selftest`, `compare_research`, `budget_explorer`, `research_profile_matches_budget_tables`) and Rust `#[cfg(test)]` modules;
+  - tests: the selftests (functions named `selftest*`, `hook_selftest`, `compare_research`, `research_profile_matches_fallback`) and Rust `#[cfg(test)]` modules;
   - the declared fallback constants: Python `RESEARCH_FALLBACK`, Rust `const RESEARCH_*` (what the hooks do when a plugin has no readable profile.json);
   - the named research behaviours, each in its own functions: the `report` hand-back check (`report_path`, `has_report`) and the `research` resume-brief provider (`research_brief`).
   - citations of the cost model's sources in the agent-cost-theory lab, written `agent-cost-theory/<folder>/...`.
@@ -23,7 +23,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(REPO, "core")
 FOLDERS = ("__statera__", "__reports__", "__scrupuli__", "__instrumenta__", "__pondus__", "__design__")
 ROLES = ("explorer", "author", "reproducer", "proof-adversary", "depth-reviewer")
-TEST_FUNCTIONS = ("hook_selftest", "compare_research", "budget_explorer", "research_profile_matches_budget_tables")
+TEST_FUNCTIONS = ("hook_selftest", "compare_research", "research_profile_matches_fallback")
 BEHAVIOURS = {"report": ("report_path", "has_report"), "research": ("research_brief",), "software": ("software_brief",)}
 RESEARCH_PREFIX = "murmuration-research:"
 FALLBACK_PY, FALLBACK_RS = "RESEARCH_FALLBACK", "RESEARCH_"

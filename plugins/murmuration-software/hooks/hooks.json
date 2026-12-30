@@ -11,6 +11,17 @@
             ],
             "timeout": 10,
             "async": true
+          },
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "-S",
+              "-I",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/install_binary.py",
+              "--if-missing"
+            ],
+            "timeout": 10
           }
         ]
       }
@@ -49,7 +60,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "budget"
             ],
@@ -61,7 +72,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "registry"
             ],
@@ -76,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "budget"
             ],
@@ -98,7 +109,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "handback"
             ],
@@ -111,7 +122,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "git_guard"
             ],
@@ -139,7 +150,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "budget"
             ],
@@ -152,7 +163,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "handback"
             ],
@@ -180,7 +191,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "handback"
             ],
@@ -188,7 +199,7 @@
           },
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "budget"
             ],
@@ -211,7 +222,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration.exe",
+            "command": "${CLAUDE_PLUGIN_DATA}/bin/murmuration-hooks.exe",
             "args": [
               "budget"
             ],

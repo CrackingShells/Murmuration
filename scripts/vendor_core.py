@@ -129,7 +129,7 @@ def vendor():
 
 def check_hook_rows(name, root, bad):
     """Every row of the plugin's hooks/hooks.json points at something that exists: a `${CLAUDE_PLUGIN_ROOT}/...` path is a file of the plugin, a subcommand of the hook binary is one that its
-    main.rs handles, has a Python script of that name (the binary hands what it cannot decide to it) and is on the list of `scripts/run_hook.py`."""
+    main.rs handles, and, except `budget`, which exists only in the binary, has a Python script of that name (the binary hands what it cannot decide to it) and is on the list of `scripts/run_hook.py`."""
     import re
     path = os.path.join(root, "hooks", "hooks.json")
     if not os.path.isfile(path):
@@ -156,6 +156,8 @@ def check_hook_rows(name, root, bad):
                     sub = words[1] if len(words) > 1 else ""
                     if sub not in handled:
                         bad.append("%s: the binary has no subcommand %r" % (where, sub))
+                    if sub == "budget":
+                        continue
                     if not os.path.isfile(os.path.join(root, "scripts", sub + ".py")):
                         bad.append("%s: no scripts/%s.py behind the binary's %r" % (where, sub, sub))
                     if sub not in listed:

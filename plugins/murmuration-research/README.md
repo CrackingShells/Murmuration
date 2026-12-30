@@ -47,9 +47,10 @@ nothing.
 The first session after the install copies the compiled hook binary for your machine into the
 plugin's data folder (`~/.claude/plugins/data/murmuration-research-cracking-shells/bin/`) after checking it
 against `bin/manifest.json`. It is installed only when its hash, the hashes of the sources it was built
-from, and a self-test against the Python hooks all agree. Otherwise the Python hooks run instead, which
-is correct and slower, and the session is told why. On Windows there is no such fallback: the budget
-and hand-back hooks fail, without blocking, until a binary installs.
+from, and a self-test with known results all agree. Otherwise there are no budgets: agents run without
+limits, and the session is told why. That is the case on Alpine and other musl Linux systems, which
+cannot run the shipped binary. The other hooks then run as Python scripts, except on Windows, where
+they fail, without blocking, until a binary installs.
 
 ## Hardening
 
@@ -187,7 +188,7 @@ Then start a new session. An update arrives only when the plugin's version numbe
 Without a real `python3`, `/lab` and `/lab-status` do not run, and the install, resume-brief and
 user-words hooks fail without blocking. The user-words hook runs in the background, so when it fails
 nothing is shown and your words go unrecorded. The budget and hand-back hooks run the installed
-binary: once a session with `python3` has installed it, only the rare event the binary hands to the
-Python hooks needs Python; until then they fail without blocking.
+binary: once a session with `python3` has installed it, budgets need no Python, and a hand-back needs it
+only in the rare case that the binary passes to the Python hook. Until then both fail without blocking.
 
 Source and documentation: <https://github.com/CrackingShells/Murmuration>. Licence: AGPL-3.0-only (`LICENSE`).

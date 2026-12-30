@@ -12,7 +12,7 @@ With --expect-targets the manifest is written only when the set of targets that 
 exits 1 with a message on stderr and leaves the manifest as it was). Without it the manifest is written for whatever bin/ holds. Either way it refuses (exit 1, manifest untouched) a bin/ that holds anything CI
 does not put there: a folder that is not in ALL_TARGETS, a file in bin/<t>/ that is not binary_name(t) (`murmuration` in the Windows folder, `.exe` in a Unix one), a binary that is a symlink.
 
-The manifest holds the sha256 of each bin/<target>/<binary_name(target)>, the sha256 of scripts/budget.py, handback.py and run_hook.py (`scripts_sha256`), the sha256 of each Rust
+The manifest holds the sha256 of each bin/<target>/<binary_name(target)>, the sha256 of scripts/handback.py and run_hook.py (`scripts_sha256`), the sha256 of each Rust
 source file (the allowlist in RUST_FILES, rust/.cargo/** and rust/src/**/*.rs) and one hash over those (`rust_sources_sha256`). scripts/install_binary.py installs a binary only when all of them still match the
 tree it runs in. With --version it also records `version`: the MURMURATION_VERSION CI stamped into the binaries, which the release job checks against the version it cuts (the installer ignores it). `sources_hash()`, `binary_name()` and `host_target()` are what the installer imports, so every side uses one definition.
 """
@@ -26,8 +26,8 @@ import sys
 # every input that shapes the binary, as an allowlist (never "everything under rust/": a .DS_Store or a local rust/target/ must not change the hash): these files when present, rust/.cargo/**, rust/src/**/*.rs.
 # The crate has no include_str!/include_bytes!; add the file here if it gains one. Keys are paths relative to the plugin root with "/" on every OS, so the hash is the same on the Windows runner.
 RUST_FILES = ["rust/Cargo.toml", "rust/Cargo.lock", "rust/gen_tables.py", "rust/build.rs", "rust/rust-toolchain", "rust/rust-toolchain.toml"]
-# the Python scripts the binary stands in for, and the fall-back that runs when it does not: an edit to any of them after the build makes the installer put the launcher in place
-SCRIPTS = ["budget.py", "handback.py", "run_hook.py"]
+# the Python scripts that decide what the binary hands over, and run in its place where it is not installed: an edit to any of them after the build makes the installer put the launcher in place
+SCRIPTS = ["handback.py", "run_hook.py"]
 # the triples CI builds. Not all of them are installable: install_binary.TARGETS lists the hosts whose installs are supported.
 ALL_TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +46,12 @@ def host_target():
     triple = {"Darwin": "%s-apple-darwin", "Linux": "%s-unknown-linux-gnu", "Windows": "%s-pc-windows-msvc"}.get(system)
     t = triple % arch if triple and arch else None
     return t if t in ALL_TARGETS else None
+
+
+def host_binary(root):
+    """The program to run on this machine from a script: the one MURMURATION_EXE names (a local build), else the one the plugin at `root` ships."""
+    target = host_target()
+    return os.environ.get("MURMURATION_EXE") or os.path.join(root, "bin", str(target), binary_name(str(target)))
 
 
 def sha256_file(path):
