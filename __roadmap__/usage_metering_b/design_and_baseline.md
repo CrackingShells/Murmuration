@@ -26,7 +26,7 @@ Suggested files: `mod.rs` (entry points), `price.rs`, `transcript.rs`, `resume.r
 
 Reuse, do not rewrite: JSON in `json.rs`; text, digits, paths in `text.rs`; time, rounding, logging, lab and store folders in `hook.rs`; the profile in `profile.rs`. In Python, the readers of `handback.py` and the names in `build_manifest.py` and `install_binary.py` (`TARGETS`). This is a move: functions keep their body unless a row below changes it.
 
-Delegated cases: the budget code gets an error type without a delegate variant, so the compiler finds every case. `handback`, `registry` and `git_guard` keep their Python fallback, so helpers shared through `hook.rs` must serve both.
+Delegated cases: the budget code gets an error type without a delegate variant, so the compiler finds every case. `handback`, `registry` and `git_guard` keep their Python fallback, so helpers shared through `hook.rs` must serve both. One exception: `handback` no longer delegates an agent type with non-ASCII letters; the review found the same names and files on all cased letters.
 
 | Unreadable value | Result |
 |:--|:--|
@@ -39,10 +39,10 @@ Delegated cases: the budget code gets an error type without a delegate variant, 
 | Request id | As a missing id |
 | Whole line (also nested deeper than the JSON parser accepts, about 10,000 levels) | Skipped, as a line that is not JSON. Only lines the reader has to parse are reported |
 | Tool input nested deeper than 40 levels | Counted like any other; the old limit is gone |
-| Saved agent state | As today's state that is not an object: file left as it is, hook silent, no limit reset |
+| Saved agent state, also an object without exactly the keys and types every release since 0.2.0 has written | File left as it is, hook silent, no limit reset. 0.4.5 went on through Python for such an object; only an edit by hand makes one |
 | Pending dispatch record | Skipped, expires as usual. Logged at each start that meets it, so it can repeat |
 | Event field | Counts as absent; without agent id, agent type or tool input the hook stays silent and logs nothing |
-| Panic or no thread | Silent, exit 0 |
+| Panic or no thread | No answer, exit 0; Rust's panic message stays on stderr, where it helps to find the cause |
 
 Where it is logged: kinds skipped in a transcript: a `skipped` list on the agent's `end` record, left out when empty. It needs no extra write per call and no change to the agent state. The other rows: an `unreadable` record naming the value, written only by the dispatch, start and stop events, which happen once per run. This replaces the plan's "once per agent and kind", which would have needed a marker file or a new state key.
 
@@ -100,6 +100,9 @@ Only guards stay: a behaviour someone relies on, checked where they can see it, 
 | The defaults without a profile equal the shipped research profile | `profile.py` `research_profile_matches_budget_tables`: re-aim at `handback.RESEARCH_FALLBACK` | remove_python_hook | |
 | Hooks and Python tools read the same profile | `profile.py --selftest`: its examples also read through `handback.hook_profile` | remove_python_hook | |
 | Hand-back text survives unchanged | `handback.py --selftest`, verbatim case: extend its text with the missing kinds of character | remove_python_hook | |
+| A request costs what its price says: dated model name, fast mode, long Haiku prompt, 1-hour cache writes, cache writes of unsaid duration (every budgeted agent) | Rust `a_transcript_read_in_pieces...`, the total worked out by hand: extend to one request per rule. Found by `review_counting`: only `budget.py --selftest` covered it | rust_hook | |
+| A raise reaches a running agent as a queued message, and gives an agent already over its budget the whole amount (the coordinator) | Scenario `dispatch_raise`: add steps at its end while Python can still confirm them | rust_hook | |
+| An old dispatch record gives no other agent its budget | Same scenario | rust_hook | |
 | Everything else in `budget.py --selftest` | Remove: covered above, or Python-only | remove_python_hook | not needed |
 | Recorded budget scenarios | Keep unedited until the last leaf, then review one by one | land_and_close | |
 
