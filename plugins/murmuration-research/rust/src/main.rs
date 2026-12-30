@@ -16,6 +16,7 @@ mod git_guard;
 mod handback;
 mod hook;
 mod json;
+mod metering;
 mod platform;
 mod profile;
 mod registry;
