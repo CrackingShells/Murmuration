@@ -78,3 +78,9 @@ Guards as seen failing: G2 on the restored fallback, on `<` for `<=` at `from`, 
 **Deliverables**: this file, table of replaced scenarios and causes above
 **Consistency Checks**: `! grep -q '^Result 5: pending' __roadmap__/usage_metering_c1/budgets/budget_and_prices.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): name the cause of each replaced scenario`
+
+## Attack before the merge
+
+Another agent attacked the stored formats and sums (2026-12-31): 705 price comparisons, 120 random event sequences, 120 updates from 0.5.0 during a run and 90 races gave no wrong figure. The `null` figures in `harness.jsonl` stay. Fixed afterwards: one short read of a transcript lowered the saved start point for good, so everything before the start was charged (2.20 of USD 1.00 instead of 0.20); `baseline_is_a_point` now holds that case and was seen failing with the line back. A `prices.json` row whose `endpoint` is not a host name or `*` never matched in silence; it is now skipped, and the `end` record names the file and row of everything left out. The user documentation now shows the note with an unknown cost and says how to price an endpoint.
+
+Hook time after the fixes, quietest pair on a transcript of about 1,000 requests: resumed 7.2 ms for 0.5.0 and 8.2 ms now, cold 91.7 and 103.9 ms. A resumed call is mostly process start (about 6 ms); reading the resume point takes 0.55 ms, pricing every request 0.14 ms and reading the price files 0.005 ms, so no price cache was added.
