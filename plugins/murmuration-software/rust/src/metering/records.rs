@@ -78,7 +78,8 @@ pub(super) fn write(files: &Files, agent: &Agent, session: &str, r: &mut Resume,
     }
     let mut out = String::new();
     for (key, req, kind, due) in &mut items {
-        if !*due || !req.counts() {
+        // a call that was read again holds no mark: one that does is recorded as it is
+        if !*due || !req.counts() || (*kind == "compaction" && req.written.is_some()) {
             continue;
         }
         let line = record(key, req, kind);
