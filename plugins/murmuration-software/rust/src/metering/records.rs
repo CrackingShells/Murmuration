@@ -156,10 +156,11 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items:
     plain_open(&files.records, false, false)?.read_to_end(&mut old)?;
     let old = String::from_utf8_lossy(&old);
     let mut lines = old.split_inclusive('\n').filter(|l| l.ends_with('\n'));
-    // the first line stays while it names the transcript read: a start only derives the path, and a later event can name another
+    // the first line stays while it names the transcript read (a start only derives the path, and a later event can name another) and no parent is found that it lacks (the host writes `.meta.json` after the start)
+    let named = |h: &Value| !matches!(h.get("parent"), None | Some(Value::Null)) || matches!(parent(agent.transcript), Value::Null);
     let first = lines.next().and_then(|l| json::loads(l).ok().filter(|h| h.get("agent").is_some()).map(|h| (l, h)));
     let mut out = match first {
-        Some((line, h)) if str_of(h.get("transcript")).is_some_and(|t| text::eq(&t, agent.transcript)) => line.to_string(),
+        Some((line, h)) if str_of(h.get("transcript")).is_some_and(|t| text::eq(&t, agent.transcript)) && named(&h) => line.to_string(),
         first => header(agent, session, first.and_then(|(_, h)| host_of(&h)).as_deref()),
     };
     let (order, kept) = latest(lines);
