@@ -352,7 +352,7 @@ def untried(data, root=None):
         return False
     record = read_stamp(stamp)
     newest = max(numbers(record.get("version")), numbers(record.get("refused")))
-    return newest < numbers(version) and os.access(os.path.dirname(dest), os.W_OK)   # a folder that cannot be written keeps no refusal: not at each prompt
+    return newest < numbers(version) and os.access(os.path.dirname(dest), os.W_OK)   # a folder that cannot be written keeps no refusal: not at each prompt (on Windows `os.access` does not see an ACL, so there it is tried, and told, each time)
 
 
 def install(root, data, target, local=None):
@@ -375,7 +375,7 @@ def install(root, data, target, local=None):
     except BaseException as exc:
         if isinstance(exc, PermissionError):   # a running .exe on Windows, say: nothing was judged, so the next prompt tries again
             refused = None
-        reason = "the binary cannot be installed (%s: %s)" % (type(exc).__name__, exc)
+        reason = "the installation failed (%s: %s)" % (type(exc).__name__, exc)
     if reason is None:
         return "binary", None
     try:
@@ -527,7 +527,7 @@ def selftest():
                  ("stale_old", m_stale_old_manifest, "does not match its hash"),
                  ("stale_new", m_stale_new_manifest, "gives other results than expected on the self-test (step 2, budget: expected note"),
                  ("hang", m_hang, "does not answer in time"),
-                 ("deep", m_deep, "cannot be installed (RecursionError"),
+                 ("deep", m_deep, "installation failed (RecursionError"),
                  ("symlink", m_symlink, "is a symlink"),
                  ("loader_exits", m_loader_exits, "scripts/build_manifest.py cannot be loaded (SystemExit)"),
                  ("build_rs", m_new("rust/build.rs"), "Rust sources changed since the binaries were built (rust/build.rs)"),
@@ -573,7 +573,7 @@ def selftest():
         root = fresh("held")
         os.makedirs(os.path.join(tmp, "held-data", "bin", "murmuration-hooks.exe", "x"))
         state, reason = install(root, os.path.join(tmp, "held-data"), target)
-        assert state == "kept" and "cannot be installed" in reason, (state, reason)
+        assert state == "kept" and "installation failed" in reason, (state, reason)
         assert sorted(os.listdir(os.path.join(tmp, "held-data", "bin"))) == ["murmuration-hooks.exe"], os.listdir(os.path.join(tmp, "held-data", "bin"))
         # G6: an installed binary only moves upwards, with one attempt per shipped version
         hook_selftest = lambda root, binary, deadline: "bad binary" if b"bad" in open(binary, "rb").read() else None
@@ -688,7 +688,7 @@ def main():
     except BaseException:   # handback.py, which reads the profile, can be what is missing or broken
         label = "murmuration"
     if state == "kept":
-        note = "%s: the hook binary could not be installed, because %s. The file installed before stays in use until a later session replaces it. Budgets apply only if that file is a binary that runs here; otherwise agents run without limits." % (label, reason)
+        note = "%s: the hook binary could not be installed, because %s. The file installed before stays in use until it can be replaced. Budgets apply only if that file is a binary that runs here; otherwise agents run without limits." % (label, reason)
     else:
         if state == "nothing":
             others = "No file could be installed, so the hooks that run it fail without blocking."
