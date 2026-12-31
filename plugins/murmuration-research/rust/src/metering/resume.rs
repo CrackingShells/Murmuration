@@ -424,10 +424,11 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     if int_in(d.get("v"), 0, i128::MAX)? != i128::from(SCAN_FORMAT) {
         return None;
     }
-    if i128::from(crc32(rows)) != int_in(d.get("bincrc"), 0, i128::from(u32::MAX))? {
+    let crc = crc32(rows);
+    if i128::from(crc) != int_in(d.get("bincrc"), 0, i128::from(u32::MAX))? {
         return None;
     }
-    let mut closed = Closed { models: strings(d.get("models"))?, endpoints: strings(d.get("endpoints"))?.iter().map(|h| text::string(h)).collect(), crc: crc32(rows), rows: Vec::new() };
+    let mut closed = Closed { models: strings(d.get("models"))?, endpoints: strings(d.get("endpoints"))?.iter().map(|h| text::string(h)).collect(), crc, rows: Vec::new() };
     for row in rows.chunks(ROW) {
         let shut = closed_of(row, &closed)?;
         closed.rows.push(shut);
