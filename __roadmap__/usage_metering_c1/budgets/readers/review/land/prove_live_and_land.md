@@ -53,7 +53,21 @@ Confirm, macOS and Windows: an agent started under 0.5.0 keeps limits, raises an
 
 The update takes the path users take. `installer_update` step 3 replaced the package in place; `claude plugin update` puts the new version in a new folder, so a running session may call the hooks of the old one until `/reload-plugins`, with 0.5.0's own hook rows. In a temporary Claude configuration folder (the user's installed plugins stay untouched), install 0.5.0 from a local marketplace, start a session with a budgeted agent, then run the real update command to a C1 package. Check budgets and git guard at three moments: after the update and before `/reload-plugins`; after it; and with a second session still on the old folder while the first uses the new one, prompts of both in turn. Note which version is installed after each. A step that cannot be done headless is named in the result and stays open.
 
-Result 3: pending.
+Result 3: done on macOS (2.1.316) and Windows (2.1.347), no defect. Real `claude plugin update` from 0.5.0 to the binary of `0e0fecd` packaged as 0.5.99 (before the later `parent` fix), from a local marketplace into a new folder, headless, haiku. An own plugin cache folder with local scope stood in for the temporary configuration folder, which would have had no sign-in; checksums show the user's plugins and settings unchanged.
+
+| Moment | Installed binary | Hooks from | Budgets, git guard |
+|:--|:--|:--|:--|
+| Updated, before `/reload-plugins` | 0.5.0 | old folder | on, on |
+| Reloaded | 0.5.0 until the next prompt, then 0.5.99 | new folder | on, on |
+| Second session on the old folder, prompts in turn | 0.5.99 | each its own | on, on (Windows: the agent skipped the forbidden command in the new session) |
+| Old session starts again (`/compact`) | 0.5.0 put back | old folder | on, on |
+| Next prompt of the new session | 0.5.99 again | new folder | on |
+
+- The agent started under 0.5.0 (USD 0.30, 30 min, raised to 0.50 and 40) keeps limits, raise and spend: macOS 0.002154 before the update, 0.002501 resumed under C1, 0.002836 after 0.5.0 was put back and C1 returned; Windows 0.002312, 0.002683, 0.003057. The old state file stays byte-identical.
+- No session showed an error or warning. `usage` and `status` list all 12 agents once; the five that ran under 0.5.0 have a cost and no tokens, as designed.
+- Three small macOS agents were not stopped. Each made a single request, under both binaries; it fits the late transcript line of 2.1.316.
+- Limit: after `/reload-plugins` the running session keeps the MCP server of 0.5.0. Its `status` shows agents started under C1 without role and limits until a new session starts.
+- Open: the interactive `/plugin` screen, the update at start-up, the real GitHub source, how messages look on screen; the carried agent was not resumed while 0.5.0 was back.
 **Deliverables**: this file, results per system above
 **Consistency Checks**: `! grep -q '^Result 3: pending' __roadmap__/usage_metering_c1/budgets/readers/review/land/prove_live_and_land.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): record the update from 0.5.0 with a running agent`
