@@ -64,7 +64,17 @@ Reuses `fields` and the notice schedule. Guard G3, new golden scenario with its 
 **Implementation Logic**:
 Confirm: compare old and new results of every scenario replaced in this release and name the cause of each difference below. The diff against `db11949` edits no recorded result, it only removes and adds whole scenarios.
 
-Result 5: pending.
+Result 5 (2026-12-31). Compared with the recorded results at `db11949`, and at `6cbb5c9` for the three `token_records` scenarios, which the leaf before this one added. Every replaced scenario has the suffix `_v1`. The comparison script is deleted.
+
+| Replaced scenario | Difference | Cause |
+|---|---|---|
+| `notes_ceiling_halt`, `role_defaults`, `dispatch_raise`, `concurrent_dispatch`, `time_budget_crossing`, `token_records_running`, `token_records_compaction`, `profile_missing`, `profile_is_a_folder`, `profile_bom`, `profile_other_plugin`, `profile_aliases_other_plugin` | State file only: the place, the version and the baseline keys. The other values are equal | Step 3 |
+| `token_records` | State file, and `used` 0.005126 is now 0.004666, so `which` is `time` | Step 3; step 1: a `<synthetic>` record without tokens was charged USD 0.00046 (23 estimated output tokens at the Opus 5.5 fallback) and now costs nothing |
+| `unreadable_values` | State file, and `used` 0.602008 is now 0.600008, in `used_at` of the raise too | Step 3; step 1: the request with an unreadable model name was charged USD 0.002 at the fallback and is now unpriced |
+
+New scenarios: `state_of_0_5_goes_on` and `baseline_is_a_point` (G4), `unknown_is_not_zero` (G3).
+
+Guards as seen failing: G2 on the restored fallback, on `<` for `<=` at `from`, on a kept URL path and on global before local; G3 on an unknown cost added as 0; G4 on a required version key, on the earlier compaction call charged, on the amount stored as baseline and on the old state winning.
 **Deliverables**: this file, table of replaced scenarios and causes above
 **Consistency Checks**: `! grep -q '^Result 5: pending' __roadmap__/usage_metering_c1/budgets/budget_and_prices.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): name the cause of each replaced scenario`
