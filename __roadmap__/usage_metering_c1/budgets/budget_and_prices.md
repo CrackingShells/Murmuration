@@ -43,6 +43,8 @@ Spend is never below zero, because a 0.5.0 offset can contain fallback prices. A
 Reuses `parse_state`, `dump_state`, `handle_locked`, `Picked.n`. Guard G4, two new golden scenarios: an update resets or silences a running agent; the baseline is kept in USD again. The first scenario also holds an old state beside a newer one, as 0.5.0 leaves it. It also holds a compaction call from before the update, which is not charged. Injected bugs: the version key is required; the earlier compaction call is charged; the amount at the start is stored; the old state wins over the new one.
 
 Confirm, once: start an agent on the new binary, answer some events with the 0.5.0 binary, then return to the new one. 0.5.0 stops the agent at its limit, the new state is byte for byte the same, and limits, raises and spend go on from it.
+
+Confirm result (2026-12-31, temporary home and lab, the released 0.5.0 macOS binary): an agent started on the new binary was at 0.60 of USD 1.00. The 0.5.0 binary made a state of its own, counted the whole transcript and stopped the agent at 1.70 of USD 1.00. The new state was byte for byte the same. Back on the new binary, a raise given while 0.5.0 ran was applied to the 1.70 spent (limit USD 3.70), from the same start point. The script is deleted.
 **Deliverables**: `core/rust/src/budget.rs` (`St`, `parse_state`, `dump_state`); two scenarios in `scripts/golden_hooks.py`
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(budget): keep the baseline as a point in the transcript`
@@ -62,7 +64,23 @@ Reuses `fields` and the notice schedule. Guard G3, new golden scenario with its 
 **Implementation Logic**:
 Confirm: compare old and new results of every scenario replaced in this release and name the cause of each difference below. The diff against `db11949` edits no recorded result, it only removes and adds whole scenarios.
 
-Result 5: pending.
+Result 5 (2026-12-31). Compared with the recorded results at `db11949`, and at `6cbb5c9` for the three `token_records` scenarios, which the leaf before this one added. Every replaced scenario has the suffix `_v1`. The comparison script is deleted.
+
+| Replaced scenario | Difference | Cause |
+|---|---|---|
+| `notes_ceiling_halt`, `role_defaults`, `dispatch_raise`, `concurrent_dispatch`, `time_budget_crossing`, `token_records_running`, `token_records_compaction`, `profile_missing`, `profile_is_a_folder`, `profile_bom`, `profile_other_plugin`, `profile_aliases_other_plugin` | State file only: the place, the version and the baseline keys. The other values are equal | Step 3 |
+| `token_records` | State file, and `used` 0.005126 is now 0.004666, so `which` is `time` | Step 3; step 1: a `<synthetic>` record without tokens was charged USD 0.00046 (23 estimated output tokens at the Opus 5.5 fallback) and now costs nothing |
+| `unreadable_values` | State file, and `used` 0.602008 is now 0.600008, in `used_at` of the raise too | Step 3; step 1: the request with an unreadable model name was charged USD 0.002 at the fallback and is now unpriced |
+
+New scenarios: `state_of_0_5_goes_on` and `baseline_is_a_point` (G4), `unknown_is_not_zero` (G3).
+
+Guards as seen failing: G2 on the restored fallback, on `<` for `<=` at `from`, on a kept URL path and on global before local; G3 on an unknown cost added as 0; G4 on a required version key, on the earlier compaction call charged, on the amount stored as baseline and on the old state winning.
 **Deliverables**: this file, table of replaced scenarios and causes above
 **Consistency Checks**: `! grep -q '^Result 5: pending' __roadmap__/usage_metering_c1/budgets/budget_and_prices.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): name the cause of each replaced scenario`
+
+## Attack before the merge
+
+Another agent attacked the stored formats and sums (2026-12-31): 705 price comparisons, 120 random event sequences, 120 updates from 0.5.0 during a run and 90 races gave no wrong figure. The `null` figures in `harness.jsonl` stay. Fixed afterwards: one short read of a transcript lowered the saved start point for good, so everything before the start was charged (2.20 of USD 1.00 instead of 0.20); `baseline_is_a_point` now holds that case and was seen failing with the line back. A `prices.json` row whose `endpoint` is not a host name or `*` never matched in silence; it is now skipped, and the `end` record names the file and row of everything left out. The user documentation now shows the note with an unknown cost and says how to price an endpoint.
+
+Hook time after the fixes, quietest pair on a transcript of about 1,000 requests: resumed 7.2 ms for 0.5.0 and 8.2 ms now, cold 91.7 and 103.9 ms. A resumed call is mostly process start (about 6 ms); reading the resume point takes 0.55 ms, pricing every request 0.14 ms and reading the price files 0.005 ms, so no price cache was added.

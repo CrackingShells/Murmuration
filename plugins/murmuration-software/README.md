@@ -54,6 +54,31 @@ In the project's root folder:
 The lead is the main thread and has no row in `profile.json`, as `research-pi` has none in the research
 profile: the budget hook acts on subagents only.
 
+## Budgets and prices
+
+Each implementer, reviewer and scout has a budget in USD and in minutes. Hooks send it `Spent X of
+USD Y (Z%); t of T min (W%)` as it spends.
+While some requests have no known price, the note reads `Spent at least X of USD Y (Z%), cost unknown
+for N tokens; ...`, or `Spent N tokens, cost unknown, of USD Y; ...` when none has one.
+
+### Prices
+
+The prices shipped with the plugin hold only for Anthropic's public endpoint (`api.anthropic.com`).
+To price another endpoint or model, or to correct a price, put a `prices.json` in the project at
+`.murmuration/prices.json`, or at `~/.config/murmuration/prices.json` for all projects; the
+project's file wins. Rates are USD per million tokens:
+
+```json
+{"prices": [{"endpoint": "llm.example.org", "model": "example-model", "input": 1.0, "output": 4.0,
+             "cache_read": 0.1, "cache_write_5m": 1.25, "cache_write_1h": 2.0}]}
+```
+
+`endpoint` is the host name of `ANTHROPIC_BASE_URL`, with no scheme, port or path, or `*` for any.
+A request that uses a kind of token with no rate has an unknown cost, not a cost of zero. The USD
+limit acts only on the part of the spend that has a price, so behind another endpoint without a price
+file only the time limit stops an agent. A row that cannot be used is named in the agent's `end`
+record in `harness.jsonl`.
+
 ## Hosts
 
 | Host | Manifest read | Agents | Hooks (budget, hand-back, resume brief, user words) | MCP server | Skills |

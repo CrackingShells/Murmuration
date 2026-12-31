@@ -102,8 +102,9 @@ Everything is under the plugin's store folder, `<store>` below the lab root that
 | `handoffs/` | the lead, through `handoff.py` (murmuration-software only) | one hand-off note per fresh lead session |
 | `.harness/` | the budget hook | per-agent state and locks. Internal, git-ignored; do not edit |
 | `.murmuration/policy.json` (project root) | you | the policy override (below) |
+| `.murmuration/prices.json` (project root), `~/.config/murmuration/prices.json` | you | prices of models the hook cannot price itself (format: the plugin's README) |
 
-Nothing here is edited by hand except the override. A wrong record is corrected by a new record, not
+Nothing here is edited by hand except the override and the price file. A wrong record is corrected by a new record, not
 by rewriting a line. A hook denies an agent's write, append, truncation, move or delete of a `.jsonl` here, of
 `handbacks/` and of `.harness/` (a `Bash` command that names one, or a `Write` or `Edit` of one) and logs the deny
 (`guard: "records"`); reading them is allowed. It reads command text and is no sandbox: a program kept in a

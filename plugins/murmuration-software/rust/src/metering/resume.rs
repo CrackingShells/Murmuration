@@ -3,7 +3,6 @@
 
 use super::transcript::{Calls, Req};
 use super::{Picked, Skipped};
-use crate::hook::Num;
 use crate::json::{self, Value};
 use crate::text::{self, text, Text};
 use std::collections::HashSet;
@@ -445,7 +444,7 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     for p in ps {
         let n_at = usize::try_from(int_in(p.get("n"), 0, i128::try_from(closed.rows.len() + tail.len()).ok()?)?).ok()?;
         let Some(Value::Str(text)) = p.get("text") else { return None };
-        picked.push(Picked { text: text.clone(), ts: opt_f(p.get("ts"))?, n: n_at, usd_before: Num::I0 });
+        picked.push(Picked { text: text.clone(), ts: opt_f(p.get("ts"))?, n: n_at });
     }
     let skipped = strings(d.get("skipped"))?.iter().map(|k| text::string(k)).collect();
     let tailcrc = u32::try_from(int_in(d.get("tailcrc"), 0, i128::from(u32::MAX))?).ok()?;
@@ -454,7 +453,7 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
 }
 
 /// Puts `bytes` at `path` in one step: a reader sees the old file or the new one. The file is the owner's alone.
-pub(super) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
     let _ = std::fs::remove_file(&tmp);

@@ -103,7 +103,10 @@ def call(args, ctx):
     if lab:
         store = os.path.join(lab, profile["store"])
         logp = os.path.join(store, "harness.jsonl")
-        states, out["truncated"], out["skipped_outside_lab"] = read_states(os.path.join(store, ".harness"), ctx, lab)
+        states, out["truncated"], out["skipped_outside_lab"] = read_states(os.path.join(store, ".harness"), ctx, lab)   # the states of 0.5.0
+        new, truncated, skipped = read_states(os.path.join(store, ".harness", "state"), ctx, lab)                      # and those of the hook's binary, which win
+        states.update(new)
+        out["truncated"], out["skipped_outside_lab"] = out["truncated"] or truncated, out["skipped_outside_lab"] + skipped
         log, cut = {}, False
         if not ctx.inside(lab, logp):
             out["skipped_outside_lab"] += 1

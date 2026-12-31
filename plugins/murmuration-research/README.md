@@ -104,10 +104,30 @@ and 93.75% and at every check from 100%. From 100% the worker finishes if one or
 and otherwise hands back and asks the principal investigator, who holds the money, for more; the
 principal investigator decides whether to resume it with a raise. From 150% the worker is ordered to
 hand back. The figures are in `__statera__/harness.jsonl`.
+While some requests have no known price, the note reads `Spent at least X of USD Y (Z%), cost unknown
+for N tokens; ...`, or `Spent N tokens, cost unknown, of USD Y; ...` when none has one.
 
 Each worker's final report is also saved verbatim under `__statera__/handbacks/`. That copy is kept
 for you and the principal investigator to recover from; it is never fed back to agents. An explorer
 that hands back without its findings report is asked once to write it.
+
+### Prices
+
+The prices shipped with the plugin hold only for Anthropic's public endpoint (`api.anthropic.com`).
+To price another endpoint or model, or to correct a price, put a `prices.json` in the project at
+`.murmuration/prices.json`, or at `~/.config/murmuration/prices.json` for all projects; the
+project's file wins. Rates are USD per million tokens:
+
+```json
+{"prices": [{"endpoint": "llm.example.org", "model": "example-model", "input": 1.0, "output": 4.0,
+             "cache_read": 0.1, "cache_write_5m": 1.25, "cache_write_1h": 2.0}]}
+```
+
+`endpoint` is the host name of `ANTHROPIC_BASE_URL`, with no scheme, port or path, or `*` for any.
+A request that uses a kind of token with no rate has an unknown cost, not a cost of zero. The USD
+limit acts only on the part of the spend that has a price, so behind another endpoint without a price
+file only the time limit stops an agent. A row that cannot be used is named in the agent's `end`
+record in `harness.jsonl`.
 
 ## Tools by role
 

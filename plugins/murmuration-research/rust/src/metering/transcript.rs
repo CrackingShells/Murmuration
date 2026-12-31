@@ -1,9 +1,9 @@
 //! Reading a transcript: its records, the requests they stream, the coordinator's messages, the main thread's context size, and an agent's calls in the session's compaction log.
 
-use super::price::figures_of;
+use super::price::{cache_write_5m, Prices};
 use super::resume::{crc32, identity, key_hash, Closed, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
 use super::{Pick, Picked, Skipped, Usage};
-use crate::hook::{self, opt_text, path_text, sum, Num};
+use crate::hook::{self, opt_text, path_text};
 use crate::json::{self, Value};
 use crate::text::{self, text, Text};
 use std::collections::{HashMap, HashSet};
@@ -289,7 +289,7 @@ enum Outcome {
 
 /// Reads a subagent transcript from the resume point `prev`, or from its start. A last line without a newline is still being written and is left for the next read.
 #[allow(clippy::too_many_lines)]
-fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint: Option<&str>, calls: &[(Option<Text>, Req)]) -> Outcome {
+fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint: Option<&str>, calls: &[(Option<Text>, Req)], prices: &Prices) -> Outcome {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut fh) = File::open(path) else {
         return Outcome::Unreadable;
@@ -375,7 +375,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                                 skip(&mut skipped, "time");
                                 None
                             });
-                            picked.push(Picked { text, ts, n: closed.rows.len() + tail.len(), usd_before: Num::I0 });
+                            picked.push(Picked { text, ts, n: closed.rows.len() + tail.len() });
                         }
                     }
                 }
@@ -456,20 +456,14 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
             }
         }
     }
-    let figs: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).chain(calls.iter().map(|(_, r)| r)).map(figures_of).collect();
-    let costs: Vec<f64> = figs.iter().map(|f| f.0).collect();
-    let recorded: Vec<f64> = figs.iter().map(|f| f.1).collect();
-    for p in &mut picked {
-        // a compaction call has no position among the requests: it is before the message when its time is
-        let compacted = calls.iter().filter(|(_, c)| matches!((c.ts, p.ts), (Some(call), Some(message)) if call <= message)).map(|(_, c)| figures_of(c).0);
-        p.usd_before = sum(&costs[..p.n].iter().copied().chain(compacted).collect::<Vec<_>>());
-    }
+    let figures = |r| figures_of(r, prices);
+    let turns: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).map(figures).collect();
+    let calls: Vec<_> = calls.iter().map(|(_, r)| (r.ts, figures(r))).collect();
     let usage = Usage {
         brief: brief.clone().unwrap_or_default(),
-        usd: sum(&costs),
-        usd_recorded: sum(&recorded),
-        requests: figs.iter().map(|f| f.2).sum(),
-        unpriced: figs.iter().map(|f| f.3).sum(),
+        requests: turns.iter().chain(calls.iter().map(|c| &c.1)).map(|f| f.2).sum(),
+        turns,
+        calls,
         picked: picked.clone(),
         skipped: skipped.clone(),
     };
@@ -485,14 +479,14 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
 
 /// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at (without the compaction log's part, which the caller keeps).
 /// `calls` are the agent's answered compaction calls, counted with its requests.
-pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint: Option<&str>, calls: &[(Option<Text>, Req)]) -> Option<(Usage, Resume)> {
+pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint: Option<&str>, calls: &[(Option<Text>, Req)], prices: &Prices) -> Option<(Usage, Resume)> {
     let outcome = if prev.is_some() {
-        match scan_from(path, prev, pick, SCAN_KEEP, endpoint, calls) {
-            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP, endpoint, calls),
+        match scan_from(path, prev, pick, SCAN_KEEP, endpoint, calls, prices) {
+            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP, endpoint, calls, prices),
             o => o,
         }
     } else {
-        scan_from(path, None, pick, SCAN_KEEP, endpoint, calls)
+        scan_from(path, None, pick, SCAN_KEEP, endpoint, calls, prices)
     };
     match outcome {
         Outcome::Done(s, r) => Some((s, r)),
@@ -501,16 +495,26 @@ pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint:
 }
 
 /// Every request of a transcript, in the order they appear; nothing when it cannot be read.
-pub(super) fn requests(path: &str) -> Option<Vec<(Option<Text>, Req)>> {
-    match scan_from(path, None, |_| (None, false), usize::MAX, None, &[]) {
+pub(super) fn requests(path: &str, endpoint: Option<&str>) -> Option<Vec<(Option<Text>, Req)>> {
+    match scan_from(path, None, |_| (None, false), usize::MAX, endpoint, &[], &Prices::shipped()) {
         Outcome::Done(_, r) => Some(r.tail),
         _ => None,
     }
 }
 
 /// Reads a subagent transcript once; nothing when it cannot be read.
-pub(super) fn scan(path: &str, pick: Pick, calls: &[(Option<Text>, Req)]) -> Option<Usage> {
-    scan_resume(path, None, pick, None, calls).map(|(u, _)| u)
+pub(super) fn scan(path: &str, pick: Pick, endpoint: Option<&str>, calls: &[(Option<Text>, Req)], prices: &Prices) -> Option<Usage> {
+    scan_resume(path, None, pick, endpoint, calls, prices).map(|(u, _)| u)
+}
+
+/// The figures of a request: cost, recorded cost, live, unpriced, unpriced tokens. A cost that is unknown adds nothing; its request and tokens are counted instead.
+pub(super) fn figures_of(r: &Req, prices: &Prices) -> (f64, f64, i64, i64, i64) {
+    let cost = |out| prices.price(r, out).map(|c| c.usd);
+    let (charged, recorded) = (cost(charged_output(r)), cost(r.out));
+    let live = r.counts();
+    let unpriced = live && charged.is_none();
+    let tokens = if unpriced { r.inp + charged_output(r) + r.cr + cache_write_5m(r) + r.cw1 } else { 0 };
+    (charged.unwrap_or(0.0), recorded.unwrap_or(0.0), i64::from(live), i64::from(unpriced), i64::try_from(tokens).unwrap_or(i64::MAX))
 }
 
 // ---- the main thread's context ----
@@ -563,7 +567,7 @@ pub(crate) fn context_size(path: &str) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use super::super::resume::{load_resume, Files};
-    use super::super::{scan_agent, Agent};
+    use super::super::{scan_agent, Agent, Spend, Start};
     use super::*;
 
     #[test]
@@ -608,10 +612,11 @@ mod tests {
     }
 
     fn same(a: &Usage, b: &Usage, label: &str) {
-        assert_eq!((a.usd.f().to_bits(), a.usd_recorded.f().to_bits(), a.requests, a.unpriced, &a.brief), (b.usd.f().to_bits(), b.usd_recorded.f().to_bits(), b.requests, b.unpriced, &b.brief), "{label}");
+        let bits = |u: &Usage, s: Spend| (s.usd.f().to_bits(), s.usd_recorded.f().to_bits(), s.unpriced, u.requests);
+        assert_eq!((bits(a, a.since(Start::default())), &a.brief), (bits(b, b.since(Start::default())), &b.brief), "{label}");
         assert_eq!(a.picked.len(), b.picked.len(), "{label}");
         for (x, y) in a.picked.iter().zip(&b.picked) {
-            assert_eq!((&x.text, x.ts, x.n, x.usd_before.f().to_bits()), (&y.text, y.ts, y.n, y.usd_before.f().to_bits()), "{label}");
+            assert_eq!((&x.text, x.ts, x.n, bits(a, a.before(Start::default(), x))), (&y.text, y.ts, y.n, bits(b, b.before(Start::default(), y))), "{label}");
         }
     }
 
@@ -623,7 +628,8 @@ mod tests {
         let fp = f.to_str().unwrap().to_string();
         let files = Files::new(&root, "s", "a1");
         let main = dir.join("s.jsonl").to_str().unwrap().to_string();
-        let agent = Agent { harness: &root, main: Some(&main), id: "a1", transcript: &fp };
+        let prices = Prices::anywhere(); // the calls below name endpoints of their own
+        let agent = Agent { harness: &root, main: Some(&main), id: "a1", transcript: &fp, prices: &prices };
         let log = dir.join("s").join("subagents").join("model-calls").join("calls.jsonl.record");
         std::fs::create_dir_all(log.parent().unwrap()).unwrap();
         let compacted = || {
@@ -631,7 +637,7 @@ mod tests {
             read_calls(&log, "a1", &mut calls, None);
             calls.done
         };
-        let cold = || scan(&fp, pick, &compacted()).unwrap();
+        let cold = || scan(&fp, pick, None, &compacted(), &prices).unwrap();
         let records = || std::fs::read_to_string(&files.records).unwrap_or_default();
         // the last line of each request after the first line, which says whose file it is; a line never appears twice
         let recorded = || {
@@ -650,7 +656,7 @@ mod tests {
         let id = |key: &Option<Text>| shown(Some(&key.clone().map_or(Value::Null, Value::Str)));
         // every request a cold read closes, and at a stop every one, is recorded with the cold read's counts
         let holds = |stop: bool, label: &str| {
-            let turns = requests(&fp).unwrap();
+            let turns = requests(&fp, None).unwrap();
             let got = recorded();
             let upto = if stop { turns.len() } else { turns.len().saturating_sub(SCAN_KEEP) };
             for (key, r) in turns.iter().take(upto).chain(&compacted()) {
@@ -677,7 +683,7 @@ mod tests {
         let next = || {
             let prev = load_resume(&files);
             let off = prev.as_ref().map(|p| p.off);
-            let (_, r) = scan_resume(&fp, prev, pick, None, &[]).unwrap();
+            let (_, r) = scan_resume(&fp, prev, pick, None, &[], &prices).unwrap();
             (r.read, std::fs::metadata(&f).unwrap().len(), off)
         };
         // the first call, before the transcript exists
@@ -746,11 +752,13 @@ mod tests {
             call("a log line");
         }
         let got = call("all calls");
-        let turns = scan(&fp, pick, &[]).unwrap();
+        let turns = scan(&fp, pick, None, &[], &prices).unwrap();
         let price = 0.220_105_7;
-        assert!((got.usd.f() - turns.usd.f() - 3.0 * price).abs() < 1e-9, "three answered calls: {}", got.usd.f() - turns.usd.f());
+        let usd = |u: &Usage| u.since(Start::default()).usd.f();
+        let raised = |u: &Usage| u.before(Start::default(), &u.picked[0]).usd.f();
+        assert!((usd(&got) - usd(&turns) - 3.0 * price).abs() < 1e-9, "three answered calls: {}", usd(&got) - usd(&turns));
         assert_eq!(got.requests, turns.requests + 3);
-        assert!((got.picked[0].usd_before.f() - turns.picked[0].usd_before.f() - price).abs() < 1e-9, "one call was before the raise");
+        assert!((raised(&got) - raised(&turns) - price).abs() < 1e-9, "one call was before the raise");
         let mut calls: Vec<String> = recorded().iter().filter(|(_, r)| shown(r.get("kind")) == "\"compaction\"").map(|(k, _)| k.clone()).collect();
         calls.sort();
         assert_eq!(calls, ["\"r1\"", "\"r2\"", "\"r3\""]);
@@ -871,16 +879,6 @@ mod tests {
                 call(ext);
             }
         }
-        // one request per price rule, each sum at the published USD per million tokens; a streamed request counts once, at its last figures
-        let req = |rid: &str, model: &str, usage: &str| format!("{{\"type\": \"assistant\", \"requestId\": \"{rid}\", \"message\": {{\"model\": \"{model}\", \"usage\": {{{usage}}}}}}}\n");
-        let priced = asst("s", 1, 0)
-            + &asst("s", 1000, 0) // Sonnet: 2 input at 2 + 1000 output at 10 = 0.010004
-            + &req("d", "claude-sonnet-5-5-20261001", "\"output_tokens\": 1000") // a dated name: 1000 at 10 = 0.01
-            + &req("f", "claude-opus-5-5", "\"input_tokens\": 1000, \"output_tokens\": 1000, \"speed\": \"fast\"") // fast, twice the price: (1000 at 4 + 1000 at 20) x 2 = 0.048
-            + &req("h", "claude-haiku-5-5", "\"input_tokens\": 1, \"cache_read_input_tokens\": 60000, \"cache_creation_input_tokens\": 40000, \"output_tokens\": 1000") // Haiku over 100k of prompt, the cache included: 1 at 0.50 + 60000 at 0.05 + 40000 at 0.625 + 1000 at 2.50 = 0.0305005
-            + &req("w", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000, \"cache_creation\": {\"ephemeral_1h_input_tokens\": 100000}") // 1-hour writes: 100000 at 4 = 0.4
-            + &req("u", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000") // writes of unsaid duration, at the 5-minute price: 100000 at 2.50 = 0.25
-            + &req("r", "claude-sonnet-5-5", "\"cache_read_input_tokens\": 100000"); // reads: 100000 at 0.10 = 0.01
         // a shorter compaction log is read from its start: the calls it lost still count, and one it still holds keeps the endpoint first noted
         std::fs::remove_file(&files.records).unwrap();
         let spent = call("every call read");
@@ -890,10 +888,6 @@ mod tests {
         assert_eq!(done.iter().find(|(k, _)| id(k) == "\"r1\"").and_then(|(_, r)| r.endpoint.as_deref()), Some("first"));
         std::fs::remove_file(&files.resume).unwrap();
         std::fs::write(&log, "").unwrap();
-        std::fs::write(&f, priced).unwrap();
-        let got = call("one request per price rule");
-        assert_eq!((got.requests, got.unpriced), (7, 0));
-        assert!((got.usd.f() - 0.758_504_5).abs() < 1e-9, "{}", got.usd.f());
         // what cannot be read is left out and named, the rest counts; a lone CR ends a line, a last line without a newline waits
         let (a, b, c) = (asst("c1", 10, 0), asst("c2", 10, 0), asst("c3", 5, 0));
         let odd = b.replace("\"input_tokens\": 2", "\"input_tokens\": \"2\"").replace("\"claude-sonnet-5-5\"", "5").replace("\"c2\"", "7")
