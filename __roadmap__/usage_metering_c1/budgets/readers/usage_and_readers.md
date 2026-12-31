@@ -23,6 +23,8 @@
 - Read limits and the refusal of files outside the lab move here from `status.py`, with `plain_open`.
 - Agents that ended before the update show the USD of `harness.jsonl`, marked as such, tokens unknown.
 
+An agent can have a new and an old state (0.5.0 put back): it is listed once, from the new one, and a second `start` line that 0.5.0 logged does not make a second agent.
+
 Reuses `print_usage`, `usage_json`, `parse_state`. Confirm: compare the old Python `actuals` with the query on real local stores; result noted here, code deleted. Guard G7, a new Rust test that replaces the matching checks of `ledger.py`: wrong agents, runs or tokens. Injected bug: the start time is ignored.
 **Deliverables**: `core/rust/src/main.rs`, `core/rust/src/metering/`; one Rust test
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` (expected: PASS)
