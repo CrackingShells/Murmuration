@@ -314,6 +314,10 @@ impl Kept {
     pub(crate) fn ts(&self) -> Option<f64> {
         self.req.ts
     }
+
+    pub(crate) fn counts(&self) -> bool {
+        self.req.counts()
+    }
 }
 
 /// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read

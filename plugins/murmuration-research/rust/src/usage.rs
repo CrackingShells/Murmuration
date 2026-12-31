@@ -1,7 +1,8 @@
 //! `murmuration usage`: what a transcript or a lab's store cost, as JSON.
 //!
 //! For a store it lists the agents the hook's log, state files and record files know, with their runs, tokens and cost. With `--since`, an agent's window opens at its first run
-//! that began then or later, and an agent without one is not listed. A cost that is not wholly known is null (`usd_priced` holds the part that is), never 0.
+//! that began then or later, and an agent without one is not listed. A cost that is not wholly known is null (`usd_priced` holds the part that is), never 0: so is, in a window, that of an
+//! agent with a request without a time.
 //! An agent with no requests on record (it ended before records were kept) has the USD the hook's log holds (`cost_from`), and null tokens.
 
 use crate::budget::{self, Limits};
@@ -360,11 +361,12 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
         let sessions = records.remove(&aid).unwrap_or_default();
         let (requests, recorded) = requests_of(&lab, &harness, &aid, &sessions, &prices, write, &mut seen);
         let mut sum = Sum::default();
+        let mut lost = 0; // its requests that no window can be said to hold
         for r in &requests {
             match (first, r.ts()) {
                 // CAST: microseconds of this era are exact in an f64
                 (Some(from), Some(ts)) if since.is_some() && ts < from as f64 / 1e6 => {}
-                (_, None) if since.is_some() => untimed += 1,
+                (_, None) if since.is_some() => lost += i64::from(r.counts()),
                 _ => sum.add(r, &prices),
             }
         }
@@ -372,8 +374,9 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
         let (usd, priced) = if from_log {
             ((entry.figures && !entry.unknown).then_some(entry.gained), entry.gained)
         } else {
-            (sum.usd(), sum.usd_priced())
+            (sum.usd().filter(|_| lost == 0), sum.usd_priced())
         };
+        untimed += lost;
         total_usd += priced;
         unknown += i64::from(usd.is_none());
         without_tokens += i64::from(from_log);
@@ -466,7 +469,9 @@ mod tests {
         let line = |id: &str, input: u32| format!(r#"{{"type":"assistant","timestamp":"{}","requestId":"{id}","message":{{"model":"m","usage":{{"input_tokens":{input},"output_tokens":1}},"content":[]}}}}"#, at(10).replace(":00.000", ":30.000"));
         put(transcript, &[line("r1", 10), line("r2", 200)]);
         put(usage.join("s1").join("b2.jsonl"), &[header("b2").0, record("r3", 1, 5000)]);
-        put(usage.join("s2").join("d4.jsonl"), &[header("d4").0, record("r1", 10, 10)]); // a copied session
+        // a copied session, and a request without a time: its window is not known, so neither is the cost
+        let untimed = r#"{"v":1,"request":"r4","endpoint":"h","model":"m","input":7,"output":1,"output_estimate":0}"#.to_string();
+        put(usage.join("s2").join("d4.jsonl"), &[header("d4").0, record("r1", 10, 10), untimed]);
 
         let out = json::loads(&of_store(&store.to_string_lossy(), Some(&at(9)), false).unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
@@ -475,9 +480,10 @@ mod tests {
             .iter()
             .map(|a| {
                 let input = a.get("tokens").and_then(|t| t.get("input"));
-                format!("{} runs={} requests={} input={} usd_priced={}", text::string(&str_of(a.get("agent_id")).unwrap()), number(a.get("runs")).unwrap(), dumped(a.get("requests").unwrap()), input.map_or_else(|| "null".into(), dumped), number(a.get("usd_priced")).unwrap())
+                let usd = dumped(a.get("usd").unwrap());
+                format!("{} runs={} requests={} input={} usd_priced={} usd={usd}", text::string(&str_of(a.get("agent_id")).unwrap()), number(a.get("runs")).unwrap(), dumped(a.get("requests").unwrap()), input.map_or_else(|| "null".into(), dumped), number(a.get("usd_priced")).unwrap())
             })
             .collect();
-        assert_eq!(seen, ["a1 runs=1 requests=2 input=210 usd_priced=0", "c3 runs=1 requests=null input=null usd_priced=0.5", "d4 runs=1 requests=0 input=0 usd_priced=0"]);
+        assert_eq!(seen, ["a1 runs=1 requests=2 input=210 usd_priced=0 usd=null", "c3 runs=1 requests=null input=null usd_priced=0.5 usd=0.5", "d4 runs=1 requests=0 input=0 usd_priced=0 usd=null"]);
     }
 }

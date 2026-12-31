@@ -9,7 +9,7 @@
   "rust/src/hook.rs": "c32a29441232f23c3e301aa5db4d1a4be1e27354c9ea8bb66a8e66d4ab6badc5",
   "rust/src/json.rs": "7a10e2b51b455a92641ddbee0d38ffdde2ca41a757a128e141dfa06de13970d1",
   "rust/src/main.rs": "09c2369325d92e39329f07db7889f717ca4f67479ce33cc208a9dc80c9990ec8",
-  "rust/src/metering/mod.rs": "8e146d9ae9b4cd036ab017d70e6913f10c0e42ab503c49b491860645d8d01913",
+  "rust/src/metering/mod.rs": "a745ac88391528a0d0375b5285c7d5e1beef2ef1c0469200e62972259dbce7b5",
   "rust/src/metering/price.rs": "ea04eebbae7f0127f5249eec733bb16891457f92c320cecb3103d180ae91e8fd",
   "rust/src/metering/records.rs": "ecaace4bc223a6b93cdb3f2194b8652ac9ca188748bf775b27bfe3b2d3831577",
   "rust/src/metering/resume.rs": "85219d3e9384f074642261d3f9efd7feadcc0c93b418182c684e79c99ba60769",
@@ -19,7 +19,7 @@
   "rust/src/registry.rs": "1695eba3820cc2df1bff396058dcc5778ae7338d382e6e01186e744ffce0f6cc",
   "rust/src/tables.rs": "18cf858030137929d7c82c74de7a13afff7dc10beb0cdf1d104162874c45893e",
   "rust/src/text.rs": "ed54324e884b9a35e877e6bcec9a6fe9fc37a9dd23a970a83d62d8df032c6d64",
-  "rust/src/usage.rs": "57a0e6d101e6920f7722b4f1be45ecc5642a0b38639425d9257623fca8ffd386",
+  "rust/src/usage.rs": "c4e42654324170d39b8db3731e1f19db4ef72e11d475b885de54d7766b33a07b",
   "scripts/build_manifest.py": "4bdd03dee3288886a6318c545159308fb1fc7cc9a6ebe92c07f2d2f2f2fc84e2",
   "scripts/check_text_io.py": "7d4b24683031c85ac4e3e9bc51bf6d7f37fa1976534ea79818bf1b22b6c394d8",
   "scripts/cost_model/__init__.py": "03170058e769942ad59ef68b9eba89ec3e164c3c93689f7caa55ee5e489bee48",
@@ -57,6 +57,6 @@
   "scripts/user_words.py": "285c62cba4c2778b824ba77f9d8446c070ac5ed70cc3dab1df3cf4369f4ae28c",
   "scripts/verdict.py": "dc598767263b9a26db085c18fb57d8760a6e832c66f3ce5c589f623eea51ba20",
   "skills/brief-contract/SKILL.md": "9724f96b996e110628be87bf26665fb01b95a6d73c8a22756a5d2f626043be01",
-  "skills/murmuration-guide/SKILL.md": "a6d4cedaf45f125ee6ef6fc2ac3528a85336f226d577a493086918f75bb0b2d7"
+  "skills/murmuration-guide/SKILL.md": "8676000b9f59d58c91e67fb6761e3590d065b0f042d5d7e3c40711dfbd6b9fcb"
  }
 }

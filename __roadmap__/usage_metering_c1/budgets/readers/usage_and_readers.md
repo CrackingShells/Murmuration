@@ -63,6 +63,8 @@ Guard G8, extending `mcp_server.py --selftest`: "no binary" reads as "nothing sp
 
 **Notes** (done): `status` passes the query's answer on, keeps the latest 200 agents to start and adds `unavailable` with `agents: null` when there are no figures. Its keys changed: `spent_usd`, `budget_usd`, `time_min`, `total_spent_usd` and `skipped_outside_lab` are now the query's `usd`, `limit_usd`, `limit_min`, `totals` and `skipped_files`. An unreadable log is "unavailable", no longer a tool error. A state file is read by `parse_state`, so one that is not whole gives no role and no limits. G8 in `mcp_server.py --selftest`: with `pass` in place of the line that sets `agents` to null, the self-test failed at "status without the binary says it has no figures".
 
+**Notes** (found by `e2e_family.py` after step 5): a request without a time was left out of a window while the agent's `usd` stayed a number, so a close judged 0.00 for an agent whose transcript lines carried no time. In a window such an agent now has `usd` null; G7 holds the case (seen failing with the filter removed: `usd=0.0`). The fixtures of `e2e_family.py` now stamp their transcript lines, as the host does. `untimed_requests` was 0 on copies of three real stores. `e2e_handoff.py` called the deleted `read_log`; it now asks `query_usage` on the same log, and keeps `MURMURATION_EXE`.
+
 ## Step 4: Move the ledger onto the query
 **Goal**: A close with an unknown cost says so instead of judging a wrong number.
 **Implementation Logic**:

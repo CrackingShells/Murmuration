@@ -116,7 +116,7 @@ def isolate(home):
 
 
 def env_for(**extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION")) or k == "MURMURATION_EXE"}
     env.update(CLAUDE_PLUGIN_ROOT=PLUGIN, **extra)
     return env
 
@@ -254,16 +254,15 @@ def main(argv):
         events = sorted({json.loads(x)["event"] for x in before.splitlines()})
         led = run_script("ledger.py", ["--lab", tmp, "restart", "e2e-1", os.path.join(tmp, "main.jsonl"), "--brief-tokens", "160", "--brief-files", "1"], tmp)
         shown = run_script("ledger.py", ["--lab", tmp, "show"], tmp)
-        read = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ledger; r, bad = ledger.read_log(sys.argv[2]); print(len(r), bad)", SCRIPTS, os.path.join(tmp, STORE)],
+        read = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ledger; u = ledger.query_usage(sys.argv[2], read_only=True); print(u.get('format'), u.get('skipped_files'), u.get('unavailable'))", SCRIPTS, os.path.join(tmp, STORE)],
                               capture_output=True, text=True, env=env_for())
-        total = len(before.splitlines())
         problems = []
         if "handoff" not in events or "restart" not in events:
             problems.append("the log lacks the hand-off lines: %s" % events)
         if led.returncode or shown.returncode or json.loads(shown.stdout or "{}").get("lines_not_read") != 0:
             problems.append("ledger: %s %s %s" % (led.stderr[-200:], shown.stderr[-200:], shown.stdout[-200:]))
-        if read.stdout.split() != [str(total), "0"]:
-            problems.append("ledger.read_log read %r of %d lines" % (read.stdout, total))
+        if read.stdout.split() != ["2", "0", "None"]:
+            problems.append("the usage query on this log: %r %s" % (read.stdout, read.stderr[-200:]))
         failures += problems
         print("%s ledger reads a harness.jsonl with %s" % ("FAIL" if problems else "PASS", "+".join(events)))
     except RuntimeError:
