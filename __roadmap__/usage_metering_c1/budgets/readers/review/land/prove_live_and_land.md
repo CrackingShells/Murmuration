@@ -77,7 +77,16 @@ Result 3: done on macOS (2.1.316) and Windows (2.1.347), no defect. Real `claude
 **Implementation Logic**:
 Confirm: same transcript and method as the baseline, cold and resumed. Fails if a median is above 0.5.0 by more than 20 % and more than 2 ms.
 
-Result 4: pending.
+Result 4: within the gate. Method of `token_records` step 2, 0.5.0 and the build of `ceb5e19` in turn, 40 runs each per pass, 8 passes (the last 4 with the new build first), load 4.6 to 7.0. Medians in ms:
+
+| Pass | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | Median |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| resumed, 0.5.0 | 16.2 | 16.3 | 17.2 | 11.8 | 16.2 | 17.2 | 16.0 | 16.1 | 16.2 |
+| resumed, C1 | 16.6 | 16.9 | 17.6 | 16.4 | 14.2 | 16.3 | 17.9 | 16.7 | 16.7 |
+| cold, 0.5.0 | 95.9 | 95.9 | 91.0 | 96.3 | 96.4 | 90.9 | 95.9 | 95.8 | 95.9 |
+| cold, C1 | 108.6 | 107.6 | 102.9 | 108.8 | 107.7 | 108.4 | 102.7 | 107.9 | 107.8 |
+
+Resumed +3 %, cold +12 %. Pass 4 alone is above the gate for resumed calls (+4.6 ms); in it the bare start of the process differed by 3.0 ms, and pass 5 shows C1 faster by 2.0 ms. The last four passes were added because of it. A cold read happens once per agent, or after a lost resume point.
 **Deliverables**: this file, table of times before and after above
 **Consistency Checks**: `! grep -q '^Result 4: pending' __roadmap__/usage_metering_c1/budgets/readers/review/land/prove_live_and_land.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): record the hook times of C1`
