@@ -156,7 +156,12 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items:
     plain_open(&files.records, false, false)?.read_to_end(&mut old)?;
     let old = String::from_utf8_lossy(&old);
     let mut lines = old.split_inclusive('\n').filter(|l| l.ends_with('\n'));
-    let mut out = lines.next().filter(|l| json::loads(l).is_ok_and(|h| h.get("agent").is_some())).map_or_else(|| header(agent, session, None), str::to_string);
+    // the first line stays while it names the transcript read: a start only derives the path, and a later event can name another
+    let first = lines.next().and_then(|l| json::loads(l).ok().filter(|h| h.get("agent").is_some()).map(|h| (l, h)));
+    let mut out = match first {
+        Some((line, h)) if str_of(h.get("transcript")).is_some_and(|t| text::eq(&t, agent.transcript)) => line.to_string(),
+        first => header(agent, session, first.and_then(|(_, h)| host_of(&h)).as_deref()),
+    };
     let (order, kept) = latest(lines);
     let at: HashMap<Option<Text>, usize> = items.iter().enumerate().map(|(i, item)| (item.0.clone(), i)).collect();
     let mut done = vec![false; items.len()];
