@@ -512,7 +512,7 @@ def snapshot(lab_path, plug=None):
 
 def child_env(home, extra):
     """The environment of a hook: `home` stands for the user's home folder, so nothing kept there (a `~/.config/murmuration/` file) changes a result."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_")) and k not in ("PYTHONPATH", "PYTHONHOME", "XDG_CONFIG_HOME")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_", "ANTHROPIC")) and k not in ("PYTHONPATH", "PYTHONHOME", "XDG_CONFIG_HOME")}
     env.update(HOME=home, USERPROFILE=home, TZ="UTC", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, **extra)
     return env
 

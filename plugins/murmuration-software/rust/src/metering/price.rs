@@ -1,9 +1,8 @@
 //! The price table and the formula: USD per request.
 
-use super::transcript::Req;
+use super::transcript::{charged_output, Req};
 use crate::text::{self, Text};
 
-pub(super) const CHARS_PER_TOKEN: f64 = 1.3;
 pub(super) const LONG_HAIKU: [f64; 5] = [0.50, 2.50, 0.05, 0.625, 1.0];
 
 /// USD per million tokens (input, output, cache read, cache write 5 minutes, cache write 1 hour). Sorted by name, the order `scan_sig` writes.
@@ -50,12 +49,6 @@ fn usd_of(model: &Option<Text>, r: &Req, out: i128) -> f64 {
 /// The cache write tokens charged at the 5 minute price: those said to be, and those of unsaid duration.
 pub(super) fn cache_write_5m(r: &Req) -> i128 {
     r.cw5 + 0.max(r.cw - r.cw5 - r.cw1)
-}
-
-/// The output tokens charged: the recorded count, or the estimate from the content when that is larger (a transcript can record a stream's first count only).
-pub(super) fn charged_output(r: &Req) -> i128 {
-    let chars: usize = r.blocks.iter().map(Vec::len).sum();
-    r.out.max((chars as f64 / CHARS_PER_TOKEN) as i128)
 }
 
 /// The figures of an open request: cost, recorded cost, live, unpriced.

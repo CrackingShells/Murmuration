@@ -1,7 +1,7 @@
 //! The resume point of an agent's transcript (`<agent>.scan.json` and `<agent>.scan.bin`): where the last read ended and what it had accumulated.
 
-use super::price::{CHARS_PER_TOKEN, LONG_HAIKU, PRICES};
-use super::transcript::Req;
+use super::price::{LONG_HAIKU, PRICES};
+use super::transcript::{Req, CHARS_PER_TOKEN};
 use super::{Picked, Skipped};
 use crate::hook::Num;
 use crate::json::{self, Value};
@@ -11,7 +11,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// Format of the saved resume point (`<agent>.scan.json` and `<agent>.scan.bin`); the figures of a closed request also depend on `scan_sig`.
-const SCAN_FORMAT: i64 = 3;
+const SCAN_FORMAT: i64 = 4;
 /// The last requests stay open (whole, with their content blocks): a streamed request spans a few records; a later record of a closed one means a cold read.
 pub(super) const SCAN_KEEP: usize = 8;
 
@@ -49,6 +49,8 @@ pub(super) struct Saved {
     pub(super) dev: u64,
     pub(super) ino: u64,
     pub(super) tailcrc: u32,
+    /// the time of the last timed line read
+    pub(super) ts: Option<f64>,
     pub(super) brief: Option<Text>,
     pub(super) closed: Closed,
     /// the open requests
@@ -66,6 +68,7 @@ pub(super) struct Resume {
     pub(super) bincrc: u32,
     /// read from the start (no resume point, or one that did not fit)
     pub(super) fresh: bool,
+    pub(super) ts: Option<f64>,
     pub(super) brief: Option<Text>,
     pub(super) nclosed: usize,
     pub(super) live: i64,
@@ -173,6 +176,10 @@ fn vt(t: &Option<Text>) -> Value {
     t.clone().map_or(Value::Null, Value::Str)
 }
 
+fn vs(s: Option<&str>) -> Value {
+    s.map_or(Value::Null, |s| Value::Str(text(s)))
+}
+
 fn obj(items: Vec<(&str, Value)>) -> Value {
     Value::Obj(items.into_iter().map(|(k, v)| (text(k), v)).collect())
 }
@@ -185,6 +192,8 @@ fn dump_resume(r: &Resume) -> String {
             let mut blocks: Vec<&Text> = q.blocks.iter().collect();
             blocks.sort();
             let e = obj(vec![
+                ("ts", vo(q.ts)),
+                ("endpoint", vs(q.endpoint.as_deref())),
                 ("model", vt(&q.model)),
                 ("fast", Value::Bool(q.fast)),
                 ("blocks", Value::Arr(blocks.into_iter().map(|b| Value::Str(b.clone())).collect())),
@@ -206,6 +215,7 @@ fn dump_resume(r: &Resume) -> String {
         ("dev", vi(r.dev)),
         ("ino", vi(r.ino)),
         ("tailcrc", vi(r.tailcrc)),
+        ("ts", vo(r.ts)),
         ("brief", vt(&r.brief)),
         ("nclosed", vi(r.nclosed)),
         ("live", vi(r.live)),
@@ -361,7 +371,8 @@ fn parse_resume(d: &Value, rows: &[u8], n: usize) -> Option<Saved> {
             blocks.insert(t.clone());
         }
         let Some(Value::Bool(fast)) = e.get("fast") else { return None };
-        let req = Req { model: opt_t(e.get("model"))?, fast: *fast, blocks, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)? };
+        let endpoint = opt_t(e.get("endpoint"))?.map(|h| text::string(&h));
+        let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)? };
         tail.push((key, req));
     }
     let Some(Value::Arr(ps)) = d.get("picked") else { return None };
@@ -375,7 +386,7 @@ fn parse_resume(d: &Value, rows: &[u8], n: usize) -> Option<Saved> {
     let skipped = kinds.iter().map(|k| if let Value::Str(t) = k { Some(text::string(t)) } else { None }).collect::<Option<Skipped>>()?;
     let tailcrc = u32::try_from(int_in(d.get("tailcrc"), 0, i128::from(u32::MAX))?).ok()?;
     let brief = opt_t(d.get("brief"))?;
-    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, brief, closed, tail, picked, skipped })
+    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped })
 }
 
 /// Appends the rows of the requests just closed to the `.bin` (past what the `.json` named, which a crash may have left longer), then replaces the `.json`.

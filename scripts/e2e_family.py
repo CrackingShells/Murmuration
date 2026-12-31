@@ -579,6 +579,7 @@ def main(argv):
     tmp = os.path.realpath(base)
     before = {k: tree_digest(p["root"]) for k, p in PLUGINS.items()}
     try:
+        eh.isolate(os.path.join(tmp, "home"))
         for step in (check_overrides, check_coexistence, check_software_loop, check_resumed_spend, check_skill_examples) + ((check_install,) if "--install" in argv else ()):
             sub = os.path.join(tmp, step.__name__)
             os.makedirs(sub)

@@ -10,8 +10,15 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 
 
+/// The output estimate: characters of content per token.
+pub(super) const CHARS_PER_TOKEN: f64 = 1.3;
+
 #[derive(Default)]
 pub(super) struct Req {
+    /// when its first record was written, in seconds since the epoch; a record without a time takes that of the timed line before it
+    pub(super) ts: Option<f64>,
+    /// the host name of the endpoint the hook saw when it first read the request
+    pub(super) endpoint: Option<String>,
     pub(super) model: Option<Text>,
     pub(super) fast: bool,
     pub(super) blocks: HashSet<Text>,
@@ -21,6 +28,45 @@ pub(super) struct Req {
     pub(super) cw: i128,
     pub(super) cw5: i128,
     pub(super) cw1: i128,
+}
+
+/// The output tokens charged: the recorded count, or the estimate from the content when that is larger (a transcript can record a stream's first count only).
+pub(super) fn charged_output(r: &Req) -> i128 {
+    let chars: usize = r.blocks.iter().map(Vec::len).sum();
+    r.out.max((chars as f64 / CHARS_PER_TOKEN) as i128)
+}
+
+/// A record's time in seconds since the epoch: `Ok(None)` when it has none, `Err` when it cannot be read.
+fn time_of(rec: &Value) -> Result<Option<f64>, ()> {
+    match rec.get("timestamp") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Str(t)) => path_text(t).and_then(|s| hook::parse_iso(&s)).ok().flatten().map(|us| Some(us as f64 / 1e6)).ok_or(()),
+        Some(_) => Err(()),
+    }
+}
+
+/// The time of the last timed line before a place in the bytes read, looked for only when asked.
+struct Clock {
+    /// the bytes already looked through
+    at: usize,
+    time: Option<f64>,
+}
+
+impl Clock {
+    fn before(&mut self, data: &[u8], end: usize) -> Option<f64> {
+        for line in data[self.at..end].rsplit(|&b| b == b'\n' || b == b'\r') {
+            let line = String::from_utf8_lossy(line);
+            if !line.contains("\"timestamp\"") {
+                continue;
+            }
+            if let Some(t) = json::loads(&line).ok().and_then(|rec| time_of(&rec).ok().flatten()) {
+                self.time = Some(t);
+                break;
+            }
+        }
+        self.at = end;
+        self.time
+    }
 }
 
 /// `handback.dumps(v, sort_keys=True)`.
@@ -143,7 +189,7 @@ enum Outcome {
 
 /// Reads a subagent transcript from the resume point `prev`, or from its start. A last line without a newline is still being written and is left for the next read.
 #[allow(clippy::too_many_lines)]
-fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize) -> Outcome {
+fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint: Option<&str>) -> Outcome {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut fh) = File::open(path) else {
         return Outcome::Unreadable;
@@ -158,6 +204,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize) -> Outcom
     let mut prefix: Vec<u8> = Vec::new();
     let (mut tail, mut brief, mut picked, mut closed) = (Vec::new(), None, Vec::new(), Closed::default());
     let mut skipped = Skipped::new();
+    let mut clock = Clock { at: 0, time: None };
     if let Some(p) = prev {
         off = p.off;
         if meta.len() < off || (dev, ino) != (p.dev, p.ino) {
@@ -171,7 +218,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize) -> Outcom
                 return Outcome::Cold;
             }
         }
-        (tail, brief, picked, closed, skipped) = (p.tail, p.brief, p.picked, p.closed, p.skipped);
+        (tail, brief, picked, closed, skipped, clock.time) = (p.tail, p.brief, p.picked, p.closed, p.skipped, p.ts);
     }
     if fh.read_to_end(&mut data).is_err() {
         return Outcome::Unreadable;
@@ -223,19 +270,10 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize) -> Outcom
                             skip(&mut skipped, "raise");
                         }
                         if let Some(text) = kept {
-                            let ts = match rec.get("timestamp") {
-                                None | Some(Value::Null) => None,
-                                stamp => {
-                                    let us = match stamp {
-                                        Some(Value::Str(t)) => path_text(t).and_then(|s| hook::parse_iso(&s)).ok().flatten(),
-                                        _ => None,
-                                    };
-                                    if us.is_none() {
-                                        skip(&mut skipped, "time");
-                                    }
-                                    us.map(|us| us as f64 / 1e6)
-                                }
-                            };
+                            let ts = time_of(&rec).unwrap_or_else(|()| {
+                                skip(&mut skipped, "time");
+                                None
+                            });
                             picked.push(Picked { text, ts, n: closed.hashes.len() + tail.len(), usd_before: Num::I0 });
                         }
                     }
@@ -286,7 +324,12 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize) -> Outcom
                     if !shut.is_empty() && (0..4).any(|f| shut.contains(&(key_hash(&key, 0, 0) | f))) {
                         return Outcome::Cold; // a record of a request closed in the saved point: its content is gone
                     }
-                    tail.push((key.clone(), Req { model: model.clone(), ..Req::default() }));
+                    let ts = time_of(&rec).unwrap_or_else(|()| {
+                        skip(&mut skipped, "time");
+                        None
+                    });
+                    let ts = ts.or_else(|| clock.before(&data, used - chunk.len()));
+                    tail.push((key.clone(), Req { ts, endpoint: endpoint.map(str::to_string), model: model.clone(), ..Req::default() })); // BORROW: the request owns its host name
                     index.insert(key, tail.len() - 1);
                     tail.len() - 1
                 }
@@ -351,19 +394,20 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize) -> Outcom
     window.extend_from_slice(&data[..used]);
     let tailcrc = crc32(&window[window.len().saturating_sub(SCAN_WINDOW)..]);
     let bincrc = crc32_from(closed.crc, &rows);
-    let resume = Resume { off, dev, ino, tailcrc, bincrc, fresh, brief, nclosed: base + leave, live, unpriced, tail, picked, skipped, rows, base, read };
+    let ts = clock.before(&data, used);
+    let resume = Resume { off, dev, ino, tailcrc, bincrc, fresh, ts, brief, nclosed: base + leave, live, unpriced, tail, picked, skipped, rows, base, read };
     Outcome::Done(usage, resume)
 }
 
 /// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at.
-pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick) -> Option<(Usage, Resume)> {
+pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint: Option<&str>) -> Option<(Usage, Resume)> {
     let outcome = if prev.is_some() {
-        match scan_from(path, prev, pick, SCAN_KEEP) {
-            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP),
+        match scan_from(path, prev, pick, SCAN_KEEP, endpoint) {
+            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP, endpoint),
             o => o,
         }
     } else {
-        scan_from(path, None, pick, SCAN_KEEP)
+        scan_from(path, None, pick, SCAN_KEEP, endpoint)
     };
     match outcome {
         Outcome::Done(s, r) => Some((s, r)),
@@ -373,7 +417,7 @@ pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick) -> Option
 
 /// Every request of a transcript, in the order they appear; nothing when it cannot be read.
 pub(super) fn requests(path: &str) -> Option<Vec<(Option<Text>, Req)>> {
-    match scan_from(path, None, |_| (None, false), usize::MAX) {
+    match scan_from(path, None, |_| (None, false), usize::MAX, None) {
         Outcome::Done(_, r) => Some(r.tail),
         _ => None,
     }
@@ -381,7 +425,7 @@ pub(super) fn requests(path: &str) -> Option<Vec<(Option<Text>, Req)>> {
 
 /// Reads a subagent transcript once; nothing when it cannot be read.
 pub(super) fn scan(path: &str, pick: Pick) -> Option<Usage> {
-    scan_resume(path, None, pick).map(|(u, _)| u)
+    scan_resume(path, None, pick, None).map(|(u, _)| u)
 }
 
 // ---- the main thread's context ----
@@ -492,14 +536,14 @@ mod tests {
             std::fs::OpenOptions::new().append(true).create(true).open(&f).unwrap().write_all(data.as_bytes()).unwrap();
         };
         let call = |label: &str| {
-            let got = scan_agent(&root, aid, &fp, 0, pick).unwrap();
+            let got = scan_agent(&root, aid, &fp, 0, pick, None).unwrap();
             same(&got, &scan(&fp, pick).unwrap(), label);
             got
         };
         let next = || {
             let prev = load_resume(&root, aid);
             let off = prev.as_ref().map(|p| p.off);
-            let (_, r) = scan_resume(&fp, prev, pick).unwrap();
+            let (_, r) = scan_resume(&fp, prev, pick, None).unwrap();
             (r.read, std::fs::metadata(&f).unwrap().len(), off)
         };
         let mut body = String::from("{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Budget: USD 1.00\"}}\n");

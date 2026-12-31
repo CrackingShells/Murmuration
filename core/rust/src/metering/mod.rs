@@ -8,12 +8,12 @@ mod transcript;
 
 use crate::hook::{sum, Num};
 use crate::text::Text;
-use price::{cache_write_5m, charged_output, figures_of};
+use price::{cache_write_5m, figures_of};
 use resume::{load_resume, plain_file, save_resume, scan_path};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
-use transcript::{requests, scan, scan_resume};
+use transcript::{charged_output, requests, scan, scan_resume};
 
 pub(crate) use transcript::context_size;
 
@@ -53,8 +53,40 @@ pub(crate) struct Usage {
 const SCAN_MIN: u64 = 1 << 16;
 
 /// The usage of an agent's transcript, or nothing when it cannot be opened. `dir` is the store's harness folder, where the resume point is kept; the caller holds the agent's lock.
-pub(crate) fn agent_usage(dir: &Path, agent: &str, transcript: &str, pick: Pick) -> Option<Usage> {
-    scan_agent(dir, agent, transcript, SCAN_MIN, pick)
+/// `endpoint` is noted on the requests this call reads first.
+pub(crate) fn agent_usage(dir: &Path, agent: &str, transcript: &str, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
+    scan_agent(dir, agent, transcript, SCAN_MIN, pick, endpoint)
+}
+
+/// The host name of the model endpoint this environment sends requests to; nothing when it cannot be told (another cloud provider, or a base URL without a plain host name).
+/// Nothing else of the URL is kept: no path, no user part, no key.
+pub(crate) fn endpoint() -> Option<String> {
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let on = |provider: &str| set(&format!("CLAUDE_CODE_USE_{provider}")).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+    if ["BEDROCK", "VERTEX", "FOUNDRY", "MANTLE", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"].iter().any(|p| on(p)) {
+        return None;
+    }
+    match set("ANTHROPIC_BASE_URL") {
+        Some(url) => host_of(&url),
+        None => (!on("GATEWAY")).then(|| "api.anthropic.com".to_string()),
+    }
+}
+
+/// The host name of a URL, in lower case; nothing when it is not plainly one.
+fn host_of(url: &str) -> Option<String> {
+    let url = url.trim();
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let (authority, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    if path.contains('@') {
+        return None; // a `/` inside a password: what stands before it is not the host
+    }
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let (host, port, v6) = match authority.strip_prefix('[').and_then(|a| a.split_once(']')) {
+        Some((host, port)) => (host, port.strip_prefix(':').unwrap_or(port), true),
+        None => authority.split_once(':').map_or((authority, "", false), |(host, port)| (host, port, false)),
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') || (v6 && c == ':');
+    (!host.is_empty() && host.chars().all(plain) && port.chars().all(|c| c.is_ascii_digit())).then(|| host.to_ascii_lowercase())
 }
 
 /// What the requests of one model add up to.
@@ -107,7 +139,7 @@ pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
 
 /// `agent_usage` that keeps a resume point from `min` bytes on.
 /// A resume file that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
-fn scan_agent(dir: &Path, aid: &str, path: &str, min: u64, pick: Pick) -> Option<Usage> {
+fn scan_agent(dir: &Path, aid: &str, path: &str, min: u64, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
     let Ok(meta) = std::fs::metadata(path) else {
         return None;
     };
@@ -119,7 +151,7 @@ fn scan_agent(dir: &Path, aid: &str, path: &str, min: u64, pick: Pick) -> Option
         return scan(path, pick);
     }
     let prev_off = prev.as_ref().map(|p| p.off);
-    let (usage, resume) = scan_resume(path, prev, pick)?;
+    let (usage, resume) = scan_resume(path, prev, pick, endpoint)?;
     if resume.fresh || prev_off != Some(resume.off) {
         let _ = save_resume(dir, aid, &resume);
     }
