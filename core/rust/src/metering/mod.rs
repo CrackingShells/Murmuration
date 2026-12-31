@@ -339,39 +339,63 @@ impl Kept {
     }
 }
 
+/// Whether the requests found are all of the agent's; the later of two answers is the weaker one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Whole {
+    Yes,
+    /// the transcript is gone and no resume point fits the records: they are all only if the agent stopped, which records its open requests
+    IfStopped,
+    No,
+}
+
 /// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read
 /// them (the last request of a stopped agent, the open ones of a killed one). A request seen first here takes the endpoint last recorded for the agent, never this process's.
 /// With `write`, and an endpoint on record, the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
-/// The flag says whether these are all the agent's requests: its transcript was read, or is gone and the records stand.
-pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, bool) {
+/// When the transcript is gone, the resume point gives the open requests and the compaction calls the records lack.
+pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, Whole) {
     let (transcript, mut requests, recorded) = records::read(records);
     let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
-    let gone = transcript.as_ref().is_none_or(|t| std::fs::metadata(t).is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
-    let stand = gone && !out.is_empty();
-    // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
-    let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
-        return (out, stand);
-    };
-    let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
-        return (out, stand);
-    };
-    let main = format!("{}.jsonl", folder.display());
-    let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
     let files = Files::new(harness, session, id);
     let plain = plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows);
     let prev = if plain { resume_of(&files, Some(records.len() as u64)) } else { None };
+    if transcript.as_ref().is_none_or(|t| std::fs::metadata(t).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)) {
+        let resumed = prev.is_some();
+        if let Some(p) = prev {
+            lay_over(&mut out, p.tail.into_iter().chain(p.calls.done));
+        }
+        let whole = match (out.is_empty(), resumed) {
+            (true, _) => Whole::No,
+            (false, true) => Whole::Yes,
+            (false, false) => Whole::IfStopped,
+        };
+        return (out, whole);
+    }
+    // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
+    let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
+        return (out, Whole::No);
+    };
+    let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
+        return (out, Whole::No);
+    };
+    let main = format!("{}.jsonl", folder.display());
+    let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
     let last = prev.as_ref().and_then(|p| p.tail.iter().rev().find_map(|(_, r)| r.endpoint.clone())).or(recorded);
     let log = folder.join("subagents").join("model-calls").join("calls.jsonl.record");
     let Some(mut new) = read_new(&agent, &log, prev, pick, last.as_deref()) else {
-        return (out, stand);
+        return (out, Whole::No);
     };
     // without an endpoint nothing is written: the hook would take a request stored so as read, and it would stay without a price
     if write && plain && last.is_some() {
         keep(&files, &agent, session, &mut new, true);
     }
+    lay_over(&mut out, new.0.tail.into_iter().chain(new.0.calls.done));
+    (out, Whole::Yes)
+}
+
+/// Lays what a transcript read or a resume point holds over the records' requests.
+fn lay_over(out: &mut Vec<Kept>, newer: impl Iterator<Item = (Option<Text>, Req)>) {
     let mut at: HashMap<Option<Text>, usize> = out.iter().enumerate().map(|(i, k)| (k.key.clone(), i)).collect();
-    let (resume, _) = new;
-    for (key, mut req) in resume.tail.into_iter().chain(resume.calls.done) {
+    for (key, mut req) in newer {
         if !req.counts() {
             continue;
         }
@@ -389,5 +413,4 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
             }
         }
     }
-    (out, true)
 }

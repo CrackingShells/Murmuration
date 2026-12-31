@@ -544,7 +544,7 @@ pub(crate) fn context_size(path: &str) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use super::super::resume::{load_resume, Files};
-    use super::super::{kept_requests, scan_agent, Agent, Prices, Spend, Start, Usage};
+    use super::super::{kept_requests, scan_agent, Agent, Prices, Spend, Start, Usage, Whole};
     use super::*;
 
     #[test]
@@ -623,6 +623,18 @@ mod tests {
         let before = held();
         assert_eq!(kept_requests(&root, "s", "b2", before.as_bytes(), &prices, pick, true).0.len(), 1);
         assert_eq!(held(), before, "nothing written without an endpoint");
+        // a killed agent has its last requests in the resume point alone: they count when its transcript is gone, and without the point its cost is not wholly known
+        std::fs::write(&beside, (0..10).map(|i| asst(&format!("k{i}"), 10, 0)).collect::<String>()).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(scan_agent(&other, false, pick, Some("first")).is_some());
+        std::fs::remove_file(&beside).unwrap();
+        let found = || {
+            let (kept, whole) = kept_requests(&root, "s", "b2", held().as_bytes(), &prices, pick, false);
+            (kept.len(), whole)
+        };
+        assert_eq!(found(), (10, Whole::Yes));
+        std::fs::remove_file(Files::new(&root, "s", "b2").resume).unwrap();
+        assert_eq!(found(), (2, Whole::IfStopped));
         let compacted = || {
             let mut calls = Calls::default();
             read_calls(&log, "a1", &mut calls, None);

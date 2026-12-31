@@ -9,7 +9,7 @@
 use crate::budget::{self, Limits};
 use crate::hook::{self, path_text, round, HARNESS, LOG};
 use crate::json::{self, dumped, obj, str_of, Value};
-use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum};
+use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum, Whole};
 use crate::on_big_stack;
 use crate::text::{self, text, Text};
 use std::cell::Cell;
@@ -168,6 +168,8 @@ struct Logged {
     runs: i64,
     first: Option<(i64, Text)>,
     running: bool,
+    /// its last run ended, inside the window or not: a stop records the open requests
+    stopped: bool,
     active_s: Option<f64>,
     last_event: Option<Text>,
     last_t: Option<Text>,
@@ -213,8 +215,11 @@ impl Logged {
             self.figures = true;
             self.unknown = true;
         }
-        if new && (event == "end" || AT_WORK.contains(&event.as_str())) && counted {
-            self.running = event != "end";
+        if event == "end" || AT_WORK.contains(&event.as_str()) {
+            self.stopped = event == "end";
+            if new && counted {
+                self.running = !self.stopped;
+            }
         }
         if let Some(a) = number(rec.get("active_s")) {
             self.active_s = Some(a);
@@ -289,24 +294,24 @@ fn record_files(harness: &Path) -> BTreeMap<String, Vec<String>> {
 }
 
 /// An agent's requests in every session that records it, each id once over the store (`seen`); whether a record file was read, and whether those requests are all of them.
-fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, bool) {
-    let (mut out, mut any, mut all) = (Vec::new(), false, true);
+fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, Whole) {
+    let (mut out, mut any, mut all) = (Vec::new(), false, Whole::Yes);
     // the hook's lock of this agent, held while its files are brought up to date; without it nothing is written
     let lock = (write && !sessions.is_empty()).then(|| budget::lock_agent(harness, aid).ok()).flatten();
     for session in sessions {
         let records = harness.join("usage").join(session).join(format!("{aid}.jsonl"));
         if !plain_file(&records) {
             lab.skipped.set(lab.skipped.get() + 1);
-            all = false;
+            all = Whole::No;
             continue;
         }
         let Some(data) = lab.read_or_skip(&records, RECORD_CAP) else {
-            all = false;
+            all = Whole::No;
             continue;
         };
         any = true;
         let (kept, whole) = metering::kept_requests(harness, session, aid, &data, prices, budget::pick_raise, lock.is_some());
-        all &= whole;
+        all = all.max(whole);
         out.extend(kept.into_iter().filter(|k| k.key.clone().is_none_or(|key| seen.insert(key))));
     }
     (out, any, all)
@@ -354,6 +359,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
         let entry = log.remove(&aid).unwrap_or_default();
         let sessions = records.remove(&aid).unwrap_or_default();
         let (requests, recorded, all) = requests_of(&lab, &harness, &aid, &sessions, &prices, write, &mut seen);
+        let all = all == Whole::Yes || (all == Whole::IfStopped && entry.stopped);
         let mut sum = Sum::default();
         let mut lost = 0; // its requests that no window can be said to hold
         for r in &requests {
