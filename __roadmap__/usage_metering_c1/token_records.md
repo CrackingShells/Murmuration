@@ -62,6 +62,8 @@ Method:
 - The output estimate moves from `price.rs` to `transcript.rs`: it is counting.
 
 Reuses `Req`, `scan_from`, its merge rule. Confirm (existing): USD and notes are unchanged, so the goldens pass unedited.
+
+Result 3: `golden_hooks.py --check` passed with no scenario edited (0 differences) and `cargo test` passed (16 tests), so USD and notes are unchanged. On the release build, a transcript with untimed lines gave each request its own time or that of the timed line before it. `ANTHROPIC_BASE_URL` with a user part, port, path and query left the host name alone; an IPv6 address and a URL without a scheme gave their host; a `/` inside a password, an empty host, a space, and Bedrock or Vertex switched on gave no endpoint; nothing set gave `api.anthropic.com`. The provider switches read are those Claude Code 2.1.316 names: Bedrock, Vertex, Foundry, Mantle, Claude on AWS and on Google Cloud; its gateway switch gives no endpoint when no base URL is set.
 **Deliverables**: `core/rust/src/metering/transcript.rs` (`Req` with time), `scripts/golden_hooks.py` (`child_env`), `scripts/e2e_*.py`
 **Consistency Checks**: `python3 -I scripts/golden_hooks.py --check` and `cargo test --manifest-path core/rust/Cargo.toml` (expected: PASS)
 **Commit**: `refactor(metering): keep time and endpoint of each request`
