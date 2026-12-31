@@ -14,7 +14,7 @@ does not put there: a folder that is not in ALL_TARGETS, a file in bin/<t>/ that
 
 The manifest holds the sha256 of each bin/<target>/<binary_name(target)>, the sha256 of scripts/handback.py and run_hook.py (`scripts_sha256`), the sha256 of each Rust
 source file (the allowlist in RUST_FILES, rust/.cargo/** and rust/src/**/*.rs) and one hash over those (`rust_sources_sha256`). scripts/install_binary.py installs a binary only when all of them still match the
-tree it runs in. With --version it also records `version`: the MURMURATION_VERSION CI stamped into the binaries, which the release job checks against the version it cuts (the installer ignores it). `sources_hash()`, `binary_name()` and `host_target()` are what the installer imports, so every side uses one definition.
+tree it runs in. With --version it also records `version`: the MURMURATION_VERSION CI stamped into the binaries, which the release job checks against the version it cuts, and by which the installer tells a newer binary from the installed one. `sources_hash()`, `binary_name()` and `host_target()` are what the installer imports, so every side uses one definition.
 """
 import argparse
 import hashlib
@@ -114,7 +114,7 @@ def build(root, version=None):
     m = {"format": 2, "binaries": binaries,
          "scripts_sha256": {n: sha256_file(os.path.join(root, "scripts", n)) for n in SCRIPTS},
          "rust_sources": per, "rust_sources_sha256": combined}
-    if version:   # empty means unstamped, as in main.rs; the installer ignores the key, so the format stays 2
+    if version:   # empty means unstamped, as in main.rs; an added key, so the format stays 2
         m["version"] = version
     return m
 
