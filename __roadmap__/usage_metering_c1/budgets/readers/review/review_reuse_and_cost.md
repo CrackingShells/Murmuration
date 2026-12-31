@@ -2,8 +2,8 @@
 
 **Goal**: Find code that should not exist or should not run on each hook call.
 **Pre-conditions**:
-- [ ] All code leaves are integrated
-- [ ] The reviewer implemented none of them
+- [x] All code leaves are integrated
+- [x] The reviewer implemented none of them
 **Success Gates**:
 - ⬜ `[static]` Each attack below has a result
 - ⬜ `[static]` Every finding is fixed or answered with a reason

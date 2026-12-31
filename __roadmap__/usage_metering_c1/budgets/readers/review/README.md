@@ -12,7 +12,7 @@ Two reviewers who implemented nothing read the whole integrated branch. Findings
 No open finding on counts, stored formats, duplication or hook work.
 
 ## Pre-conditions
-- [ ] All code leaves are done and integrated, and the automated checks of the campaign pass on that tip
+- [x] All code leaves are done and integrated, and the automated checks of the campaign pass on that tip
 
 ## Success Gates
 - ⬜ `[static]` Every finding is fixed or answered with a reason, in the leaf
@@ -24,8 +24,8 @@ No open finding on counts, stored formats, duplication or hook work.
 ## Status
 ```mermaid
 graph TD
-    review_counting_and_state[Attack counts and stored formats]:::planned
-    review_reuse_and_cost[Attack duplication, leftovers and hook work]:::planned
+    review_counting_and_state[Attack counts and stored formats]:::inprogress
+    review_reuse_and_cost[Attack duplication, leftovers and hook work]:::inprogress
     land[Proof and landing]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -37,8 +37,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `review_counting_and_state.md` | 📄 Leaf Task | ⬜ Planned |
-| `review_reuse_and_cost.md` | 📄 Leaf Task | ⬜ Planned |
+| `review_counting_and_state.md` | 📄 Leaf Task | 🔄 In Progress |
+| `review_reuse_and_cost.md` | 📄 Leaf Task | 🔄 In Progress |
 | `land/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
