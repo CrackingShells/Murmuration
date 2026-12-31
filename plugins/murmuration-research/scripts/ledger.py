@@ -45,6 +45,7 @@ import math  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import stat  # noqa: E402
+import subprocess  # noqa: E402
 import uuid  # noqa: E402
 
 try:
@@ -56,6 +57,7 @@ import time  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # `python3 -I` does not put the script's folder on the path
+import build_manifest  # noqa: E402
 import profile as profile_mod  # noqa: E402
 import verdict as verdict_mod  # noqa: E402
 
@@ -64,6 +66,7 @@ LOG = "harness.jsonl"
 KINDS = ("predict", "close", "restart", "review", "merge")
 CAP = 1 << 25              # bytes of the ledger or of the harness log read at once; over it is an error, never a silent cut
 TRANSCRIPT_CAP = 1 << 26   # bytes of one transcript read for K
+USAGE_TIMEOUT = 60         # seconds `murmuration usage` may take
 LEVEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 WRITE_TOOLS = ("Write", "Edit", "NotebookEdit", "MultiEdit")   # the tools whose use counts as progress when K is counted
 UNTRACKED_ROLES = ("main",)   # the lead's own session: the spend hooks only see subagents
@@ -378,6 +381,21 @@ def read_log(store):
         else:
             bad += 1
     return out, bad
+
+
+def query_usage(store, since=None, read_only=False):
+    """What `murmuration usage` answers for `store`, from the ISO time `since` when given: the one place in the scripts that calls it. {"unavailable": why} when it cannot be had.
+    `read_only` keeps the query from writing the store."""
+    exe = build_manifest.host_binary(build_manifest.PLUGIN_ROOT)
+    argv = [exe, "usage", "--store", store] + (["--since", since] if since else []) + (["--read-only"] if read_only else [])
+    try:
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=USAGE_TIMEOUT)
+        if p.returncode:
+            return {"unavailable": "%s exited %d: %s" % (exe, p.returncode, p.stderr.decode("utf-8", "replace").strip()[:500])}
+        out = json.loads(p.stdout.decode("utf-8"))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        return {"unavailable": "%s: %s" % (exe, e)}
+    return out if isinstance(out, dict) and out.get("format") == 2 else {"unavailable": "%s answered in another format: it does not match these scripts" % exe}
 
 
 def role_of(store, aid):
@@ -884,7 +902,6 @@ def measures(recs):
 
 def selftest():
     """Check the ledger on temporary labs; exits through an assertion."""
-    import subprocess
     import tempfile
     import threading
     import shutil

@@ -37,7 +37,7 @@
   "scripts/handback.py": "0d7fd9f8d81996860e756e939a8227df08f7262a35b0561d713b24cc932f41e7",
   "scripts/install_binary.py": "6b151c1bcc065f24c11adb0d6fdaa8b1c16e48263feb884a94af4f512140b587",
   "scripts/leaf.py": "d820afe7b904d6e9d0fabafa461d4767cd1743f8ea4e4768fe5b0a01bd2a2350",
-  "scripts/ledger.py": "3da2582ebedd3badbd5692ef6833ab5b74c46608add4d895424d1f95798756a1",
+  "scripts/ledger.py": "51274f4ead61e4db4270de3350fd0a9ee321d24f1e5a431ece446e6995a40088",
   "scripts/ledger_fixtures/restart_overhead.json": "a0c565156322c122864547fb824619149162617cbc14a894e6dff226c1586058",
   "scripts/mcp_server.py": "bc17d9b48760d236286cff3397aac53b5e734fc87dc1d21525f0b93f7b6c97cf",
   "scripts/mcp_tools/__init__.py": "396a4e57687f400b92742e5e6d032c6ad5d8d00aceb01e105a0a937fe45f3f21",

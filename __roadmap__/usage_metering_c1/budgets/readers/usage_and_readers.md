@@ -49,6 +49,8 @@ One shared function finds the binary with `build_manifest.host_binary`, runs the
 **Consistency Checks**: `python3 -I plugins/murmuration-research/scripts/mcp_server.py --selftest` and `python3 -I scripts/vendor_core.py --check` (expected: PASS)
 **Commit**: `refactor(core): call murmuration usage from one function`
 
+**Notes** (done): the function is `query_usage` of `core/python/ledger.py`, which both callers import; on failure it returns `{"unavailable": <reason>}`. Confirm, on the vendored copy: a missing binary, exit 2, a timeout, an answer in another format and one that is not JSON each gave "unavailable" with its reason.
+
 ## Step 3: Move status onto the query
 **Goal**: Status shows the same agents with tokens, and never a zero it does not know.
 **Implementation Logic**:
