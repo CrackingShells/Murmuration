@@ -22,6 +22,8 @@ const STATE_CAP: u64 = 1 << 16;
 const LOG_CAP: u64 = 1 << 25;
 const RECORD_CAP: u64 = 1 << 26;
 const MAX_AGENTS: usize = 5000;
+/// characters of a name or a type taken from the log
+const MAX_TEXT: usize = 200;
 /// The log's lines that only an agent at work causes; others (`named`, `leaf_report_unchecked`) can follow its `end`.
 const AT_WORK: [&str; 6] = ["start", "note", "raise", "stop", "halt", "deny"];
 
@@ -192,7 +194,8 @@ struct Logged {
 impl Logged {
     fn line(&mut self, rec: &Value, t: i64, written: &Text, since: Option<i64>) {
         for (slot, key) in [(&mut self.name, "name"), (&mut self.kind, "type")] {
-            if let Some(v) = str_of(rec.get(key)) {
+            if let Some(mut v) = str_of(rec.get(key)) {
+                v.truncate(MAX_TEXT);
                 *slot = Some(v);
             }
         }
@@ -269,7 +272,8 @@ fn read_states(lab: &Lab, harness: &Path) -> BTreeMap<String, Option<Limits>> {
             let Some(aid) = name.strip_suffix(".json").filter(|a| !a.contains('.')) else { continue };
             let data = lab.read_or_skip(&dir.join(&name), STATE_CAP);
             let state = data.and_then(|d| json::loads(String::from_utf8_lossy(&d).trim_start_matches('\u{feff}')).ok());
-            if let Some(limits) = state.as_ref().and_then(budget::limits) {
+            let Some(state @ Value::Obj(_)) = state else { continue };
+            if let Some(limits) = budget::limits(&state) {
                 states.insert(aid.to_string(), Some(limits));
             } else {
                 states.entry(aid.to_string()).or_insert(None);

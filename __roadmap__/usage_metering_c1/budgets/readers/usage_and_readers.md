@@ -61,6 +61,8 @@ Guard G8, extending `mcp_server.py --selftest`: "no binary" reads as "nothing sp
 **Consistency Checks**: `python3 -I plugins/murmuration-research/scripts/mcp_server.py --selftest` and `python3 -I scripts/vendor_core.py --check` (expected: PASS)
 **Commit**: `feat(core): show tokens and unknown costs in status`
 
+**Notes** (done): `status` passes the query's answer on, keeps the latest 200 agents to start and adds `unavailable` with `agents: null` when there are no figures. Its keys changed: `spent_usd`, `budget_usd`, `time_min`, `total_spent_usd` and `skipped_outside_lab` are now the query's `usd`, `limit_usd`, `limit_min`, `totals` and `skipped_files`. An unreadable log is "unavailable", no longer a tool error. A state file is read by `parse_state`, so one that is not whole gives no role and no limits. G8 in `mcp_server.py --selftest`: with `pass` in place of the line that sets `agents` to null, the self-test failed at "status without the binary says it has no figures".
+
 ## Step 4: Move the ledger onto the query
 **Goal**: A close with an unknown cost says so instead of judging a wrong number.
 **Implementation Logic**:
