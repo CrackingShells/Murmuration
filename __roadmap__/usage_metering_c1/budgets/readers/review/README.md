@@ -24,7 +24,7 @@ No open finding on counts, stored formats, duplication or hook work.
 ## Status
 ```mermaid
 graph TD
-    review_counting_and_state[Attack counts and stored formats]:::inprogress
+    review_counting_and_state[Attack counts and stored formats]:::done
     review_reuse_and_cost[Attack duplication, leftovers and hook work]:::inprogress
     land[Proof and landing]:::planned
     classDef done       fill:#166534,color:#bbf7d0
@@ -37,7 +37,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `review_counting_and_state.md` | 📄 Leaf Task | 🔄 In Progress |
+| `review_counting_and_state.md` | 📄 Leaf Task | ✅ Done |
 | `review_reuse_and_cost.md` | 📄 Leaf Task | 🔄 In Progress |
 | `land/` | 📁 Directory | ⬜ Planned |
 
