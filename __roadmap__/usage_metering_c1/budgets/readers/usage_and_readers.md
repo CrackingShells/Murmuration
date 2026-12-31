@@ -20,6 +20,8 @@
 - A run is a time window; one start time per agent is enough.
 - Late requests get the agent's last recorded endpoint, never that of the process asking.
 - It takes the agent's lock when it writes. A read-only switch keeps `status` free of writes.
+- A request id counts once over the whole store: a copied session puts the same request into two record files.
+- The last request of an agent, written after its stop hook had read, and the open requests of an agent that was killed come from the transcript here.
 - Read limits and the refusal of files outside the lab move here from `status.py`, with `plain_open`.
 - Agents that ended before the update show the USD of `harness.jsonl`, marked as such, tokens unknown.
 
