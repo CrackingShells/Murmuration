@@ -337,8 +337,9 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
     let mut ids: Vec<(Option<i64>, String)> = ids.into_iter().map(|a| (log.get(a).and_then(|l| l.first.as_ref()).map(|f| f.0), a.clone())).collect();
     ids.retain(|(first, _)| since.is_none() || first.is_some());
     ids.sort();
-    let truncated = ids.len() > MAX_AGENTS;
-    ids.truncate(MAX_AGENTS);
+    // past the cap the latest are listed
+    let cut = ids.len().saturating_sub(MAX_AGENTS);
+    ids.drain(..cut);
 
     let mut seen = HashSet::new();
     let mut agents = Vec::new();
@@ -420,7 +421,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
         ("not_counted", Value::Arr(["main threads", "other plugins' agents", "compaction calls that name no agent"].map(string).into())),
         ("price_problems", Value::Arr(prices.problems.iter().map(|p| string(p)).collect())),
         ("skipped_files", int(lab.skipped.get().into())),
-        ("truncated", Value::Bool(truncated)),
+        ("truncated", Value::Bool(cut > 0)),
     ])))
 }
 
