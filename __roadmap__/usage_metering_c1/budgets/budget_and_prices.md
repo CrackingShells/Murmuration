@@ -2,8 +2,8 @@
 
 **Goal**: Derive each cost from a dated price or call it unknown, and keep limits, raises and spend of running agents through the update.
 **Pre-conditions**:
-- [ ] Record files hold tokens, model, time and endpoint
-- [ ] The runners and the installer's self-test are isolated from the user's endpoint and home
+- [x] Record files hold tokens, model, time and endpoint
+- [x] The runners and the installer's self-test are isolated from the user's endpoint and home
 **Success Gates**:
 - ⬜ `[run]` `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` pass with guards G2, G3 and G4, each seen failing on its injected bugs
 - ⬜ `[static]` One function returns USD or unknown, with source and date; unknown never appears as 0

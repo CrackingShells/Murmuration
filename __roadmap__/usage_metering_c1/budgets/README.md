@@ -22,7 +22,7 @@ Costs come from dated prices or are unknown, and budgets keep working through an
 ## Status
 ```mermaid
 graph TD
-    budget_and_prices[Dated prices, unknown cost, versioned state]:::planned
+    budget_and_prices[Dated prices, unknown cost, versioned state]:::inprogress
     readers[Readers of usage]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -34,7 +34,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `budget_and_prices.md` | 📄 Leaf Task | ⬜ Planned |
+| `budget_and_prices.md` | 📄 Leaf Task | 🔄 In Progress |
 | `readers/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

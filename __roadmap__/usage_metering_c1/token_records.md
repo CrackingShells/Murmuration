@@ -2,13 +2,13 @@
 
 **Goal**: Store each completed request of a budgeted agent once, with tokens, model, time and endpoint, in a file that outlives the transcript.
 **Pre-conditions**:
-- [ ] This roadmap is committed and valid
-- [ ] Before step 3: the results of steps 1 and 2 are written below
+- [x] This roadmap is committed and valid
+- [x] Before step 3: the results of steps 1 and 2 are written below
 **Success Gates**:
-- ⬜ `[run]` `cargo test --manifest-path core/rust/Cargo.toml` passes with guard G1, which was seen failing on each injected bug
-- ⬜ `[run]` `python3 -I scripts/golden_hooks.py --check` passes
-- ⬜ `[static]` Every budgeted agent, short or still running, can be found from the store; record rows hold no USD
-- ⬜ `[static]` Attacked before the merge by an agent that did not write it
+- ✅ `[run]` `cargo test --manifest-path core/rust/Cargo.toml` passes with guard G1, which was seen failing on each injected bug
+- ✅ `[run]` `python3 -I scripts/golden_hooks.py --check` passes
+- ✅ `[static]` Every budgeted agent, short or still running, can be found from the store; record rows hold no USD
+- ✅ `[static]` Attacked before the merge by an agent that did not write it
 **References**: [R03 §3 decisions 1, 5, 6; §4 C1; §5](../../__reports__/usage_metering/03-design_release_c_v0.md) — the contract
 
 ## Step 1: Find out why the last line is late
@@ -101,6 +101,8 @@ Guard G1 also covers any growth order of the two files, and `sent` and `came` in
 Result 5: probe of 86 local logs (617 calls). Every line is stamped `agentId: model-calls`. A `sent` attachment (source `compact`) has `model` and two `from.runs`: the compaction prompt's (`model-calls`) and the conversation's, with an `agentId` for a subagent (257) and without for the main thread (360). The `came` attachment is not the `sent` line's child: a `user` line stands between them in 616 of 617, so they are paired along `parentUuid`; 18 times two calls were open at once. 587 answers have `requestId` and `usage`, the other 30 none. None of their request ids is in a transcript. G1 passes and was seen failing with the open calls dropped at the end of a read (resumed and cold reads differ at `a log line`). Only calls of source `compact` are counted. A missing log leaves what was read, a shorter one is read from its start; calls already read stay and still count. `token_records_compaction` pins the spend and the records.
 
 Attack after step 5 (500 random growth and lone-CR orders, 120 crash sequences, 70 parallel hooks, 500 local transcripts): no wrong count. Fixed afterwards: a shorter compaction log dropped the calls already read, so spend fell (now in G1, seen failing with them dropped); the resume point held the text of the open requests (now a hash per block and the character count); the agent's files were readable by others (now 0600 on unix); a base URL without a scheme was stored as a host; a call naming several agents now counts for the last one only.
+
+Hook times after the fixes, method of step 2 with 40 runs per pass, 0.5.0 and new in turn, three passes under load 7 to 11: in the quietest pair (pass 3) resumed 7.6 and 8.4 ms, cold 93.4 and 104.9 ms (medians). Cold is about 12 % slower, within the gate. In pass 1 the cold medians were 94.6 and 118.0 ms, the new one with a wide spread (103 to 330 ms); in pass 2 the old one was the noisy one (122.1 and 108.1 ms).
 
 **Deliverables**: `core/rust/src/metering/transcript.rs`, `resume.rs`; extended G1
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
