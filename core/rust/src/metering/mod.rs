@@ -11,6 +11,7 @@ use crate::hook::{sum, Num};
 use crate::text::Text;
 use price::cache_write_5m;
 pub(crate) use price::Prices;
+pub(crate) use resume::replace;
 use resume::{load_resume, plain_file, save_resume, Files};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -33,22 +34,68 @@ pub(crate) struct Picked {
     pub(crate) ts: Option<f64>,
     /// the requests read before it
     n: usize,
-    /// USD of those requests
-    pub(crate) usd_before: Num,
 }
+
+/// A point in an agent's usage; what came before it is not counted. The default counts everything.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Start {
+    /// the agent's own requests before it, in the order of its transcript
+    pub(crate) requests: usize,
+    /// compaction calls have no place among them: those after this time count, all of them when it is 0
+    pub(crate) time: f64,
+}
+
+/// What a part of an agent's usage cost. With `unpriced` above 0 the figures are a lower bound: those requests are in neither.
+pub(crate) struct Spend {
+    pub(crate) usd: Num,
+    /// with the output tokens as the transcript records them
+    pub(crate) usd_recorded: Num,
+    pub(crate) unpriced: i64,
+}
+
+/// The figures of a request (`figures_of`).
+type Figures = (f64, f64, i64, i64);
 
 /// What a transcript says so far.
 pub(crate) struct Usage {
     /// the first user message
     pub(crate) brief: Text,
-    pub(crate) usd: Num,
-    /// with the output tokens as the transcript records them
-    pub(crate) usd_recorded: Num,
+    /// the agent's own requests
+    turns: Vec<Figures>,
+    /// its compaction calls, each with its time
+    calls: Vec<(Option<f64>, Figures)>,
     pub(crate) requests: i64,
-    /// requests without a known price: they are in no USD figure
-    pub(crate) unpriced: i64,
     pub(crate) picked: Vec<Picked>,
     pub(crate) skipped: Skipped,
+}
+
+impl Usage {
+    /// The number of the agent's own requests: the `Start` of what comes after them.
+    pub(crate) fn len(&self) -> usize {
+        self.turns.len()
+    }
+
+    /// What was spent since `start`.
+    pub(crate) fn since(&self, start: Start) -> Spend {
+        self.spend(start, usize::MAX, f64::INFINITY)
+    }
+
+    /// What was spent from `start` to the message.
+    pub(crate) fn before(&self, start: Start, message: &Picked) -> Spend {
+        self.spend(start, message.n, message.ts.unwrap_or(f64::NEG_INFINITY))
+    }
+
+    fn spend(&self, start: Start, requests: usize, time: f64) -> Spend {
+        let to = requests.min(self.turns.len());
+        let turns = self.turns[start.requests.min(to)..to].iter(); // INDEX: both ends are cut to the length
+        let calls = self.calls.iter().filter(|(at, _)| match at {
+            Some(at) => (start.time == 0.0 || *at > start.time) && *at <= time,
+            None => start.time == 0.0 && time == f64::INFINITY,
+        });
+        let figures: Vec<Figures> = turns.copied().chain(calls.map(|c| c.1)).collect();
+        let usd = |of: fn(&Figures) -> f64| sum(&figures.iter().map(of).collect::<Vec<_>>());
+        Spend { usd: usd(|f| f.0), usd_recorded: usd(|f| f.1), unpriced: figures.iter().map(|f| f.3).sum() }
+    }
 }
 
 /// An agent whose usage is read.

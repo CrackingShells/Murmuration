@@ -52,14 +52,6 @@ impl Num {
         }
     }
 
-    /// `self - other` with Python's int/float typing.
-    pub(crate) fn sub(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::I0, Self::I0) => Self::I0,
-            _ => Self::F(self.f() - other.f()),
-        }
-    }
-
     /// `round(self, nd)`.
     pub(crate) fn round(self, nd: usize) -> Self {
         match self {

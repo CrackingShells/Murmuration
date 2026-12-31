@@ -5,7 +5,7 @@
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
-use crate::metering::{agent_usage, context_size, Agent, Prices};
+use crate::metering::{agent_usage, context_size, replace, Agent, Prices, Start, Usage};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
@@ -191,8 +191,11 @@ struct St {
     role: Text,
     b: f64,
     t: f64,
-    base: Num,
-    base_recorded: Option<Num>,
+    /// the point the spend is counted from
+    start: Start,
+    /// USD taken off the spend since `start`: what a state of 0.5.0 had counted before its agent started; else 0
+    offset: f64,
+    offset_recorded: f64,
     acc: f64,
     run_start: f64,
     run_open: bool,
@@ -205,7 +208,12 @@ struct St {
     warned: bool,
 }
 
-const KEYS: [&str; 15] = ["role", "B", "T", "base", "base_recorded", "acc", "run_start", "run_open", "last_seen", "k", "raises_done", "stops", "ceil_req", "brief_read", "warned"];
+/// The version of the state this binary writes, in `.harness/state/<agent_id>.json`. A state of 0.5.0, `.harness/<agent_id>.json`, has no version; it is read and left as it is.
+const STATE_VERSION: i64 = 1;
+const KEYS: [&str; 18] = [
+    "v", "role", "B", "T", "start_requests", "start_time", "offset_usd", "offset_usd_recorded", "acc", "run_start", "run_open", "last_seen", "k", "raises_done", "stops", "ceil_req", "brief_read", "warned",
+];
+const KEYS_0_5: [&str; 15] = ["role", "B", "T", "base", "base_recorded", "acc", "run_start", "run_open", "last_seen", "k", "raises_done", "stops", "ceil_req", "brief_read", "warned"];
 
 fn dump_state(st: &St) -> String {
     let mut o = String::from("{");
@@ -219,13 +227,14 @@ fn dump_state(st: &St) -> String {
         o.push_str(": ");
         hook::dump_j(&v, &mut o);
     };
+    put("v", J::I(STATE_VERSION));
     put("role", J::T(st.role.clone()));
     put("B", J::F(st.b));
     put("T", J::F(st.t));
-    put("base", J::N(st.base));
-    if let Some(x) = st.base_recorded {
-        put("base_recorded", J::N(x));
-    }
+    put("start_requests", J::I(st.start.requests as i64));
+    put("start_time", J::F(st.start.time));
+    put("offset_usd", J::F(st.offset));
+    put("offset_usd_recorded", J::F(st.offset_recorded));
     put("acc", J::F(st.acc));
     put("run_start", J::F(st.run_start));
     put("run_open", J::B(st.run_open));
@@ -269,18 +278,31 @@ fn bool_of(v: &Value) -> Option<bool> {
     }
 }
 
-/// The state of an object with the keys every release has written, each of its type; nothing otherwise.
-fn parse_state(v: &Value) -> Option<St> {
+/// The state of an object with the keys of this binary, or of 0.5.0, each of its type; nothing otherwise. A state of 0.5.0 counts every request, and the compaction calls from `now` on, less its amount at the start.
+fn parse_state(v: &Value, now: f64) -> Option<St> {
     let Value::Obj(items) = v else {
         return None;
     };
     let names: Vec<String> = items.iter().map(|(k, _)| text::string(k)).collect();
-    let with: Vec<String> = KEYS.iter().map(ToString::to_string).collect();
-    let without: Vec<String> = KEYS.iter().filter(|k| **k != "base_recorded").map(ToString::to_string).collect();
-    if names != with && names != without {
-        return None;
-    }
     let g = |k: &str| v.get(k);
+    let (start, offset, offset_recorded) = if g("v").is_some() {
+        if names != KEYS || int64(g("v")?)? != STATE_VERSION {
+            return None;
+        }
+        let start = Start { requests: usize::try_from(int64(g("start_requests")?)?).ok()?, time: float_of(g("start_time")?)? };
+        (start, float_of(g("offset_usd")?)?, float_of(g("offset_usd_recorded")?)?)
+    } else {
+        // 0.5.0 wrote either list
+        let without: Vec<&str> = KEYS_0_5.iter().copied().filter(|k| *k != "base_recorded").collect();
+        if names != KEYS_0_5 && names != without {
+            return None;
+        }
+        let recorded = match g("base_recorded") {
+            Some(x) => num_of(x)?.f(),
+            None => 0.0,
+        };
+        (Start { requests: 0, time: now }, num_of(g("base")?)?.f(), recorded)
+    };
     let st = St {
         role: match g("role")? {
             Value::Str(t) => t.clone(),
@@ -288,11 +310,9 @@ fn parse_state(v: &Value) -> Option<St> {
         },
         b: float_of(g("B")?)?,
         t: float_of(g("T")?)?,
-        base: num_of(g("base")?)?,
-        base_recorded: match g("base_recorded") {
-            Some(x) => Some(num_of(x)?),
-            None => None,
-        },
+        start,
+        offset,
+        offset_recorded,
         acc: float_of(g("acc")?)?,
         run_start: float_of(g("run_start")?)?,
         run_open: bool_of(g("run_open")?)?,
@@ -310,8 +330,10 @@ fn parse_state(v: &Value) -> Option<St> {
     Some(st)
 }
 
-fn state_file(root: &str, aid: &str) -> io::Result<PathBuf> {
-    Ok(harness_dir(root)?.join(format!("{aid}.json")))
+/// The state this binary writes, and the one 0.5.0 wrote.
+fn state_files(root: &str, aid: &str) -> io::Result<[PathBuf; 2]> {
+    let (harness, name) = (harness_dir(root)?, format!("{aid}.json"));
+    Ok([harness.join("state").join(&name), harness.join(name)])
 }
 
 /// What `load_state` found: nothing (no file, not JSON, or JSON `null`), a JSON value that is not a readable state (the hook stays silent and leaves the file), or a state.
@@ -321,8 +343,10 @@ enum Loaded {
     State(St),
 }
 
-fn load_state(root: &str, aid: &str) -> io::Result<Loaded> {
-    let path = state_file(root, aid)?;
+/// The agent's state: this binary's, else the one 0.5.0 left.
+fn load_state(root: &str, aid: &str, now: f64) -> io::Result<Loaded> {
+    let [new, old] = state_files(root, aid)?;
+    let path = if new.exists() { new } else { old };
     let Ok(bytes) = std::fs::read(&path) else {
         return Ok(Loaded::Nothing);
     };
@@ -331,18 +355,18 @@ fn load_state(root: &str, aid: &str) -> io::Result<Loaded> {
     };
     Ok(match json::loads(&s) {
         Ok(Value::Null) => Loaded::Nothing,
-        Ok(v) => parse_state(&v).map_or(Loaded::Bad, Loaded::State),
+        Ok(v) => parse_state(&v, now).map_or(Loaded::Bad, Loaded::State),
         Err(text::Fault::Recursion) => Loaded::Bad,
         Err(_) => Loaded::Nothing,
     })
 }
 
 fn save_state(root: &str, aid: &str, st: &St) -> io::Result<()> {
-    let path = state_file(root, aid)?;
-    let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
-    std::fs::write(&tmp, dump_state(st))?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    let [path, _] = state_files(root, aid)?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    replace(&path, dump_state(st).as_bytes())
 }
 
 // ---- the text ----
@@ -511,7 +535,7 @@ fn bind(ev: &Ev, root: &str) -> io::Result<()> {
     if !safe_id(&aid) {
         return Ok(());
     }
-    let started = state_file(root, &aid)?.exists();
+    let started = state_files(root, &aid)?.iter().any(|p| p.exists());
     let suffix = format!("-{}.json", use_id(ev));
     let dir = pending_dir(root)?;
     let mut files: Vec<String> = match std::fs::read_dir(&dir) {
@@ -802,6 +826,11 @@ fn handoff_notice(v: &Value, root: &str) -> io::Result<Option<String>> {
     Ok(Some(reply("PostToolBatch", HANDOFF_NOTICE)))
 }
 
+/// USD after what is taken off it, never below 0: an amount of 0.5.0 can hold prices that are no longer charged.
+fn less(usd: Num, offset: f64) -> Num {
+    Num::F((usd.f() - offset).max(0.0))
+}
+
 // ---- the hook ----
 
 /// The hook's stdout (with its newline) or nothing. Writes state and log lines as a side effect.
@@ -853,7 +882,7 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         None => None,
     };
     let mut name = hook::agent_name(id, ev.agent_type.as_ref(), path.as_deref());
-    let loaded = load_state(root, aid)?;
+    let loaded = load_state(root, aid, now)?;
     let bad = matches!(loaded, Loaded::Bad);
     let mut st = match loaded {
         Loaded::State(s) => Some(s),
@@ -896,8 +925,9 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
                 role: text(role),
                 b,
                 t,
-                base: seen.as_ref().map_or(Num::F(0.0), |s| s.usd),
-                base_recorded: Some(seen.as_ref().map_or(Num::F(0.0), |s| s.usd_recorded)),
+                start: Start { requests: seen.as_ref().map_or(0, Usage::len), time: now },
+                offset: 0.0,
+                offset_recorded: 0.0,
                 acc: 0.0,
                 run_start: now,
                 run_open: true,
@@ -922,7 +952,8 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
             if let Some(p) = &cands {
                 r.set("name_unconfirmed", J::B(true)).set("name_candidates", J::T(p.clone()));
             }
-            r.set("resumed", J::B(seen.as_ref().is_some_and(|s| s.requests != 0))).set("base_usd", J::N(s0.base.round(6)));
+            let before = seen.as_ref().map_or(Num::F(0.0), |s| s.since(Start::default()).usd);
+            r.set("resumed", J::B(seen.as_ref().is_some_and(|s| s.requests != 0))).set("base_usd", J::N(before.round(6)));
             log_line(root, &r)?;
             return Ok(Some(reply(&kind, &start_note(b, t, source, root))));
         }
@@ -949,8 +980,9 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         role: text(role),
         b: 0.0,
         t: 0.0,
-        base: Num::F(0.0),
-        base_recorded: Some(Num::F(0.0)),
+        start: Start::default(),
+        offset: 0.0,
+        offset_recorded: 0.0,
         acc: 0.0,
         run_start: now,
         run_open: true,
@@ -977,12 +1009,13 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         st.t = time_for(role, &seen.brief).0;
         st.brief_read = true;
     }
+    st.start.requests = st.start.requests.min(seen.len()); // a shorter transcript: what comes after it counts
     // apply the raises this state has not seen
     let new_from = usize::try_from(st.raises_done).unwrap_or(0).min(seen.picked.len());
     let changed = new_from < seen.picked.len();
     for r in &seen.picked[new_from..] {
         let [usd, minutes] = raise_in(&r.text);
-        let used_at = r.usd_before.sub(st.base);
+        let used_at = less(seen.before(st.start, r).usd, st.offset);
         let mins_at = active_at(&st, r.ts, now) / 60.0;
         let before = (st.b, st.t);
         if let Some(x) = usd {
@@ -998,7 +1031,8 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         log_line(root, &rec)?;
     }
     st.raises_done = seen.picked.len() as i64;
-    let used = seen.usd.sub(st.base);
+    let spend = seen.since(st.start);
+    let used = less(spend.usd, st.offset);
     let mins = active_s(&st, now) / 60.0;
     let (usd_frac, t_frac) = (used.f() / st.b, mins / st.t);
     let which = if usd_frac >= t_frac { "USD" } else { "time" };
@@ -1008,9 +1042,9 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
     }
     let fields = |st: &St, rec: &mut Rec| {
         rec.set("B", J::F(round(st.b, 6))).set("T", J::F(round(st.t, 6))).set("used", J::N(used.round(6)));
-        rec.set("used_recorded", J::N(seen.usd_recorded.sub(st.base_recorded.unwrap_or(Num::F(0.0))).round(6)));
+        rec.set("used_recorded", J::N(less(spend.usd_recorded, st.offset_recorded).round(6)));
         rec.set("frac", J::F(round(usd_frac, 4))).set("t_frac", J::F(round(t_frac, 4))).set("which", J::S(which.into())).set("basis", J::S(BASIS.into()));
-        rec.set("requests", J::I(seen.requests)).set("unpriced", J::I(seen.unpriced)).set("active_s", J::F(round(active_s(st, now), 1)));
+        rec.set("requests", J::I(seen.requests)).set("unpriced", J::I(spend.unpriced)).set("active_s", J::F(round(active_s(st, now), 1)));
     };
     // `fields` is read before last_seen changes and before a stop closes the run
     let mut field_rec = Rec::default();

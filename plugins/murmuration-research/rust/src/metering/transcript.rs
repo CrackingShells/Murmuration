@@ -3,7 +3,7 @@
 use super::price::Prices;
 use super::resume::{crc32, identity, key_hash, Closed, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
 use super::{Pick, Picked, Skipped, Usage};
-use crate::hook::{self, opt_text, path_text, sum, Num};
+use crate::hook::{self, opt_text, path_text};
 use crate::json::{self, Value};
 use crate::text::{self, text, Text};
 use std::collections::{HashMap, HashSet};
@@ -375,7 +375,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                                 skip(&mut skipped, "time");
                                 None
                             });
-                            picked.push(Picked { text, ts, n: closed.rows.len() + tail.len(), usd_before: Num::I0 });
+                            picked.push(Picked { text, ts, n: closed.rows.len() + tail.len() });
                         }
                     }
                 }
@@ -456,20 +456,14 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
             }
         }
     }
-    let figs: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).chain(calls.iter().map(|(_, r)| r)).map(|r| figures_of(r, prices)).collect();
-    let costs: Vec<f64> = figs.iter().map(|f| f.0).collect();
-    let recorded: Vec<f64> = figs.iter().map(|f| f.1).collect();
-    for p in &mut picked {
-        // a compaction call has no position among the requests: it is before the message when its time is
-        let compacted = calls.iter().filter(|(_, c)| matches!((c.ts, p.ts), (Some(call), Some(message)) if call <= message)).map(|(_, c)| figures_of(c, prices).0);
-        p.usd_before = sum(&costs[..p.n].iter().copied().chain(compacted).collect::<Vec<_>>());
-    }
+    let figures = |r| figures_of(r, prices);
+    let turns: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).map(figures).collect();
+    let calls: Vec<_> = calls.iter().map(|(_, r)| (r.ts, figures(r))).collect();
     let usage = Usage {
         brief: brief.clone().unwrap_or_default(),
-        usd: sum(&costs),
-        usd_recorded: sum(&recorded),
-        requests: figs.iter().map(|f| f.2).sum(),
-        unpriced: figs.iter().map(|f| f.3).sum(),
+        requests: turns.iter().chain(calls.iter().map(|c| &c.1)).map(|f| f.2).sum(),
+        turns,
+        calls,
         picked: picked.clone(),
         skipped: skipped.clone(),
     };
@@ -571,7 +565,7 @@ pub(crate) fn context_size(path: &str) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use super::super::resume::{load_resume, Files};
-    use super::super::{scan_agent, Agent};
+    use super::super::{scan_agent, Agent, Spend, Start};
     use super::*;
 
     #[test]
@@ -616,10 +610,11 @@ mod tests {
     }
 
     fn same(a: &Usage, b: &Usage, label: &str) {
-        assert_eq!((a.usd.f().to_bits(), a.usd_recorded.f().to_bits(), a.requests, a.unpriced, &a.brief), (b.usd.f().to_bits(), b.usd_recorded.f().to_bits(), b.requests, b.unpriced, &b.brief), "{label}");
+        let bits = |u: &Usage, s: Spend| (s.usd.f().to_bits(), s.usd_recorded.f().to_bits(), s.unpriced, u.requests);
+            assert_eq!((bits(a, a.since(Start::default())), &a.brief), (bits(b, b.since(Start::default())), &b.brief), "{label}");
         assert_eq!(a.picked.len(), b.picked.len(), "{label}");
         for (x, y) in a.picked.iter().zip(&b.picked) {
-            assert_eq!((&x.text, x.ts, x.n, x.usd_before.f().to_bits()), (&y.text, y.ts, y.n, y.usd_before.f().to_bits()), "{label}");
+            assert_eq!((&x.text, x.ts, x.n, bits(a, a.before(Start::default(), x))), (&y.text, y.ts, y.n, bits(b, b.before(Start::default(), y))), "{label}");
         }
     }
 
@@ -757,9 +752,11 @@ mod tests {
         let got = call("all calls");
         let turns = scan(&fp, pick, None, &[], &prices).unwrap();
         let price = 0.220_105_7;
-        assert!((got.usd.f() - turns.usd.f() - 3.0 * price).abs() < 1e-9, "three answered calls: {}", got.usd.f() - turns.usd.f());
+        let usd = |u: &Usage| u.since(Start::default()).usd.f();
+        let raised = |u: &Usage| u.before(Start::default(), &u.picked[0]).usd.f();
+        assert!((usd(&got) - usd(&turns) - 3.0 * price).abs() < 1e-9, "three answered calls: {}", usd(&got) - usd(&turns));
         assert_eq!(got.requests, turns.requests + 3);
-        assert!((got.picked[0].usd_before.f() - turns.picked[0].usd_before.f() - price).abs() < 1e-9, "one call was before the raise");
+        assert!((raised(&got) - raised(&turns) - price).abs() < 1e-9, "one call was before the raise");
         let mut calls: Vec<String> = recorded().iter().filter(|(_, r)| shown(r.get("kind")) == "\"compaction\"").map(|(k, _)| k.clone()).collect();
         calls.sort();
         assert_eq!(calls, ["\"r1\"", "\"r2\"", "\"r3\""]);

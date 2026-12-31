@@ -381,8 +381,11 @@ def read_log(store):
 
 
 def role_of(store, aid):
+    path = os.path.join(store, ".harness", "state", "%s.json" % aid)
+    if not os.path.lexists(path):   # a state of 0.5.0
+        path = os.path.join(store, ".harness", "%s.json" % aid)
     try:
-        st = json.loads(profile_mod.read_capped(os.path.join(store, ".harness", "%s.json" % aid), 1 << 16).decode("utf-8-sig"))
+        st = json.loads(profile_mod.read_capped(path, 1 << 16).decode("utf-8-sig"))
     except (ValueError, profile_mod.ProfileError):
         return None
     return st.get("role") if isinstance(st, dict) and isinstance(st.get("role"), str) else None

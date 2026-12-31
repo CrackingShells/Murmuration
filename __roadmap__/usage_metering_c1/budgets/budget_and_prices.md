@@ -43,6 +43,8 @@ Spend is never below zero, because a 0.5.0 offset can contain fallback prices. A
 Reuses `parse_state`, `dump_state`, `handle_locked`, `Picked.n`. Guard G4, two new golden scenarios: an update resets or silences a running agent; the baseline is kept in USD again. The first scenario also holds an old state beside a newer one, as 0.5.0 leaves it. It also holds a compaction call from before the update, which is not charged. Injected bugs: the version key is required; the earlier compaction call is charged; the amount at the start is stored; the old state wins over the new one.
 
 Confirm, once: start an agent on the new binary, answer some events with the 0.5.0 binary, then return to the new one. 0.5.0 stops the agent at its limit, the new state is byte for byte the same, and limits, raises and spend go on from it.
+
+Confirm result (2026-12-31, temporary home and lab, the released 0.5.0 macOS binary): an agent started on the new binary was at 0.60 of USD 1.00. The 0.5.0 binary made a state of its own, counted the whole transcript and stopped the agent at 1.70 of USD 1.00. The new state was byte for byte the same. Back on the new binary, a raise given while 0.5.0 ran was applied to the 1.70 spent (limit USD 3.70), from the same start point. The script is deleted.
 **Deliverables**: `core/rust/src/budget.rs` (`St`, `parse_state`, `dump_state`); two scenarios in `scripts/golden_hooks.py`
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(budget): keep the baseline as a point in the transcript`
