@@ -5,7 +5,7 @@ Python standard library only; hooks.json starts it in exec form (`python3 -S -I 
 The binary for this platform (`bin/<target>/<binary name>`: macOS or Linux, arm64/aarch64 or x86_64, or Windows x86_64; the name and the target list come from scripts/build_manifest.py) is installed only when all of these hold:
   (a) its sha256 equals the one in `bin/manifest.json`, and the manifest lists every binary that bin/ holds;
   (b) the sha256 of `scripts/handback.py`, `run_hook.py` and of the Rust sources (computed with scripts/build_manifest.py's rule) equal the manifest's, which binds the binary to the scripts and to the listed Rust sources that are on disk (the hashes do not show how the binary was built: CI building the binary and the manifest from one checkout does);
-  (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), gives the expected decisions and figures, log kinds and hand-back file, within DEADLINE_S.
+  (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), with a home and an endpoint setting of its own, gives the expected decisions and figures, log kinds and hand-back file, within DEADLINE_S.
 In development, the environment variable MURMURATION_EXE names a local build to install instead; only (c) then applies, since its sources are the ones being changed.
 On any doubt (and where no binary fits the platform) the shipped binary is not installed. A binary of an older version that was verified and still starts here then stays in use. Where there is none, there are no budgets: the budget hook exists only in the binary. It then installs a launcher that answers `budget` with nothing and runs the other hooks through `scripts/run_hook.py`, and tells the session why, in the SessionStart
 answer: `systemMessage`, which the user sees, and `additionalContext`, which the model sees. Any other previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
@@ -185,7 +185,9 @@ def hook_selftest(root, binary, deadline):
                  ("handback", dict(hook_event_name="PreToolUse", tool_name="SubagentHandback", agent_id="e1", agent_type=prefix + "explorer", tool_input={"message": "m"}), None,
                   "deny" if reports else "silent", [report] if reports else []),
                  ("handback", dict(ev, hook_event_name="SubagentStop", last_assistant_message="self-test hand-back", agent_transcript_path=tx), None, "silent", [])]
-        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=root, LC_ALL="en_US.UTF-8")
+        # its own home and endpoint: an own price file, or a gateway or cloud provider with other prices, must not change the expected figures. HOME is where `~` points, USERPROFILE on Windows
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_"))}
+        env.update(CLAUDE_PLUGIN_ROOT=root, LC_ALL="en_US.UTF-8", HOME=lab, USERPROFILE=lab)
         env.pop("CLAUDE_PROJECT_DIR", None)
         for n, (which, event, transcript, decision, holds) in enumerate(steps, 1):
             if transcript is not None:
@@ -614,6 +616,22 @@ def selftest():
         worse = release("0.12.0", b"bad", "worse")
         assert prompt(worse) == ("launcher", "bad binary") and prompt(worse) is None
         hook_selftest = accept_all
+        # the program under test gets a home and an endpoint of its own (the stand-in records what it was given)
+        seen = os.path.join(tmp, "seen-env")
+        write(os.path.join(tmp, "records-env"), ("#!/bin/sh\nprintf '%%s|%%s|%%s|%%s' \"$HOME\" \"$USERPROFILE\" \"$ANTHROPIC_BASE_URL\" \"$CLAUDE_CODE_USE_BEDROCK\" > '%s'\n" % seen).encode())
+        users = {"HOME": os.path.join(tmp, "user"), "USERPROFILE": os.path.join(tmp, "user"), "ANTHROPIC_BASE_URL": "https://gateway.invalid", "CLAUDE_CODE_USE_BEDROCK": "1"}
+        saved = {k: os.environ.get(k) for k in users}
+        os.environ.update(users)
+        try:
+            real_check(base, os.path.join(tmp, "records-env"), time.monotonic() + DEADLINE_S)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    del os.environ[k]
+                else:
+                    os.environ[k] = v
+        home, profile_home, url, bedrock = open(seen, encoding="utf-8").read().split("|")
+        assert users["HOME"] not in (home, profile_home) and (url, bedrock) == ("", ""), "the self-test's program sees the user's setup: %s" % [home, profile_home, url, bedrock]
         # Windows has no launcher: the doubt branch removes the binary and its stamp (taken on this host by setting WINDOWS), and leaves the older versions' files alone
         was, WINDOWS = WINDOWS, True
         try:
