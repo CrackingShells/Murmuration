@@ -77,6 +77,16 @@ Result 3: `golden_hooks.py --check` passed with no scenario edited (0 difference
 - At a stop, the open requests (`SCAN_KEEP`) reach the record file too.
 
 Reuses `load_resume`, `save_resume`, `plain_open`, `crc32_from`. Guard G1, extending `a_transcript_read_in_pieces_…`: resumed and cold reads disagree, or a request is lost or doubled. Injected bugs: the write at stop is skipped; the record file is truncated before the cold read has succeeded. Golden snapshots contain every lab file, so changed scenarios are replaced under new names here.
+Result 4: in `.harness/usage/<session>/`, `<agent>.jsonl` holds the records (`metering/records.rs`), `<agent>.resume` and `<agent>.rows` the resume point. G1 passes and was seen failing: with the write at stop skipped (`stop: "q196" is not recorded`), with the record file emptied before the cold read (the requests of the old file are gone), and with the length check below removed (`a line twice`).
+
+- Crash between the two writes: records are written first, and the resume point notes the record file's length. A length that differs means a cold read, merged into the file by request id.
+- Shorter or replaced transcript: the read starts again; every recorded request stays, those still present are written as the transcript now gives them, at the endpoint first noted. Budgets still show what the transcript now holds.
+- A request that changes after a stop gets a second line; the last one counts.
+- Lock: both files are written under the agent's existing lock.
+- Every agent keeps the two files now, so `SCAN_MIN` is gone. `<agent>.scan.*` files of 0.5.0 are left where they are and not read.
+- The first line names the parent from the transcript's `.meta.json` (`parentAgentId`, or the main thread at `spawnDepth` 1) and holds `null` without it; the hook event names none. Rows repeat neither host, session nor agent.
+- Golden snapshots leave `usage/` out, so no recorded scenario changed; `token_records` and `token_records_running` are new and pin the record files.
+
 **Deliverables**: `core/rust/src/metering/resume.rs`, `mod.rs`; extended test in the metering module; new scenarios in `scripts/golden_hooks.py`
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(metering): store the tokens of each request per agent`
