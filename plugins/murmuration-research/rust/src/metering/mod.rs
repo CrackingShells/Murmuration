@@ -23,7 +23,7 @@ pub(crate) use transcript::context_size;
 /// Says of a coordinator message's text what the caller keeps of it, if anything, and whether it holds a value the caller cannot read.
 pub(crate) type Pick = fn(&[u32]) -> (Option<Text>, bool);
 
-/// The kinds of value a call could not read: `line`, `tokens`, `content`, `model`, `request_id`, `time`, `raise`, `price_file`.
+/// The kinds of value a call could not read: `line`, `tokens`, `content`, `model`, `request_id`, `time`, `raise`, and `price_file: <file>: <what>` for each part of a price file that is left out.
 pub(crate) type Skipped = BTreeSet<String>;
 
 /// A coordinator message the caller picked.
@@ -123,9 +123,7 @@ pub(crate) struct Agent<'a> {
 /// At a `stop` the open requests are recorded too.
 pub(crate) fn agent_usage(agent: &Agent, stop: bool, pick: Pick) -> Option<Usage> {
     let mut usage = scan_agent(agent, stop, pick, endpoint().as_deref())?;
-    if !agent.prices.problems.is_empty() {
-        usage.skipped.insert("price_file".to_string());
-    }
+    usage.skipped.extend(agent.prices.problems.iter().map(|p| format!("price_file: {p}")));
     Some(usage)
 }
 
@@ -156,8 +154,12 @@ fn host_of(url: &str) -> Option<String> {
         Some((host, port)) => (host, port.strip_prefix(':').unwrap_or(port), true),
         None => authority.split_once(':').map_or((authority, "", false), |(host, port)| (host, port, false)),
     };
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') || (v6 && c == ':');
-    (!host.is_empty() && host.chars().all(plain) && port.chars().all(|c| c.is_ascii_digit())).then(|| host.to_ascii_lowercase())
+    (plain_host(host, v6) && port.chars().all(|c| c.is_ascii_digit())).then(|| host.to_ascii_lowercase())
+}
+
+/// Whether `host` is a host name and nothing more; `v6` lets an IPv6 address have its colons.
+fn plain_host(host: &str, v6: bool) -> bool {
+    !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') || (v6 && c == ':'))
 }
 
 /// What the requests of one model add up to.

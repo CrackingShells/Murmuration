@@ -494,10 +494,11 @@ def update():
     dear = json.dumps({"prices": [dict(endpoint="api.anthropic.com", model="claude-sonnet-5-5", input=2, output=20, cache_read=0.1, cache_write_5m=2.5, cache_write_1h=4)]})
     p1_tx = brief + usd_asst("a", 1.0)
     point = [step("budget", ev("p1", "SubagentStart"), 0.0, {TX % "p1": p1_tx}),
+             step("budget", ev("p1", "PostToolUse", tool_name="Bash"), 1.0, {TX % "p1": rec_user(brief)}),   # one read finds the transcript short
              step("budget", ev("p1", "PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 5.0,
                   {TX % "p1": p1_tx + usd_asst("b", 0.3) + rec_coord("Budget: USD 1\nGo on.", T0 + 2), ".murmuration/prices.json": dear}),
              step("budget", ev("p1", "SubagentStop"), 6.0)]
-    # catches: an update resets or silences a running agent; the baseline is kept in USD again
+    # catches: an update resets or silences a running agent; the baseline is kept in USD again, or lowered by one short read
     return {"state_of_0_5_goes_on": lab({}, goes_on), "baseline_is_a_point": lab({}, point), "unknown_is_not_zero": unknown_cost()}
 
 

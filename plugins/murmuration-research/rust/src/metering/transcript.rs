@@ -613,7 +613,7 @@ mod tests {
 
     fn same(a: &Usage, b: &Usage, label: &str) {
         let bits = |u: &Usage, s: Spend| (s.usd.f().to_bits(), s.usd_recorded.f().to_bits(), s.unpriced, u.requests);
-            assert_eq!((bits(a, a.since(Start::default())), &a.brief), (bits(b, b.since(Start::default())), &b.brief), "{label}");
+        assert_eq!((bits(a, a.since(Start::default())), &a.brief), (bits(b, b.since(Start::default())), &b.brief), "{label}");
         assert_eq!(a.picked.len(), b.picked.len(), "{label}");
         for (x, y) in a.picked.iter().zip(&b.picked) {
             assert_eq!((&x.text, x.ts, x.n, bits(a, a.before(Start::default(), x))), (&y.text, y.ts, y.n, bits(b, b.before(Start::default(), y))), "{label}");

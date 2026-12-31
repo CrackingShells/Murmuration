@@ -1027,7 +1027,6 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         st.t = time_for(role, &seen.brief).0;
         st.brief_read = true;
     }
-    st.start.requests = st.start.requests.min(seen.len()); // a shorter transcript: what comes after it counts
     // apply the raises this state has not seen
     let new_from = usize::try_from(st.raises_done).unwrap_or(0).min(seen.picked.len());
     let changed = new_from < seen.picked.len();

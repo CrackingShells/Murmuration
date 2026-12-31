@@ -2,6 +2,7 @@
 //!
 //! `<lab>/.murmuration/prices.json`, then `~/.config/murmuration/prices.json`, then the shipped table. A file is `{"prices": [row, ...]}`.
 
+use super::plain_host;
 use super::transcript::Req;
 use crate::json::{self, Value};
 use crate::{hook, platform, text};
@@ -199,6 +200,9 @@ fn row_of(v: &Value, file: &str) -> Result<Row, String> {
         }
     };
     let (endpoint, model) = (needed("endpoint")?.to_ascii_lowercase(), needed("model")?);
+    if endpoint != "*" && !plain_host(&endpoint, endpoint.matches(':').count() > 1) {
+        return Err("endpoint is not a host name or *".to_string()); // it would never match
+    }
     Ok(Row { endpoint, model, from, rates: rates_of(v)?, above, source: string("source")?.unwrap_or_else(|| file.to_string()), date: string("date")?.unwrap_or_default() })
 }
 
