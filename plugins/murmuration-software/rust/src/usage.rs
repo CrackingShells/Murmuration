@@ -1,8 +1,9 @@
 //! `murmuration usage`: what a transcript or a lab's store cost, as JSON.
 //!
 //! For a store it lists the agents the hook's log, state files and record files know, with their runs, tokens and cost. With `--since`, an agent's window opens at its first run
-//! that began then or later, and an agent without one is not listed. A cost that is not wholly known is null (`usd_priced` holds the part that is), never 0: so is, in a window, that of an
-//! agent with a request without a time.
+//! that began then or later, and an agent without one is not listed. A cost that is not wholly known is null (`usd_priced` holds the part that is), never 0: so is that of an agent whose
+//! requests cannot all be known (a record file of it is not read, or its transcript is there and cannot be read, or is gone and no record stands) and, in a window, of an agent with a request
+//! without a time.
 //! An agent with no requests on record (it ended before records were kept) has the USD the hook's log holds (`cost_from`), and null tokens.
 
 use crate::budget::{self, Limits};
@@ -142,15 +143,14 @@ struct Lab {
 }
 
 impl Lab {
-    /// The bytes of a file; nothing when there is none. A file that resolves outside the lab is counted and not read.
+    /// The bytes of a file; nothing when there is none. A file that resolves outside the lab is refused.
     fn read(&self, path: &Path, cap: u64) -> Result<Option<Vec<u8>>, String> {
         let Ok(real) = path.canonicalize() else {
             // a symlink that leads nowhere is a file that is refused, not an absent one
             return if path.symlink_metadata().is_ok() { Err(format!("{} cannot be resolved", path.display())) } else { Ok(None) };
         };
         if !real.starts_with(&self.root) {
-            self.skipped.set(self.skipped.get() + 1);
-            return Ok(None);
+            return Err(format!("{} is outside the lab", path.display()));
         }
         let mut data = Vec::new();
         plain_open(path, false, false).and_then(|f| f.take(cap + 1).read_to_end(&mut data)).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -306,23 +306,28 @@ fn record_files(harness: &Path) -> BTreeMap<String, Vec<String>> {
     files
 }
 
-/// An agent's requests in every session that records it, each id once over the store (`seen`).
-fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool) {
-    let (mut out, mut any) = (Vec::new(), false);
+/// An agent's requests in every session that records it, each id once over the store (`seen`); whether a record file was read, and whether those requests are all of them.
+fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, bool) {
+    let (mut out, mut any, mut all) = (Vec::new(), false, true);
     // the hook's lock of this agent, held while its files are brought up to date
     let lock = write.then(|| File::create(harness.join(format!("{aid}.lock"))).and_then(|f| f.lock().map(|()| f)).ok()).flatten();
     for session in sessions {
         let records = harness.join("usage").join(session).join(format!("{aid}.jsonl"));
         if !plain_file(&records) {
             lab.skipped.set(lab.skipped.get() + 1);
+            all = false;
             continue;
         }
-        let Some(data) = lab.read_or_skip(&records, RECORD_CAP) else { continue };
+        let Some(data) = lab.read_or_skip(&records, RECORD_CAP) else {
+            all = false;
+            continue;
+        };
         any = true;
-        let kept = metering::kept_requests(harness, session, aid, &data, prices, budget::pick_raise, lock.is_some());
+        let (kept, whole) = metering::kept_requests(harness, session, aid, &data, prices, budget::pick_raise, lock.is_some());
+        all &= whole;
         out.extend(kept.into_iter().filter(|k| k.key.clone().is_none_or(|key| seen.insert(key))));
     }
-    (out, any)
+    (out, any, all)
 }
 
 fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, String> {
@@ -359,7 +364,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
     for (first, aid) in ids {
         let entry = log.remove(&aid).unwrap_or_default();
         let sessions = records.remove(&aid).unwrap_or_default();
-        let (requests, recorded) = requests_of(&lab, &harness, &aid, &sessions, &prices, write, &mut seen);
+        let (requests, recorded, all) = requests_of(&lab, &harness, &aid, &sessions, &prices, write, &mut seen);
         let mut sum = Sum::default();
         let mut lost = 0; // its requests that no window can be said to hold
         for r in &requests {
@@ -374,7 +379,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
         let (usd, priced) = if from_log {
             ((entry.figures && !entry.unknown).then_some(entry.gained), entry.gained)
         } else {
-            (sum.usd().filter(|_| lost == 0), sum.usd_priced())
+            (sum.usd().filter(|_| all && lost == 0), sum.usd_priced())
         };
         untimed += lost;
         total_usd += priced;
@@ -455,6 +460,10 @@ mod tests {
         put(store.join(LOG), &[
             event("a1", "start", 0, ""), event("a1", "end", 1, ""), event("b2", "start", 1, ""), event("b2", "end", 2, ""), event("a1", "start", 10, ""), event("a1", "end", 11, ""),
             event("c3", "start", 12, ""), event("c3", "end", 13, r#","used":0.5"#), event("d4", "start", 14, ""),
+            // e5 has the log alone: `used` runs on over a resume (1.0 to 1.25), `base_usd` begins a new count (0.5), and lines after an end do not mean running
+            event("e5", "start", 2, r#","base_usd":0.0"#), event("e5", "end", 3, r#","used":1.0"#), event("e5", "start", 15, ""), event("e5", "end", 16, r#","used":1.25"#),
+            event("e5", "start", 18, r#","base_usd":0.0"#), event("e5", "end", 19, r#","used":0.5"#), event("e5", "named", 20, ""), event("e5", "leaf_report_unchecked", 20, ""),
+            event("f6", "start", 21, ""), event("g7", "start", 22, ""),
         ]);
         let seconds = |min: u32| hook::parse_iso(&at(min)).ok().flatten().unwrap() / 1_000_000;
         let record = |id: &str, min: u32, input: u32| format!(r#"{{"v":1,"request":"{id}","ts":{}.0,"endpoint":"h","model":"m","input":{input},"output":1,"output_estimate":0}}"#, seconds(min) + 1);
@@ -473,6 +482,12 @@ mod tests {
         let untimed = r#"{"v":1,"request":"r4","endpoint":"h","model":"m","input":7,"output":1,"output_estimate":0}"#.to_string();
         put(usage.join("s2").join("d4.jsonl"), &[header("d4").0, record("r1", 10, 10), untimed]);
 
+        // f6 and g7 have only the header: f6's transcript is not there, so nothing is known of it; g7's is there and holds nothing yet
+        put(usage.join("s1").join("f6.jsonl"), &[header("f6").0]);
+        let (head, transcript) = header("g7");
+        put(usage.join("s1").join("g7.jsonl"), &[head]);
+        put(transcript, &[]);
+
         let out = json::loads(&of_store(&store.to_string_lossy(), Some(&at(9)), false).unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
         let Some(Value::Arr(agents)) = out.get("agents") else { panic!("no agents") };
@@ -481,9 +496,17 @@ mod tests {
             .map(|a| {
                 let input = a.get("tokens").and_then(|t| t.get("input"));
                 let usd = dumped(a.get("usd").unwrap());
-                format!("{} runs={} requests={} input={} usd_priced={} usd={usd}", text::string(&str_of(a.get("agent_id")).unwrap()), number(a.get("runs")).unwrap(), dumped(a.get("requests").unwrap()), input.map_or_else(|| "null".into(), dumped), number(a.get("usd_priced")).unwrap())
+                let running = dumped(a.get("running").unwrap());
+                format!("{} running={running} runs={} requests={} input={} usd_priced={} usd={usd}", text::string(&str_of(a.get("agent_id")).unwrap()), number(a.get("runs")).unwrap(), dumped(a.get("requests").unwrap()), input.map_or_else(|| "null".into(), dumped), number(a.get("usd_priced")).unwrap())
             })
             .collect();
-        assert_eq!(seen, ["a1 runs=1 requests=2 input=210 usd_priced=0 usd=null", "c3 runs=1 requests=null input=null usd_priced=0.5 usd=0.5", "d4 runs=1 requests=0 input=0 usd_priced=0 usd=null"]);
+        assert_eq!(seen, [
+            "a1 running=false runs=1 requests=2 input=210 usd_priced=0 usd=null",
+            "c3 running=false runs=1 requests=null input=null usd_priced=0.5 usd=0.5",
+            "d4 running=true runs=1 requests=0 input=0 usd_priced=0 usd=null",
+            "e5 running=false runs=2 requests=null input=null usd_priced=0.75 usd=0.75",
+            "f6 running=true runs=1 requests=0 input=0 usd_priced=0 usd=null",
+            "g7 running=true runs=1 requests=0 input=0 usd_priced=0 usd=0.0",
+        ]);
     }
 }

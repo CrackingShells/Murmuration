@@ -546,7 +546,7 @@ def selftest():
             lab_fifo, lab_dir, lab_esc = lab_in("lab_fifo"), lab_in("lab_dir"), lab_in("lab_esc")
             os.mkfifo(os.path.join(lab_fifo, "__demo__", "harness.jsonl"))
             os.makedirs(os.path.join(lab_dir, "__demo__", ".harness", "x.json"))
-            os.symlink(outside, os.path.join(lab_esc, "__demo__", ".harness", "evil.json"))
+            os.symlink(outside, os.path.join(lab_dir, "__demo__", ".harness", "evil.json"))
             os.symlink(os.path.join(tmp, "outside.jsonl"), os.path.join(lab_esc, "__demo__", "harness.jsonl"))
         before = tree()
         env = {"PATH": os.environ.get("PATH", ""), "CLAUDE_PLUGIN_ROOT": plug, "CLAUDE_PROJECT_DIR": proj, "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
@@ -758,10 +758,10 @@ def selftest():
             st = r[1]["result"]["structuredContent"]
             ok(code == 0 and st["agents"] is None and "regular file" in st["unavailable"] and r[2]["result"] == {}, "status with a FIFO as the log says it has no figures")
             r, code, _ = session([hello, up, call(2, "status")], env=dict(env, CLAUDE_PROJECT_DIR=lab_dir))
-            ok(code == 0 and r[1]["result"]["structuredContent"]["skipped_files"] == 1, "a directory as a state file is left out and counted")
+            ok(code == 0 and r[1]["result"]["structuredContent"]["skipped_files"] == 2, "a directory and a symlink out of the lab as state files are left out and counted")
             r, code, _ = session([hello, up, call(2, "status")], env=dict(env, CLAUDE_PROJECT_DIR=lab_esc))
             st = r[1]["result"]["structuredContent"]
-            ok(st["agents"] == [] and st["skipped_files"] == 2, "a state file and a log whose realpath leaves the lab are not read")
+            ok(st["agents"] is None and "outside the lab" in st["unavailable"], "a log whose realpath leaves the lab is not read, and status says it has no figures")
 
         # the project root from the client's roots
         from urllib.parse import quote

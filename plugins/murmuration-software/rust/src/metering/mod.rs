@@ -323,15 +323,18 @@ impl Kept {
 /// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read
 /// them (the last request of a stopped agent, the open ones of a killed one). A request seen first here takes the endpoint last recorded for the agent, never this process's.
 /// With `write` the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
-pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> Vec<Kept> {
+/// The flag says whether these are all the agent's requests: its transcript was read, or is gone and the records stand.
+pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, bool) {
     let (transcript, mut requests, recorded) = records::read(records);
     let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
+    let gone = transcript.as_ref().is_none_or(|t| std::fs::metadata(t).is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
+    let stand = gone && !out.is_empty();
     // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
     let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
-        return out;
+        return (out, stand);
     };
     let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
-        return out;
+        return (out, stand);
     };
     let main = format!("{}.jsonl", folder.display());
     let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
@@ -341,7 +344,7 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
     let last = prev.as_ref().and_then(|p| p.tail.iter().rev().find_map(|(_, r)| r.endpoint.clone())).or(recorded);
     let log = folder.join("subagents").join("model-calls").join("calls.jsonl.record");
     let Some(mut new) = read_new(&agent, &log, prev, pick, last.as_deref()) else {
-        return out;
+        return (out, stand);
     };
     if write && plain {
         keep(&files, &agent, session, &mut new, true);
@@ -366,5 +369,5 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
             }
         }
     }
-    out
+    (out, true)
 }
