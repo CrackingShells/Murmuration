@@ -3,7 +3,7 @@
   "rust/Cargo.lock": "42f6f460e9a1b42775fdb7f05edf0bde26af0563fad7c3899b5e15753b457369",
   "rust/Cargo.toml": "6087d503b93d3c8163f7f1557e0f7ad0098332ac81714f792bf0a8a1f0838103",
   "rust/gen_tables.py": "490f35030b5f698d0a7db763a92f5229e1b4bd0e21cede87f1d9c26053afa481",
-  "rust/src/budget.rs": "e45a6b6bd4991aaac38e7e1e432ca1ec0cab6da25a700173bbe5936f2193b2db",
+  "rust/src/budget.rs": "6d69dc884b8bc8aa63678ed886aa5b67c3472e457de2d7e85638c452aa3d8446",
   "rust/src/git_guard.rs": "01c835aa2c9b84a1342b8e222905ebfe6391e455f30a0e69734fdd6b3aab3128",
   "rust/src/handback.rs": "2ffede46aa3b4f69ff25f8f39080052a747a6fd067f62878bec2c44f40487f53",
   "rust/src/hook.rs": "c32a29441232f23c3e301aa5db4d1a4be1e27354c9ea8bb66a8e66d4ab6badc5",

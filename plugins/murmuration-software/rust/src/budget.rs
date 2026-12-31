@@ -330,7 +330,6 @@ fn parse_state(v: &Value, now: f64) -> Option<St> {
     Some(st)
 }
 
-/// The state this binary writes, and the one 0.5.0 wrote.
 /// The limits a state file of either format holds.
 pub(crate) struct Limits {
     pub(crate) role: Text,
@@ -343,6 +342,7 @@ pub(crate) fn limits(state: &Value) -> Option<Limits> {
     parse_state(state, 0.0).map(|s| Limits { role: s.role, usd: s.b, minutes: s.t, active_s: s.acc })
 }
 
+/// The state this binary writes, and the one 0.5.0 wrote.
 fn state_files(root: &str, aid: &str) -> io::Result<[PathBuf; 2]> {
     let (harness, name) = (harness_dir(root)?, format!("{aid}.json"));
     Ok([harness.join("state").join(&name), harness.join(name)])
