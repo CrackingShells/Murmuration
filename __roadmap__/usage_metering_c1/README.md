@@ -37,8 +37,8 @@ Every budgeted agent's requests are stored as tokens, every cost is derived from
 ## Status
 ```mermaid
 graph TD
-    token_records[Token records per request]:::planned
-    installer_update[A newer binary installs at the next prompt]:::planned
+    token_records[Token records per request]:::inprogress
+    installer_update[A newer binary installs at the next prompt]:::inprogress
     budgets[Budgets on tokens and dated prices]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -50,8 +50,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `token_records.md` | 📄 Leaf Task | ⬜ Planned |
-| `installer_update.md` | 📄 Leaf Task | ⬜ Planned |
+| `token_records.md` | 📄 Leaf Task | 🔄 In Progress |
+| `installer_update.md` | 📄 Leaf Task | 🔄 In Progress |
 | `budgets/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
