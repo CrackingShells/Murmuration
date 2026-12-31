@@ -12,11 +12,12 @@ use crate::text::Text;
 use price::cache_write_5m;
 pub(crate) use price::Prices;
 pub(crate) use resume::replace;
-use resume::{load_resume, plain_file, save_resume, Files};
-use std::collections::{BTreeMap, BTreeSet};
+use resume::{load_resume, save_resume, Files, Resume, Saved};
+pub(crate) use resume::{plain_file, plain_open};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
-use transcript::{charged_output, figures_of, read_calls, requests, scan, scan_resume, Calls};
+use transcript::{charged_output, read_calls, requests, scan, scan_resume, Calls, Req};
 
 pub(crate) use transcript::context_size;
 
@@ -162,9 +163,9 @@ fn plain_host(host: &str, v6: bool) -> bool {
     !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') || (v6 && c == ':'))
 }
 
-/// What the requests of one model add up to.
+/// What some requests add up to.
 #[derive(Default)]
-pub(crate) struct ModelTotals {
+pub(crate) struct Sum {
     pub(crate) requests: i64,
     pub(crate) input: i128,
     /// the output tokens charged, not the recorded count: for each request the larger of that count and the estimate from its content
@@ -173,43 +174,75 @@ pub(crate) struct ModelTotals {
     /// with the cache writes of unsaid duration
     pub(crate) cache_write_5m: i128,
     pub(crate) cache_write_1h: i128,
-    /// as the hook charges it; nothing when a request has no known price
-    pub(crate) usd: Option<f64>,
-}
-
-/// A whole transcript, by model name as the transcript writes it (empty when it writes none).
-pub(crate) struct Totals {
-    pub(crate) models: BTreeMap<Text, ModelTotals>,
-    /// requests without a known price
+    /// requests without a known price, and their tokens
     pub(crate) unpriced: i64,
+    pub(crate) unpriced_tokens: i128,
+    /// the cost of each of the others
+    costs: Vec<f64>,
+    /// the source and date of the prices they took
+    pub(crate) prices: BTreeSet<(String, String)>,
 }
 
-/// The totals of a transcript (without compaction calls), read whole with the reader and the price of `agent_usage`; no resume point.
-pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<Totals> {
+impl Sum {
+    pub(crate) fn add(&mut self, kept: &Kept, prices: &Prices) {
+        self.request(&kept.req, prices);
+    }
+
+    fn request(&mut self, r: &Req, prices: &Prices) {
+        let (out, write_5m) = (charged_output(r), cache_write_5m(r));
+        self.requests += i64::from(r.counts());
+        self.input += r.inp;
+        self.output += out;
+        self.cache_read += r.cr;
+        self.cache_write_5m += write_5m;
+        self.cache_write_1h += r.cw1;
+        match prices.price(r, out) {
+            Some(c) => {
+                self.costs.push(c.usd);
+                self.prices.insert((c.source.to_string(), c.date.to_string()));
+            }
+            None if r.counts() => {
+                self.unpriced += 1;
+                self.unpriced_tokens += r.inp + out + r.cr + write_5m + r.cw1;
+            }
+            None => {}
+        }
+    }
+
+    pub(crate) fn merge(&mut self, other: &Self) {
+        self.requests += other.requests;
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_read += other.cache_read;
+        self.cache_write_5m += other.cache_write_5m;
+        self.cache_write_1h += other.cache_write_1h;
+        self.unpriced += other.unpriced;
+        self.unpriced_tokens += other.unpriced_tokens;
+        self.costs.extend_from_slice(&other.costs);
+        self.prices.extend(other.prices.iter().cloned());
+    }
+
+    /// The cost of the requests that have a price.
+    pub(crate) fn usd_priced(&self) -> f64 {
+        sum(&self.costs).f()
+    }
+
+    /// The cost of them all; nothing when one of them has none.
+    pub(crate) fn usd(&self) -> Option<f64> {
+        (self.unpriced == 0).then(|| self.usd_priced())
+    }
+}
+
+/// The totals of a transcript (without compaction calls), read whole with the reader and the price of `agent_usage`; no resume point. By model name as the transcript writes it (empty when it writes none).
+pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<BTreeMap<Text, Sum>> {
     std::fs::File::open(transcript)?;
     let requests = requests(transcript, endpoint().as_deref()).ok_or_else(|| io::Error::other("cannot be read"))?;
-    let mut totals = Totals { models: BTreeMap::new(), unpriced: 0 };
-    let mut costs: BTreeMap<Text, Vec<f64>> = BTreeMap::new();
+    let mut models: BTreeMap<Text, Sum> = BTreeMap::new();
     for (_, r) in &requests {
-        let (cost, _, live, unpriced, _) = figures_of(r, prices);
-        let name = r.model.clone().unwrap_or_default();
-        costs.entry(name.clone()).or_default().extend((unpriced == 0).then_some(cost));
-        let m = totals.models.entry(name).or_default();
-        m.requests += live;
-        m.input += r.inp;
-        m.output += charged_output(r);
-        m.cache_read += r.cr;
-        m.cache_write_5m += cache_write_5m(r);
-        m.cache_write_1h += r.cw1;
-        totals.unpriced += unpriced;
+        models.entry(r.model.clone().unwrap_or_default()).or_default().request(r, prices);
     }
-    for (name, m) in &mut totals.models {
-        // fewer costs than requests: one of them has none
-        let known = costs.get(name).filter(|c| c.len() as i64 >= m.requests);
-        m.usd = known.map(|c| sum(c).f());
-    }
-    totals.models.retain(|_, m| m.requests > 0); // Claude Code's own `<synthetic>` records hold nothing
-    Ok(totals)
+    models.retain(|_, m| m.requests > 0); // Claude Code's own `<synthetic>` records hold nothing
+    Ok(models)
 }
 
 /// `agent_usage` with the endpoint given. `endpoint` is noted on the requests this call reads first.
@@ -235,20 +268,99 @@ fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> 
     if std::fs::metadata(path).is_err() {
         return None; // the records stand
     }
-    // a record file of another length than the resume point left was written since (a crash between the two): read from the start and merge
-    let mut prev = load_resume(&files).filter(|p| Some(p.reclen) == reclen);
+    let mut new = read_new(agent, &log, resume_of(&files, reclen), pick, endpoint)?;
+    keep(&files, agent, session, &mut new, stop);
+    Some(new.0)
+}
+
+/// The resume point, when it fits a record file of `reclen` bytes: another length was written since (a crash between the two), so the transcript is read from the start and merged.
+fn resume_of(files: &Files, reclen: Option<u64>) -> Option<Saved> {
+    load_resume(files).filter(|p| Some(p.reclen) == reclen)
+}
+
+/// What a read found: the usage, where it ended, and where the one before it had.
+type New = (Usage, Resume, Option<(u64, u64)>);
+
+/// What the transcript and the compaction log gained since `prev`; `endpoint` is noted on the requests seen first. Nothing is written.
+fn read_new(agent: &Agent, log: &Path, mut prev: Option<Saved>, pick: Pick, endpoint: Option<&str>) -> Option<New> {
     let mut calls = prev.as_mut().map(|p| std::mem::take(&mut p.calls)).unwrap_or_default();
     let prev_off = prev.as_ref().map(|p| (p.off, calls.off));
-    let skipped = read_calls(&log, agent.id, &mut calls, endpoint);
-    let (mut usage, mut resume) = scan_resume(path, prev, pick, endpoint, &calls.done, agent.prices)?;
+    let skipped = read_calls(log, agent.id, &mut calls, endpoint);
+    let (mut usage, mut resume) = scan_resume(agent.transcript, prev, pick, endpoint, &calls.done, agent.prices)?;
     usage.skipped.extend(skipped.iter().cloned());
     resume.skipped.extend(skipped);
     resume.calls = calls;
-    // records first: the resume point moves only past what they hold
-    if let Ok(wrote) = records::write(&files, agent, session, &mut resume, stop) {
-        if wrote || resume.fresh || prev_off != Some((resume.off, resume.calls.off)) {
-            let _ = save_resume(&files, &mut resume);
+    Some((usage, resume, prev_off))
+}
+
+/// Writes what a read found: the records first, so that the resume point moves only past what they hold.
+fn keep(files: &Files, agent: &Agent, session: &str, new: &mut New, stop: bool) {
+    let (_, resume, prev_off) = new;
+    if let Ok(wrote) = records::write(files, agent, session, resume, stop) {
+        if wrote || resume.fresh || *prev_off != Some((resume.off, resume.calls.off)) {
+            let _ = save_resume(files, resume);
         }
     }
-    Some(usage)
+}
+
+/// A request a store holds of an agent.
+pub(crate) struct Kept {
+    /// the request id, which a copy of the session repeats
+    pub(crate) key: Option<Text>,
+    req: Req,
+}
+
+impl Kept {
+    pub(crate) fn ts(&self) -> Option<f64> {
+        self.req.ts
+    }
+}
+
+/// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read
+/// them (the last request of a stopped agent, the open ones of a killed one). A request seen first here takes the endpoint last recorded for the agent, never this process's.
+/// With `write` the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
+pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> Vec<Kept> {
+    let (transcript, mut requests, recorded) = records::read(records);
+    let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
+    // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
+    let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
+        return out;
+    };
+    let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
+        return out;
+    };
+    let main = format!("{}.jsonl", folder.display());
+    let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
+    let files = Files::new(harness, session, id);
+    let plain = plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows);
+    let prev = if plain { resume_of(&files, Some(records.len() as u64)) } else { None };
+    let last = prev.as_ref().and_then(|p| p.tail.iter().rev().find_map(|(_, r)| r.endpoint.clone())).or(recorded);
+    let log = folder.join("subagents").join("model-calls").join("calls.jsonl.record");
+    let Some(mut new) = read_new(&agent, &log, prev, pick, last.as_deref()) else {
+        return out;
+    };
+    if write && plain {
+        keep(&files, &agent, session, &mut new, true);
+    }
+    let mut at: HashMap<Option<Text>, usize> = out.iter().enumerate().map(|(i, k)| (k.key.clone(), i)).collect();
+    let (_, resume, _) = new;
+    for (key, mut req) in resume.tail.into_iter().chain(resume.calls.done) {
+        if !req.counts() {
+            continue;
+        }
+        match at.get(&key) {
+            // INDEX: `at` holds positions of `out`
+            Some(&i) => {
+                let old = &mut out[i].req;
+                req.endpoint = old.endpoint.take().or(req.endpoint);
+                req.ts = req.ts.or(old.ts);
+                *old = req;
+            }
+            None => {
+                at.insert(key.clone(), out.len());
+                out.push(Kept { key, req });
+            }
+        }
+    }
+    out
 }

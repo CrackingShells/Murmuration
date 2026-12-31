@@ -280,7 +280,7 @@ impl Files {
 }
 
 /// True when `path` is missing or a regular file: not a symlink, not a FIFO, not a folder.
-pub(super) fn plain_file(path: &Path) -> bool {
+pub(crate) fn plain_file(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Ok(m) => m.is_file(),
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
@@ -298,7 +298,7 @@ const OPEN_SAFE: i32 = 0o100_000 | 0o4000;
 const OPEN_SAFE: i32 = 0;
 
 /// Opens a regular file that is not reached through a symlink and cannot block (a FIFO is refused). A file it creates is the owner's alone, like the host's transcripts.
-pub(super) fn plain_open(path: &Path, write: bool, create: bool) -> std::io::Result<File> {
+pub(crate) fn plain_open(path: &Path, write: bool, create: bool) -> std::io::Result<File> {
     let mut o = std::fs::OpenOptions::new();
     o.read(true).write(write).create(create).truncate(false);
     #[cfg(unix)]

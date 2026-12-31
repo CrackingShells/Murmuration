@@ -98,6 +98,68 @@ pub(super) fn write(files: &Files, agent: &Agent, session: &str, r: &mut Resume,
     Ok(true)
 }
 
+/// The last line of each request, with what it says, in the order the requests first appear.
+type Latest<'a> = (Vec<Option<Text>>, HashMap<Option<Text>, (&'a str, Value)>);
+
+fn latest<'a>(lines: impl Iterator<Item = &'a str>) -> Latest<'a> {
+    let mut order: Vec<Option<Text>> = Vec::new();
+    let mut kept = HashMap::new();
+    for line in lines {
+        let Ok(rec) = json::loads(line) else { continue };
+        let key = match rec.get("request") {
+            Some(Value::Str(t)) => Some(t.clone()),
+            Some(Value::Null) => None,
+            _ => continue,
+        };
+        if kept.insert(key.clone(), (line, rec)).is_none() {
+            order.push(key);
+        }
+    }
+    (order, kept)
+}
+
+fn host_of(rec: &Value) -> Option<String> {
+    match rec.get("endpoint") {
+        Some(Value::Str(t)) => Some(text::string(t)),
+        _ => None,
+    }
+}
+
+pub(super) type Recorded = (Option<String>, Vec<(Option<Text>, Req)>, Option<String>);
+
+/// What a record file holds: the agent's transcript, its requests (the output tokens being the ones charged), and the endpoint of the line written last that names one.
+/// A line without its newline is still being written and is left out.
+pub(super) fn read(file: &[u8]) -> Recorded {
+    let file = String::from_utf8_lossy(file);
+    let mut lines = file.split_inclusive('\n').filter(|l| l.ends_with('\n'));
+    let transcript = lines.next().and_then(|l| json::loads(l).ok()).and_then(|h| match h.get("transcript") {
+        Some(Value::Str(t)) => Some(text::string(t)),
+        _ => None,
+    });
+    let endpoint = file.rsplit('\n').filter_map(|l| json::loads(l).ok()).find_map(|rec| host_of(&rec));
+    let (order, mut kept) = latest(lines);
+    let requests = order.into_iter().filter_map(|key| {
+        let (_, rec) = kept.remove(&key)?;
+        let n = |k: &str| match rec.get(k) {
+            Some(Value::Int(s)) => s.parse::<i128>().unwrap_or(0),
+            _ => 0,
+        };
+        let text_of = |k: &str| match rec.get(k) {
+            Some(Value::Str(t)) => Some(t.clone()),
+            _ => None,
+        };
+        let ts = match rec.get("ts") {
+            Some(Value::Float(t)) => Some(*t),
+            _ => None,
+        };
+        let (cw5, cw1) = (n("cache_write_5m"), n("cache_write_1h"));
+        let req = Req { ts, endpoint: host_of(&rec), model: text_of("model"), fast: text_of("speed").is_some_and(|s| text::eq(&s, "fast")), inp: n("input"), out: n("output").max(n("output_estimate")),
+                        cr: n("cache_read"), cw: cw5 + cw1 + n("cache_write_unsplit"), cw5, cw1, ..Req::default() };
+        Some((key, req))
+    });
+    (transcript, requests.collect(), endpoint)
+}
+
 /// After a read from the start: the old file's requests, each as the transcript now gives it when it still holds it (at the endpoint first noted), then the new ones.
 /// A request the transcript no longer holds stays as it was. One it still holds in part (cut in the middle of its lines) is written with what is left, and that line counts.
 fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items: &mut [Item]) -> io::Result<bool> {
@@ -106,33 +168,16 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items:
     let old = String::from_utf8_lossy(&old);
     let mut lines = old.split_inclusive('\n').filter(|l| l.ends_with('\n'));
     let mut out = lines.next().filter(|l| json::loads(l).is_ok_and(|h| h.get("agent").is_some())).map_or_else(|| header(agent, session), str::to_string);
-    // the last line of each request, in the order the requests first appear
-    let mut order: Vec<Option<Text>> = Vec::new();
-    let mut kept: HashMap<Option<Text>, (&str, Option<String>)> = HashMap::new();
-    for line in lines {
-        let Ok(rec) = json::loads(line) else { continue };
-        let key = match rec.get("request") {
-            Some(Value::Str(t)) => Some(t.clone()),
-            Some(Value::Null) => None,
-            _ => continue,
-        };
-        let endpoint = match rec.get("endpoint") {
-            Some(Value::Str(t)) => Some(text::string(t)),
-            _ => None,
-        };
-        if kept.insert(key.clone(), (line, endpoint)).is_none() {
-            order.push(key);
-        }
-    }
+    let (order, kept) = latest(lines);
     let at: HashMap<Option<Text>, usize> = items.iter().enumerate().map(|(i, item)| (item.0.clone(), i)).collect();
     let mut done = vec![false; items.len()];
     for key in &order {
-        let Some((line, endpoint)) = kept.get(key) else { continue };
+        let Some((line, rec)) = kept.get(key) else { continue };
         match at.get(key) {
             // INDEX: `at` holds positions of `items`, which `done` matches
             Some(&i) if items[i].1.counts() => {
                 let (_, req, kind, _) = &mut items[i];
-                req.endpoint.clone_from(endpoint);
+                req.endpoint = host_of(rec);
                 let new = record(key, req, kind);
                 req.written = Some(crc32(new.as_bytes()));
                 out += &new;

@@ -33,6 +33,14 @@ Reuses `print_usage`, `usage_json`, `parse_state`. Confirm: compare the old Pyth
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` (expected: PASS)
 **Commit**: `feat(metering): list agents, runs, tokens and cost of a store`
 
+**Notes** (done):
+- The query is `core/rust/src/usage.rs`; `main.rs` only dispatches to it. `--transcript` keeps format 1 until step 5, because `lab_status.py` reads it until then.
+- A read-only query takes no lock and writes nothing. A hook replaces the state and resume files by rename, so the query sees the old file or the new one. A record file it appends to can end in half a line, which is ignored. A record file whose length differs from the one in its resume point makes the query read that transcript from the start.
+- Compaction calls of an agent whose budget state is from 0.5.0 are counted by the query, not by that agent's budget. The query has no agent filter: the caller filters by id.
+- Probe on copies of three real stores (27 to 30 agents, 27 to 30 MB of transcripts each): a lab file that is not a state, over the state size limit, was counted as a skipped state. Only names without a dot are now read as states.
+- Confirm against the old `actuals`, same stores: agents, runs, running, name, leaf and role are equal. Without record files the USD is the log's, equal for all 85 agents. With record files built from the transcripts: in two stores the query gives half the logged USD for all 58 agents, which the release before 0.4.5 had charged at the fallback price (their model had no row); in the third, 4 agents are equal and 23 hold one request more (the one after the stop hook), 1 to 12 % above. No compaction call in these stores.
+- Times, release build: 30 agents and 29 MB of transcripts, 0.16 to 0.23 s with no resume point and 0.02 to 0.16 s with one; 390 agents with resume points, 0.18 s.
+
 ## Step 2: Call the binary from one place
 **Goal**: A second caller, or a second way to fail, cannot appear unnoticed.
 **Implementation Logic**:
