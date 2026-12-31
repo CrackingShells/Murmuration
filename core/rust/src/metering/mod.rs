@@ -337,6 +337,11 @@ impl Kept {
     pub(crate) fn counts(&self) -> bool {
         self.req.counts()
     }
+
+    /// Of two copies of a request the greater is the better one: more output charged, then a known endpoint.
+    pub(crate) fn rank(&self) -> (i128, bool) {
+        (charged_output(&self.req), self.req.endpoint.is_some())
+    }
 }
 
 /// Whether the requests found are all of the agent's; the later of two answers is the weaker one.

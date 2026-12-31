@@ -13,7 +13,7 @@ use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum, Whole};
 use crate::on_big_stack;
 use crate::text::{self, text, Text};
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -295,7 +295,8 @@ fn record_files(harness: &Path) -> BTreeMap<String, Vec<String>> {
 
 /// An agent's requests in every session that records it, each id once over the store (`seen`); whether a record file was read, and whether those requests are all of them.
 fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, Whole) {
-    let (mut out, mut any, mut all) = (Vec::new(), false, Whole::Yes);
+    let (mut out, mut any, mut all) = (Vec::<Kept>::new(), false, Whole::Yes);
+    let mut at: HashMap<Text, usize> = HashMap::new();
     // the hook's lock of this agent, held while its files are brought up to date; without it nothing is written
     let lock = (write && !sessions.is_empty()).then(|| budget::lock_agent(harness, aid).ok()).flatten();
     for session in sessions {
@@ -312,7 +313,21 @@ fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices
         any = true;
         let (kept, whole) = metering::kept_requests(harness, session, aid, &data, prices, budget::pick_raise, lock.is_some());
         all = all.max(whole);
-        out.extend(kept.into_iter().filter(|k| k.key.clone().is_none_or(|key| seen.insert(key))));
+        for k in kept {
+            // of this agent's copies the better one stays, and an id another agent holds stays with it
+            match k.key.clone() {
+                Some(key) => match at.get(&key) {
+                    // INDEX: `at` holds positions of `out`
+                    Some(&i) if k.rank() > out[i].rank() => out[i] = k,
+                    None if seen.insert(key.clone()) => {
+                        at.insert(key, out.len());
+                        out.push(k);
+                    }
+                    _ => {}
+                },
+                None => out.push(k),
+            }
+        }
     }
     (out, any, all)
 }
