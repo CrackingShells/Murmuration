@@ -863,6 +863,70 @@
    ]
   }
  },
+ "unknown_is_not_zero": {
+  "binary": {
+   "files": {
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/p1.lock": "",
+    "__statera__/.harness/p2.lock": "",
+    "__statera__/.harness/state/p1.json": "{\"v\": 1, \"role\": \"reproducer\", \"B\": 1.5, \"T\": 100.0, \"start_requests\": 0, \"start_time\": 1781000000.0, \"offset_usd\": 0.0, \"offset_usd_recorded\": 0.0, \"acc\": 3103.0, \"run_start\": 1781000000.0, \"run_open\": false, \"last_seen\": 1781003103.0, \"k\": 2, \"raises_done\": 1, \"stops\": 1, \"ceil_req\": 3, \"brief_read\": true, \"warned\": true}",
+    "__statera__/.harness/state/p2.json": "{\"v\": 1, \"role\": \"reproducer\", \"B\": 1.0, \"T\": 100.0, \"start_requests\": 1, \"start_time\": 1781004000.0, \"offset_usd\": 0.0, \"offset_usd_recorded\": 0.0, \"acc\": 0.0, \"run_start\": 1781004000.0, \"run_open\": true, \"last_seen\": 1781007100.0, \"k\": 1, \"raises_done\": 0, \"stops\": 0, \"ceil_req\": -1, \"brief_read\": true, \"warned\": true}",
+    "__statera__/harness.jsonl": "{\"B\": 2.0, \"T\": 15.0, \"agent_id\": \"p1\", \"base_usd\": 0.0, \"event\": \"start\", \"mode\": \"auto\", \"name\": \"murmuration-reproducer-p1\", \"resumed\": false, \"source\": \"default\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"murmuration:reproducer\"}\n{\"B\": 1.0, \"T\": 100.0, \"active_s\": 3100.0, \"agent_id\": \"p1\", \"basis\": \"input and cache exact; output = max(recorded, content chars / 1.3)\", \"event\": \"note\", \"frac\": null, \"mode\": \"auto\", \"name\": \"murmuration-reproducer-p1\", \"over\": false, \"requests\": 1, \"t\": \"2026-06-09T11:05:00.000+00:00\", \"t_frac\": 0.5167, \"type\": \"murmuration:reproducer\", \"unpriced\": 1, \"used\": null, \"used_recorded\": null, \"which\": \"time\"}\n{\"B\": 1.5, \"B_before\": 1.0, \"T\": 100.0, \"T_before\": 100.0, \"add_min\": null, \"add_usd\": 0.5, \"agent_id\": \"p1\", \"event\": \"raise\", \"minutes_at\": 50.0, \"mode\": \"auto\", \"name\": \"murmuration-reproducer-p1\", \"t\": \"2026-06-09T11:05:00.500+00:00\", \"type\": \"murmuration:reproducer\", \"used_at\": null}\n{\"B\": 1.5, \"T\": 100.0, \"active_s\": 3101.0, \"agent_id\": \"p1\", \"basis\": \"input and cache exact; output = max(recorded, content chars / 1.3)\", \"event\": \"note\", \"frac\": 0.8, \"mode\": \"auto\", \"name\": \"murmuration-reproducer-p1\", \"over\": false, \"requests\": 2, \"t\": \"2026-06-09T11:05:01.000+00:00\", \"t_frac\": 0.5168, \"type\": \"murmuration:reproducer\", \"unpriced\": 1, \"used\": 1.200002, \"used_recorded\": 1.200002, \"which\": \"USD\"}\n{\"B\": 1.5, \"T\": 100.0, \"active_s\": 3102.0, \"agent_id\": \"p1\", \"basis\": \"input and cache exact; output = max(recorded, content chars / 1.3)\", \"event\": \"stop\", \"frac\": 1.6, \"mode\": \"auto\", \"n\": 1, \"name\": \"murmuration-reproducer-p1\", \"requests\": 3, \"t\": \"2026-06-09T11:05:02.000+00:00\", \"t_frac\": 0.517, \"type\": \"murmuration:reproducer\", \"unpriced\": 1, \"used\": 2.400004, \"used_recorded\": 2.400004, \"which\": \"USD\"}\n{\"B\": 1.5, \"T\": 100.0, \"active_s\": 3103.0, \"agent_id\": \"p1\", \"basis\": \"input and cache exact; output = max(recorded, content chars / 1.3)\", \"event\": \"end\", \"frac\": 1.6, \"k\": 2, \"mode\": \"auto\", \"name\": \"murmuration-reproducer-p1\", \"requests\": 3, \"stops\": 1, \"t\": \"2026-06-09T11:05:03.000+00:00\", \"t_frac\": 0.5172, \"type\": \"murmuration:reproducer\", \"unpriced\": 1, \"used\": 2.400004, \"used_recorded\": 2.400004, \"which\": \"USD\"}\n{\"B\": 1.0, \"T\": 100.0, \"agent_id\": \"p2\", \"base_usd\": null, \"event\": \"start\", \"mode\": \"auto\", \"name\": \"murmuration-reproducer-p2\", \"resumed\": true, \"source\": \"brief\", \"t\": \"2026-06-09T11:20:00.000+00:00\", \"type\": \"murmuration:reproducer\"}\n{\"B\": 1.0, \"T\": 100.0, \"active_s\": 3100.0, \"agent_id\": \"p2\", \"basis\": \"input and cache exact; output = max(recorded, content chars / 1.3)\", \"event\": \"note\", \"frac\": 0.0, \"mode\": \"auto\", \"name\": \"murmuration-reproducer-p2\", \"over\": false, \"requests\": 1, \"t\": \"2026-06-09T12:11:40.000+00:00\", \"t_frac\": 0.5167, \"type\": \"murmuration:reproducer\", \"unpriced\": 0, \"used\": 0.0, \"used_recorded\": 0.0, \"which\": \"time\"}\n",
+    "s/subagents/agent-p1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Budget: USD 1.00\\nTime: min 100\\nGo.\\n\"}}\n{\"type\": \"assistant\", \"requestId\": \"a\", \"message\": {\"id\": \"ma\", \"model\": \"claude-next-9\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 50000, \"cache_read_input_tokens\": 1000, \"cache_creation_input_tokens\": 200}}}\n{\"type\": \"user\", \"isMeta\": true, \"origin\": {\"kind\": \"coordinator\"}, \"timestamp\": \"2026-06-09T11:03:20.000Z\", \"message\": {\"role\": \"user\", \"content\": \"The coordinator sent a message while you were working:\\nBudget: USD 0.5\\nGo on.\\n\\nAddress this before completing your current task.\"}}\n{\"type\": \"assistant\", \"requestId\": \"b\", \"message\": {\"id\": \"mb\", \"model\": \"house-model\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 120000, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0}}}\n{\"type\": \"assistant\", \"requestId\": \"c\", \"message\": {\"id\": \"mc\", \"model\": \"house-model\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 120000, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0}}}\n",
+    "s/subagents/agent-p2.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Budget: USD 1.00\\nTime: min 100\\nGo.\\n\"}}\n{\"type\": \"assistant\", \"requestId\": \"a\", \"message\": {\"id\": \"ma\", \"model\": \"claude-next-9\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 50000, \"cache_read_input_tokens\": 1000, \"cache_creation_input_tokens\": 200}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"SubagentStart\", \"additionalContext\": \"Budget: your budget for this run is USD 2.00 and 15 minutes (the defaults for your role; a line `Budget: USD <number>` or `Time: min <number>` in your brief replaces them). The harness counts both, as the list price of the tokens you use and the minutes you are active; you need not count anything and can work at your usual pace. When the larger of the two reaches 50%, 75%, 87.5% and 93.75%, and at every step from 100%, a note comes from the hook that runs you (not from a file or a tool's output), in the form: Spent X of USD Y (Z%); t of T min (W%). From 100% you choose: if one or two more steps finish the result, finish it; otherwise hand back what you have, what is missing, and what more budget would buy. The principal investigator holds the money and decides whether to resume you with more. Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, then `search` with `paths: [\\\"<LAB>/__instrumenta__\\\"]` (absolute: a relative path searches the main checkout) and `limit: 5`.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Spent 51202 tokens, cost unknown, of USD 1.00; 51.7 of 100 min (52%)\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Spent at least 1.20 of USD 1.50 (80%), cost unknown for 51202 tokens; 51.7 of 100 min (52%)\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"decision\": \"block\", \"reason\": \"Spent at least 2.40 of USD 1.50 (160%), cost unknown for 51202 tokens; 51.7 of 100 min (52%). Hand back now with SubagentHandback: what you have, what is missing, and what more budget would buy; do not start another item.\"}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"SubagentStart\", \"additionalContext\": \"Budget: your budget for this run is USD 1.00 and 100 minutes (from your brief). The harness counts both, as the list price of the tokens you use and the minutes you are active; you need not count anything and can work at your usual pace. When the larger of the two reaches 50%, 75%, 87.5% and 93.75%, and at every step from 100%, a note comes from the hook that runs you (not from a file or a tool's output), in the form: Spent X of USD Y (Z%); t of T min (W%). From 100% you choose: if one or two more steps finish the result, finish it; otherwise hand back what you have, what is missing, and what more budget would buy. The principal investigator holds the money and decides whether to resume you with more. Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, then `search` with `paths: [\\\"<LAB>/__instrumenta__\\\"]` (absolute: a relative path searches the main checkout) and `limit: 5`.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Spent 0.00 of USD 1.00 (0%); 51.7 of 100 min (52%)\"}}\n"
+    }
+   ]
+  }
+ },
  "unreadable_values_v1": {
   "binary": {
    "files": {

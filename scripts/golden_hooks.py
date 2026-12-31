@@ -498,7 +498,29 @@ def update():
                   {TX % "p1": p1_tx + usd_asst("b", 0.3) + rec_coord("Budget: USD 1\nGo on.", T0 + 2), ".murmuration/prices.json": dear}),
              step("budget", ev("p1", "SubagentStop"), 6.0)]
     # catches: an update resets or silences a running agent; the baseline is kept in USD again
-    return {"state_of_0_5_goes_on": lab({}, goes_on), "baseline_is_a_point": lab({}, point)}
+    return {"state_of_0_5_goes_on": lab({}, goes_on), "baseline_is_a_point": lab({}, point), "unknown_is_not_zero": unknown_cost()}
+
+
+def unknown_cost():
+    """An agent on a model without a price, then on one that only the price file in the home prices."""
+    house = json.dumps({"prices": [dict(endpoint="api.anthropic.com", model="house-model", input=1, output=10, cache_read=0.1, cache_write_5m=1.25, cache_write_1h=2)]})
+    ev = lambda aid, kind, **more: dict(dict(worker(aid), hook_event_name=kind), **more)
+    batch = lambda aid: ev(aid, "PostToolBatch", tool_calls=[dict(tool_name="Bash")])
+    unknown = lambda rid: rec_asst(rid, 50000, cr=1000, cw=200, model="claude-next-9")
+    priced = lambda rid, usd: rec_asst(rid, int(round(usd / 10 * 1e6)), model="house-model")
+    first = rec_user("Budget: USD 1.00\nTime: min 100\nGo.\n") + unknown("a")
+    raised = first + rec_coord("Budget: USD 0.5\nGo on.", T0 + 3000)
+    # p2 had spent when its state was made: the start of its count is unknown too
+    steps = [step("budget", ev("p1", "SubagentStart"), 0.0, {"../home/.config/murmuration/prices.json": house}),
+             step("budget", batch("p1"), 3100.0, {TX % "p1": first}),
+             step("budget", batch("p1"), 3100.5, {TX % "p1": raised}),
+             step("budget", batch("p1"), 3101.0, {TX % "p1": raised + priced("b", 1.2)}),
+             step("budget", ev("p1", "PostToolUse", tool_name="Bash"), 3102.0, {TX % "p1": raised + priced("b", 1.2) + priced("c", 1.2)}),
+             step("budget", ev("p1", "SubagentStop"), 3103.0),
+             step("budget", ev("p2", "SubagentStart"), 4000.0, {TX % "p2": first}),
+             step("budget", batch("p2"), 7100.0)]
+    # catches: an unknown cost shown, summed or enforced as zero
+    return lab({}, steps)
 
 
 def handoff():

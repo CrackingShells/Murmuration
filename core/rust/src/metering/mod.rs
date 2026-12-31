@@ -51,10 +51,19 @@ pub(crate) struct Spend {
     /// with the output tokens as the transcript records them
     pub(crate) usd_recorded: Num,
     pub(crate) unpriced: i64,
+    /// the tokens of those requests
+    pub(crate) unpriced_tokens: i64,
+}
+
+impl Spend {
+    /// Whether `usd`, what is left of this spend after an offset, says nothing: nothing of it has a price.
+    pub(crate) fn is_unknown(&self, usd: Num) -> bool {
+        self.unpriced > 0 && usd.f() == 0.0
+    }
 }
 
 /// The figures of a request (`figures_of`).
-type Figures = (f64, f64, i64, i64);
+type Figures = (f64, f64, i64, i64, i64);
 
 /// What a transcript says so far.
 pub(crate) struct Usage {
@@ -94,7 +103,7 @@ impl Usage {
         });
         let figures: Vec<Figures> = turns.copied().chain(calls.map(|c| c.1)).collect();
         let usd = |of: fn(&Figures) -> f64| sum(&figures.iter().map(of).collect::<Vec<_>>());
-        Spend { usd: usd(|f| f.0), usd_recorded: usd(|f| f.1), unpriced: figures.iter().map(|f| f.3).sum() }
+        Spend { usd: usd(|f| f.0), usd_recorded: usd(|f| f.1), unpriced: figures.iter().map(|f| f.3).sum(), unpriced_tokens: figures.iter().fold(0, |n, f| n.saturating_add(f.4)) }
     }
 }
 
@@ -180,7 +189,7 @@ pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<
     let mut totals = Totals { models: BTreeMap::new(), unpriced: 0 };
     let mut costs: BTreeMap<Text, Vec<f64>> = BTreeMap::new();
     for (_, r) in &requests {
-        let (cost, _, live, unpriced) = figures_of(r, prices);
+        let (cost, _, live, unpriced, _) = figures_of(r, prices);
         let name = r.model.clone().unwrap_or_default();
         costs.entry(name.clone()).or_default().extend((unpriced == 0).then_some(cost));
         let m = totals.models.entry(name).or_default();

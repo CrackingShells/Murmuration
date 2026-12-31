@@ -1,6 +1,6 @@
 //! Reading a transcript: its records, the requests they stream, the coordinator's messages, the main thread's context size, and an agent's calls in the session's compaction log.
 
-use super::price::Prices;
+use super::price::{cache_write_5m, Prices};
 use super::resume::{crc32, identity, key_hash, Closed, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
 use super::{Pick, Picked, Skipped, Usage};
 use crate::hook::{self, opt_text, path_text};
@@ -507,12 +507,14 @@ pub(super) fn scan(path: &str, pick: Pick, endpoint: Option<&str>, calls: &[(Opt
     scan_resume(path, None, pick, endpoint, calls, prices).map(|(u, _)| u)
 }
 
-/// The figures of a request: cost, recorded cost, live, unpriced. A cost that is unknown adds nothing and is counted in `unpriced`.
-pub(super) fn figures_of(r: &Req, prices: &Prices) -> (f64, f64, i64, i64) {
+/// The figures of a request: cost, recorded cost, live, unpriced, unpriced tokens. A cost that is unknown adds nothing; its request and tokens are counted instead.
+pub(super) fn figures_of(r: &Req, prices: &Prices) -> (f64, f64, i64, i64, i64) {
     let cost = |out| prices.price(r, out).map(|c| c.usd);
     let (charged, recorded) = (cost(charged_output(r)), cost(r.out));
     let live = r.counts();
-    (charged.unwrap_or(0.0), recorded.unwrap_or(0.0), i64::from(live), i64::from(live && charged.is_none()))
+    let unpriced = live && charged.is_none();
+    let tokens = if unpriced { r.inp + charged_output(r) + r.cr + cache_write_5m(r) + r.cw1 } else { 0 };
+    (charged.unwrap_or(0.0), recorded.unwrap_or(0.0), i64::from(live), i64::from(unpriced), i64::try_from(tokens).unwrap_or(i64::MAX))
 }
 
 // ---- the main thread's context ----

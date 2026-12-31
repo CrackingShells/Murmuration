@@ -5,7 +5,7 @@
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
-use crate::metering::{agent_usage, context_size, replace, Agent, Prices, Start, Usage};
+use crate::metering::{agent_usage, context_size, replace, Agent, Prices, Spend, Start, Usage};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
@@ -380,20 +380,26 @@ fn pct(frac: f64) -> i128 {
     }
 }
 
-fn line(used: f64, b: f64, minutes: f64, t: f64) -> String {
-    format!("Spent {used:.2} of USD {b:.2} ({}%); {minutes:.1} of {} min ({}%)", pct(used / b), hook::fmt_g(t), pct(minutes / t))
+/// `used` is the priced part of the spend; `unknown` the tokens of the requests without a price, which it leaves out.
+fn line(used: f64, unknown: i64, b: f64, minutes: f64, t: f64) -> String {
+    let money = match unknown {
+        0 => format!("Spent {used:.2} of USD {b:.2} ({}%)", pct(used / b)),
+        _ if used > 0.0 => format!("Spent at least {used:.2} of USD {b:.2} ({}%), cost unknown for {unknown} tokens", pct(used / b)),
+        _ => format!("Spent {unknown} tokens, cost unknown, of USD {b:.2}"),
+    };
+    format!("{money}; {minutes:.1} of {} min ({}%)", hook::fmt_g(t), pct(minutes / t))
 }
 
-fn note_text(used: f64, b: f64, minutes: f64, t: f64, frac: f64) -> String {
-    line(used, b, minutes, t) + &if frac >= OVER_AT { format!(". {OVER_SENTENCE}") } else { String::new() }
+fn note_text(used: f64, unknown: i64, b: f64, minutes: f64, t: f64, frac: f64) -> String {
+    line(used, unknown, b, minutes, t) + &if frac >= OVER_AT { format!(". {OVER_SENTENCE}") } else { String::new() }
 }
 
-fn stop_text(used: f64, b: f64, minutes: f64, t: f64) -> String {
-    line(used, b, minutes, t) + ". Hand back now with SubagentHandback: what you have, what is missing, and what more budget would buy; do not start another item."
+fn stop_text(used: f64, unknown: i64, b: f64, minutes: f64, t: f64) -> String {
+    line(used, unknown, b, minutes, t) + ". Hand back now with SubagentHandback: what you have, what is missing, and what more budget would buy; do not start another item."
 }
 
-fn halt_text(used: f64, b: f64, minutes: f64, t: f64) -> String {
-    line(used, b, minutes, t) + ". The run ends here."
+fn halt_text(used: f64, unknown: i64, b: f64, minutes: f64, t: f64) -> String {
+    line(used, unknown, b, minutes, t) + ". The run ends here."
 }
 
 /// The path as it sits between the double quotes of a JSON string: backslash, quote and control characters escaped, other characters as they are.
@@ -831,6 +837,15 @@ fn less(usd: Num, offset: f64) -> Num {
     Num::F((usd.f() - offset).max(0.0))
 }
 
+/// A figure of the log: null where nothing of the spend has a price, never 0.
+fn figure_of(spend: &Spend, usd: Num, figure: Num) -> J {
+    if spend.is_unknown(usd) {
+        J::Null
+    } else {
+        J::N(figure.round(6))
+    }
+}
+
 // ---- the hook ----
 
 /// The hook's stdout (with its newline) or nothing. Writes state and log lines as a side effect.
@@ -952,8 +967,11 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
             if let Some(p) = &cands {
                 r.set("name_unconfirmed", J::B(true)).set("name_candidates", J::T(p.clone()));
             }
-            let before = seen.as_ref().map_or(Num::F(0.0), |s| s.since(Start::default()).usd);
-            r.set("resumed", J::B(seen.as_ref().is_some_and(|s| s.requests != 0))).set("base_usd", J::N(before.round(6)));
+            let before = seen.as_ref().map_or(J::N(Num::F(0.0)), |s| {
+                let spend = s.since(Start::default());
+                figure_of(&spend, spend.usd, spend.usd)
+            });
+            r.set("resumed", J::B(seen.as_ref().is_some_and(|s| s.requests != 0))).set("base_usd", before);
             log_line(root, &r)?;
             return Ok(Some(reply(&kind, &start_note(b, t, source, root))));
         }
@@ -1015,7 +1033,8 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
     let changed = new_from < seen.picked.len();
     for r in &seen.picked[new_from..] {
         let [usd, minutes] = raise_in(&r.text);
-        let used_at = less(seen.before(st.start, r).usd, st.offset);
+        let spent = seen.before(st.start, r);
+        let used_at = less(spent.usd, st.offset);
         let mins_at = active_at(&st, r.ts, now) / 60.0;
         let before = (st.b, st.t);
         if let Some(x) = usd {
@@ -1027,7 +1046,7 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         let mut rec = base_log.clone();
         rec.set("event", J::S("raise".into())).set("add_usd", usd.map_or(J::Null, J::F)).set("add_min", minutes.map_or(J::Null, J::F));
         rec.set("B_before", J::F(before.0)).set("T_before", J::F(before.1)).set("B", J::F(round(st.b, 6))).set("T", J::F(round(st.t, 6)));
-        rec.set("used_at", J::N(used_at.round(6))).set("minutes_at", J::F(round(mins_at, 4)));
+        rec.set("used_at", figure_of(&spent, used_at, used_at)).set("minutes_at", J::F(round(mins_at, 4)));
         log_line(root, &rec)?;
     }
     st.raises_done = seen.picked.len() as i64;
@@ -1041,9 +1060,9 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         st.k = due(frac);
     }
     let fields = |st: &St, rec: &mut Rec| {
-        rec.set("B", J::F(round(st.b, 6))).set("T", J::F(round(st.t, 6))).set("used", J::N(used.round(6)));
-        rec.set("used_recorded", J::N(less(spend.usd_recorded, st.offset_recorded).round(6)));
-        rec.set("frac", J::F(round(usd_frac, 4))).set("t_frac", J::F(round(t_frac, 4))).set("which", J::S(which.into())).set("basis", J::S(BASIS.into()));
+        rec.set("B", J::F(round(st.b, 6))).set("T", J::F(round(st.t, 6))).set("used", figure_of(&spend, used, used));
+        rec.set("used_recorded", figure_of(&spend, used, less(spend.usd_recorded, st.offset_recorded)));
+        rec.set("frac", if spend.is_unknown(used) { J::Null } else { J::F(round(usd_frac, 4)) }).set("t_frac", J::F(round(t_frac, 4))).set("which", J::S(which.into())).set("basis", J::S(BASIS.into()));
         rec.set("requests", J::I(seen.requests)).set("unpriced", J::I(spend.unpriced)).set("active_s", J::F(round(active_s(st, now), 1)));
     };
     // `fields` is read before last_seen changes and before a stop closes the run
@@ -1090,7 +1109,7 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         let mut rec = base_log.clone();
         rec.set("event", J::S("note".into())).set("over", J::B(frac >= OVER_AT));
         log_line(root, &with_fields(rec, &field_rec))?;
-        return Ok(Some(reply(&kind, &note_text(used.f(), st.b, mins, st.t, frac))));
+        return Ok(Some(reply(&kind, &note_text(used.f(), spend.unpriced_tokens, st.b, mins, st.t, frac))));
     }
     if kind == "PostToolUse" && ev.tool_name.as_deref() != Some("SubagentHandback") && frac >= HARD_AT && st.ceil_req != seen.requests {
         st.ceil_req = seen.requests;
@@ -1101,9 +1120,9 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         rec.set("event", J::S(if halt { "halt" } else { "stop" }.into())).set("n", J::I(st.stops));
         log_line(root, &with_fields(rec, &field_rec))?;
         if halt {
-            return Ok(Some(format!("{{\"continue\": false, \"stopReason\": {}}}", jstr(&halt_text(used.f(), st.b, mins, st.t)))));
+            return Ok(Some(format!("{{\"continue\": false, \"stopReason\": {}}}", jstr(&halt_text(used.f(), spend.unpriced_tokens, st.b, mins, st.t)))));
         }
-        return Ok(Some(format!("{{\"decision\": \"block\", \"reason\": {}}}", jstr(&stop_text(used.f(), st.b, mins, st.t)))));
+        return Ok(Some(format!("{{\"decision\": \"block\", \"reason\": {}}}", jstr(&stop_text(used.f(), spend.unpriced_tokens, st.b, mins, st.t)))));
     }
     save_state(root, aid, &st)?;
     Ok(None)
