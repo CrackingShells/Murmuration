@@ -106,6 +106,8 @@ principal investigator decides whether to resume it with a raise. From 150% the 
 hand back. The figures are in `__statera__/harness.jsonl`.
 While some requests have no known price, the note reads `Spent at least X of USD Y (Z%), cost unknown
 for N tokens; ...`, or `Spent N tokens, cost unknown, of USD Y; ...` when none has one.
+A worker's context compactions count as spend from Claude Code 2.1.345 on; earlier versions do not
+record them.
 
 Each worker's final report is also saved verbatim under `__statera__/handbacks/`. That copy is kept
 for you and the principal investigator to recover from; it is never fed back to agents. An explorer

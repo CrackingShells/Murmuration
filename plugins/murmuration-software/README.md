@@ -60,6 +60,8 @@ Each implementer, reviewer and scout has a budget in USD and in minutes. Hooks s
 USD Y (Z%); t of T min (W%)` as it spends.
 While some requests have no known price, the note reads `Spent at least X of USD Y (Z%), cost unknown
 for N tokens; ...`, or `Spent N tokens, cost unknown, of USD Y; ...` when none has one.
+A worker's context compactions count as spend from Claude Code 2.1.345 on; earlier versions do not
+record them.
 
 ### Prices
 
