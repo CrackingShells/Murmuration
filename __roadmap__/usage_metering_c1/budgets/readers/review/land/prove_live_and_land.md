@@ -24,7 +24,24 @@ Result 1: done on macOS, on `9124330`; the merge `0e0fecd` has the same tree out
 **Implementation Logic**:
 Confirm, development copy of the plugin, small session in a scratch lab: nested agents and one compaction. A one-off script that shares no code with the hook counts transcripts and compaction log; both read the same finished files, so the match is exact. The accepted 1 % applies only to Claude Code's own totals. A model without a price shows tokens and "cost unknown" in budget note, status and ledger.
 
-Result 2: pending.
+Result 2: done on macOS, all agents on Haiku, with the binary of `0e0fecd`; one defect found, fixed in `ceb5e19` and confirmed live with that build. One agent of each session was continued, one was nested and compacted four times.
+
+| Session | Agent | Requests, own count and query | USD, own count and query |
+|:--|:--|:--|:--|
+| 2.1.316 | reader, continued | 4, 4 | 0.003204, 0.003229 |
+| | lead | 3, 3 | 0.004046, 0.004094 |
+| | nested | 15, 15 | 0.029200, 0.029261 |
+| 2.1.358 | reader, continued | 5, 5 | 0.003965, 0.004076 |
+| | lead | 3, 3 | 0.004149, 0.004209 |
+| | nested, with its 4 compaction calls | 19, 19 | 0.040368, 0.040477 |
+
+- Input and cache tokens agree exactly, request by request. The whole difference is the output estimate, which the design charges where it is above the recorded count. The query gives the same read-only, writing, read-only again and with the transcripts gone.
+- Claude Code's total on 2.1.358: 0.054129; own count of all threads the same; query plus main thread 0.054408 (+0.5 %). On 2.1.316 the own count is 19.5 % below the total: that host writes no compaction log. Hosts before 2.1.345 practically never do (local transcripts), which is now a stated limit.
+- Three budget notes in the 2.1.358 session lacked exactly the newest request (about USD 0.002). It fits the late transcript write; the cause was not proven.
+- Unknown price (Haiku 4.5, not in the shipped table, no gateway): notes read `Spent 28619 tokens, cost unknown, of USD 0.01; 0.7 of 1 min (75%)`. `harness.jsonl`, `usage` and `status` give null for the USD with the tokens beside it. The ledger close gives `actual_usd` null and "not wholly known: no verdict and no drift notice". The time limit stopped an agent at 200 % after one long call; the stop after a row of short calls was not seen, agents handed back before.
+- Defect: the record file's first line kept `parent` null, because the host writes `.meta.json` after the hook's first call. Fixed: completed at the first read of the transcript, 2 to 3 s later in the live run. Guard G1 extended, seen failing without the fix.
+- Agents below `subagents/workflows/` name their transcript only at the stop. Counted correctly then; now a stated limit, as in 0.5.0.
+- Not shown: a compaction of the main thread, which C1 does not count for an agent; this step on Windows.
 **Deliverables**: this file, results above
 **Consistency Checks**: `! grep -q '^Result 2: pending' __roadmap__/usage_metering_c1/budgets/readers/review/land/prove_live_and_land.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): record the live count`
