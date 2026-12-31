@@ -275,13 +275,15 @@ fn read_states(lab: &Lab, harness: &Path) -> BTreeMap<String, Option<Limits>> {
     states
 }
 
-/// The record files of each agent, by session.
-fn record_files(harness: &Path) -> BTreeMap<String, Vec<String>> {
+/// The record files of each agent, by session. A session folder that is a symlink or no folder is skipped and counted.
+fn record_files(lab: &Lab, harness: &Path) -> BTreeMap<String, Vec<String>> {
     let usage = harness.join("usage");
     let mut files: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for session in names(&usage) {
         let dir = usage.join(&session);
         if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            // a hidden file is the system's, no session
+            lab.skipped.set(lab.skipped.get() + u32::from(!session.starts_with('.')));
             continue;
         }
         for name in names(&dir) {
@@ -350,7 +352,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
     let mut log = read_log(&lab, &dir.join(LOG), since)?;
     let registry = read_registry(&lab, &dir.join("agents.jsonl"));
     let mut states = read_states(&lab, &harness);
-    let mut records = record_files(&harness);
+    let mut records = record_files(&lab, &harness);
 
     let mut ids: BTreeSet<&String> = log.keys().chain(states.keys()).chain(records.keys()).collect();
     // the registry only names what these list, so no path is made of an id the hook would refuse

@@ -19,7 +19,7 @@
   "rust/src/registry.rs": "1695eba3820cc2df1bff396058dcc5778ae7338d382e6e01186e744ffce0f6cc",
   "rust/src/tables.rs": "18cf858030137929d7c82c74de7a13afff7dc10beb0cdf1d104162874c45893e",
   "rust/src/text.rs": "ed54324e884b9a35e877e6bcec9a6fe9fc37a9dd23a970a83d62d8df032c6d64",
-  "rust/src/usage.rs": "3dc465442dc41b3a9bb1ffaed89dd1651a71b7002f7f5731f833ef5378e1b230",
+  "rust/src/usage.rs": "bcc194a0102686f9874fcadfe2dececa75db6d8525ae3d318e6ca29eaabb8345",
   "scripts/build_manifest.py": "4bdd03dee3288886a6318c545159308fb1fc7cc9a6ebe92c07f2d2f2f2fc84e2",
   "scripts/check_text_io.py": "7d4b24683031c85ac4e3e9bc51bf6d7f37fa1976534ea79818bf1b22b6c394d8",
   "scripts/cost_model/__init__.py": "03170058e769942ad59ef68b9eba89ec3e164c3c93689f7caa55ee5e489bee48",
