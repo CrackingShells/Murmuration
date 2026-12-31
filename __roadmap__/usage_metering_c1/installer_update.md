@@ -22,6 +22,8 @@ Reuses `untried`, `put_binary`, `install`. Guard G6, extending the self-test: do
 **Consistency Checks**: `python3 -I plugins/murmuration-research/scripts/install_binary.py --selftest` and `python3 -I scripts/vendor_core.py --check` (expected: PASS)
 **Commit**: `feat(install): install a newer shipped binary at the next prompt`
 
+Result 1: done. G6 failed on both injected bugs ("0.10.0 is above 0.9.0"; "a refused version is tried and told once"). Run once with the 0.5.0 package and test packages 0.6.0 and 0.7.0 (corrupted) on macOS: the prompt installs 0.6.0 and repairs what a 0.5.0 session start puts back; 0.7.0 is told once and the binary in place stays; with MURMURATION_EXE nothing changes. Nothing to do at a prompt, 20 alternating runs each, load average 33: median 59 ms before, 51 ms after (no measurable difference). Limit: once a version is refused, a session with an older one does not repair a 0.5.0 binary before its own session start, which keeps each refused version from being retried at every prompt.
+
 ## Step 2: Free the self-test from the user's setup
 **Goal**: A gateway or an own price file cannot make the installer refuse a good binary.
 **Implementation Logic**:
@@ -31,6 +33,8 @@ Guard G6 also covers: budgets off behind a gateway. Injected bug: the environmen
 **Deliverables**: `core/python/install_binary.py` (`hook_selftest`, self-test)
 **Consistency Checks**: `python3 -I plugins/murmuration-research/scripts/install_binary.py --selftest` and `python3 -I scripts/vendor_core.py --check` (expected: PASS)
 **Commit**: `fix(install): run the binary's self-test without the user's endpoint and prices`
+
+Result 2: done. G6 failed with the environment passed on as it is. A binary built from these sources passes the self-test under the new environment, also with an empty PATH, so no step needs a Python that a changed HOME could break.
 
 ## Step 3: Prove the update in a running session
 **Goal**: The rule works in the real host, before anything is built on it.
