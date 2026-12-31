@@ -5,12 +5,12 @@
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
-use crate::metering::{agent_usage, context_size, replace, Agent, Prices, Spend, Start, Usage};
+use crate::metering::{agent_usage, context_size, plain_open, replace, Agent, Prices, Spend, Start, Usage};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const SCHEDULE: [f64; 4] = [0.5, 0.75, 0.875, 0.9375];
 const OVER_AT: f64 = 1.0;
@@ -584,7 +584,7 @@ fn bind(ev: &Ev, root: &str) -> io::Result<()> {
 }
 
 /// An agent id that can be a file name: letters, digits, `_` and `-`.
-fn safe_id(id: &str) -> bool {
+pub(crate) fn safe_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
@@ -853,6 +853,13 @@ fn figure_of(spend: &Spend, usd: Num, figure: Num) -> J {
 
 // ---- the hook ----
 
+/// The lock of an agent's files, held by the hook and by a query that writes. Its file is never emptied, and a symlink or a FIFO in its place is refused.
+pub(crate) fn lock_agent(harness: &Path, aid: &str) -> io::Result<File> {
+    let lock = plain_open(&harness.join(format!("{aid}.lock")), true, true)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 /// The hook's stdout (with its newline) or nothing. Writes state and log lines as a side effect.
 pub(crate) fn run(v: &Value) -> io::Result<Option<String>> {
     let Value::Obj(_) = v else {
@@ -884,8 +891,7 @@ pub(crate) fn run(v: &Value) -> io::Result<Option<String>> {
     };
     let aid = text::string(ev.agent_id.as_deref().unwrap_or_default());
     let dir = harness_dir(&root)?;
-    let lock = File::create(dir.join(format!("{aid}.lock")))?;
-    lock.lock()?;
+    let lock = lock_agent(&dir, &aid)?;
     let out = handle_locked(&ev, &root, &role, &aid, now);
     drop(lock);
     out.map(|o| o.map(|s| s + "\n"))

@@ -14,7 +14,6 @@ use crate::on_big_stack;
 use crate::text::{self, text, Text};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -292,8 +291,8 @@ fn record_files(harness: &Path) -> BTreeMap<String, Vec<String>> {
 /// An agent's requests in every session that records it, each id once over the store (`seen`); whether a record file was read, and whether those requests are all of them.
 fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, bool) {
     let (mut out, mut any, mut all) = (Vec::new(), false, true);
-    // the hook's lock of this agent, held while its files are brought up to date
-    let lock = write.then(|| File::create(harness.join(format!("{aid}.lock"))).and_then(|f| f.lock().map(|()| f)).ok()).flatten();
+    // the hook's lock of this agent, held while its files are brought up to date; without it nothing is written
+    let lock = (write && !sessions.is_empty()).then(|| budget::lock_agent(harness, aid).ok()).flatten();
     for session in sessions {
         let records = harness.join("usage").join(session).join(format!("{aid}.jsonl"));
         if !plain_file(&records) {
@@ -333,7 +332,13 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
     let mut states = read_states(&lab, &harness);
     let mut records = record_files(&harness);
 
-    let ids: BTreeSet<&String> = log.keys().chain(states.keys()).chain(records.keys()).collect();
+    let mut ids: BTreeSet<&String> = log.keys().chain(states.keys()).chain(records.keys()).collect();
+    // the registry only names what these list, so no path is made of an id the hook would refuse
+    ids.retain(|a| {
+        let safe = budget::safe_id(a);
+        lab.skipped.set(lab.skipped.get() + u32::from(!safe));
+        safe
+    });
     let mut ids: Vec<(Option<i64>, String)> = ids.into_iter().map(|a| (log.get(a).and_then(|l| l.first.as_ref()).map(|f| f.0), a.clone())).collect();
     ids.retain(|(first, _)| since.is_none() || first.is_some());
     ids.sort();
@@ -448,6 +453,8 @@ mod tests {
             event("e5", "start", 2, r#","base_usd":0.0"#), event("e5", "end", 3, r#","used":1.0"#), event("e5", "start", 15, ""), event("e5", "end", 16, r#","used":1.25"#),
             event("e5", "start", 18, r#","base_usd":0.0"#), event("e5", "end", 19, r#","used":0.5"#), event("e5", "named", 20, ""), event("e5", "leaf_report_unchecked", 20, ""),
             event("f6", "start", 21, ""), event("g7", "start", 22, ""),
+            // an id that is no file name: no agent, and no path is made of it
+            event("../../escape", "start", 23, ""),
         ]);
         let seconds = |min: u32| hook::parse_iso(&at(min)).ok().flatten().unwrap() / 1_000_000;
         let record = |id: &str, min: u32, input: u32| format!(r#"{{"v":1,"request":"{id}","ts":{}.0,"endpoint":"h","model":"m","input":{input},"output":1,"output_estimate":0}}"#, seconds(min) + 1);
@@ -471,9 +478,17 @@ mod tests {
         let (head, transcript) = header("g7");
         put(usage.join("s1").join("g7.jsonl"), &[head]);
         put(transcript, &[]);
+        // a query that writes takes an agent's lock: what stands beside the store, or behind a symlinked lock, stays as it is
+        let victims = [tmp.join("lab").join("escape.lock"), tmp.join("victim")];
+        victims.iter().for_each(|v| put(v.clone(), &["keep".to_string()]));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&victims[1], store.join(HARNESS).join("g7.lock")).unwrap();
 
         let out = json::loads(&of_store(&store.to_string_lossy(), Some(&at(9)), false).unwrap()).unwrap();
+        of_store(&store.to_string_lossy(), Some(&at(9)), true).unwrap();
+        let after = victims.map(|v| std::fs::read_to_string(v).unwrap());
         let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(after, ["keep\n", "keep\n"]);
         let Some(Value::Arr(agents)) = out.get("agents") else { panic!("no agents") };
         let seen: Vec<String> = agents
             .iter()
