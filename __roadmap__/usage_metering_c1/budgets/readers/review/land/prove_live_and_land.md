@@ -5,8 +5,8 @@
 - [x] No review finding is open
 - [x] The timing method of `token_records` step 2 is written down
 **Success Gates**:
-- ⬜ `[static]` Each step below has its result noted, and a gate is marked as met only once it has happened
-- ⬜ `[static]` Worktrees, Cargo targets, test packages and scratch data of this campaign are removed, also on the Windows host
+- ✅ `[static]` Each step below has its result noted, and a gate is marked as met only once it has happened
+- ✅ `[static]` Worktrees, Cargo targets, test packages and scratch data of this campaign are removed, also on the Windows host
 **References**: [R03 §6](../../../../../../__reports__/usage_metering/03-design_release_c_v0.md) — the contract
 
 ## Step 1: Run all automated checks
@@ -14,7 +14,7 @@
 **Implementation Logic**:
 Confirm (existing): cargo tests, goldens, vendor check, the self-test of each changed Python script, both e2e scripts with `MURMURATION_EXE` on the local build, and commitizen on `origin/main..HEAD`.
 
-Result 1: done on macOS, on `9124330`; the merge `0e0fecd` has the same tree outside the roadmap. All exit 0: 18 cargo tests, release build, goldens, vendor check, self-tests of `ledger.py`, `mcp_server.py` and `install_binary.py` in both plugins and of `lab_status.py`, `e2e_handoff.py`, `e2e_family.py` with the local build, commitizen on `origin/main..HEAD`. `core/python/` without `install_binary.py` has 9536 lines, below the 9677 it started from. Clippy, which CI does not run, reports five errors, all already on `origin/main`. Not run: CI itself, and the suite on Windows and Linux.
+Result 1: done on macOS, on `9124330`; the merge `0e0fecd` has the same tree outside the roadmap. All exit 0: 18 cargo tests, release build, goldens, vendor check, self-tests of `ledger.py`, `mcp_server.py` and `install_binary.py` in both plugins and of `lab_status.py`, `e2e_handoff.py`, `e2e_family.py` with the local build, commitizen on `origin/main..HEAD`. `core/python/` without `install_binary.py` has 9536 lines, below the 9677 it started from. Clippy, which CI does not run, reports five errors, all already on `origin/main`. Run again on `8a5e207`, the tip with the `parent` fix, the notes and the hand-over: all pass, 9536 lines. Not run: CI itself, and the suite on Windows and Linux.
 **Deliverables**: this file, results above
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` and `python3 -I scripts/vendor_core.py --check` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): record the full automated checks`

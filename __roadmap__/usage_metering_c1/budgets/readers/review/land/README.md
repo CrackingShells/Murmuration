@@ -13,16 +13,16 @@ Each condition of the campaign has evidence or is reported as open.
 
 ## Pre-conditions
 - [x] Both reviews are closed
-- [ ] Test packages for macOS and Windows are built from the reviewed tip
+- [x] Test packages for macOS and Windows are built from the reviewed tip
 
 ## Success Gates
-- ⬜ `[static]` The evidence table in the leaf covers every campaign gate
-- ⬜ `[static]` Nothing is pushed; push, pull request and merge each wait for Eliott
+- ✅ `[static]` The evidence table in the leaf covers every campaign gate
+- ✅ `[static]` Nothing is pushed; push, pull request and merge each wait for Eliott
 
 ## Status
 ```mermaid
 graph TD
-    prove_live_and_land[Prove live, prepare the pull request]:::inprogress
+    prove_live_and_land[Prove live, prepare the pull request]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -33,7 +33,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `prove_live_and_land.md` | 📄 Leaf Task | 🔄 In Progress |
+| `prove_live_and_land.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

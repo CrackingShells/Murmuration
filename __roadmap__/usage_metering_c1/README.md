@@ -16,14 +16,14 @@ Every budgeted agent's requests are stored as tokens, every cost is derived from
 - [x] Release B is out as 0.5.0
 
 ## Success Gates
-- ⬜ `[run]` `cargo test --manifest-path core/rust/Cargo.toml`, `python3 -I scripts/golden_hooks.py --check`, `python3 -I scripts/vendor_core.py --check`, the `--selftest` of each changed Python script, `scripts/e2e_handoff.py` and `scripts/e2e_family.py` pass
-- ⬜ `[behavioral]` A live session with nested agents and one compaction equals an independent count of its transcripts and compaction log
-- ⬜ `[behavioral]` A model without a price shows tokens and "cost unknown" in the budget note, status and ledger
-- ⬜ `[behavioral]` An agent started under 0.5.0 keeps its limits, raises and spend after the update
-- ⬜ `[behavioral]` An update from 0.5.0 inside a running session leaves budgets and the git guard on, on macOS and on Windows
-- ⬜ `[run]` The budget hook's median time is not above 0.5.0 by more than 20 % and more than 2 ms, cold and resumed
-- ⬜ `[run]` The Python files under `core/python/`, without `install_binary.py`, have fewer lines than the 9677 at `db11949`
-- ⬜ `[static]` Both reviews are closed, and a pull request title and body are written. Nothing is pushed
+- ✅ `[run]` `cargo test --manifest-path core/rust/Cargo.toml`, `python3 -I scripts/golden_hooks.py --check`, `python3 -I scripts/vendor_core.py --check`, the `--selftest` of each changed Python script, `scripts/e2e_handoff.py` and `scripts/e2e_family.py` pass
+- ✅ `[behavioral]` A live session with nested agents and one compaction equals an independent count of its transcripts and compaction log
+- ✅ `[behavioral]` A model without a price shows tokens and "cost unknown" in the budget note, status and ledger
+- ✅ `[behavioral]` An agent started under 0.5.0 keeps its limits, raises and spend after the update
+- ✅ `[behavioral]` An update from 0.5.0 inside a running session leaves budgets and the git guard on, on macOS and on Windows
+- ✅ `[run]` The budget hook's median time is not above 0.5.0 by more than 20 % and more than 2 ms, cold and resumed
+- ✅ `[run]` The Python files under `core/python/`, without `install_binary.py`, have fewer lines than the 9677 at `db11949`
+- ✅ `[static]` Both reviews are closed, and a pull request title and body are written. Nothing is pushed
 
 ## Gotchas
 - Three roles of a check. **Probe**: before implementation, to learn. **Confirm**: right after, to show the step worked. Both run once; the result is noted in the leaf and the code is deleted, never committed. **Guard**: stays in the suite, names one future mistake, was seen failing on an injected bug. Existing checks that are only run again are marked existing. A check without a role is a defect.
@@ -39,7 +39,7 @@ Every budgeted agent's requests are stored as tokens, every cost is derived from
 graph TD
     token_records[Token records per request]:::done
     installer_update[A newer binary installs at the next prompt]:::done
-    budgets[Budgets on tokens and dated prices]:::inprogress
+    budgets[Budgets on tokens and dated prices]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -52,7 +52,7 @@ graph TD
 |:-----|:-----|:-------|
 | `token_records.md` | 📄 Leaf Task | ✅ Done |
 | `installer_update.md` | 📄 Leaf Task | ✅ Done |
-| `budgets/` | 📁 Directory | 🔄 In Progress |
+| `budgets/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

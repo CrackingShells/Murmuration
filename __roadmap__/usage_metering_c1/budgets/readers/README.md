@@ -22,7 +22,7 @@ Status and ledger read usage from `murmuration usage` and nowhere else.
 ```mermaid
 graph TD
     usage_and_readers[murmuration usage, status and ledger]:::done
-    review[Reviews]:::inprogress
+    review[Reviews]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -34,7 +34,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `usage_and_readers.md` | 📄 Leaf Task | ✅ Done |
-| `review/` | 📁 Directory | 🔄 In Progress |
+| `review/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

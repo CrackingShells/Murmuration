@@ -26,7 +26,7 @@ No open finding on counts, stored formats, duplication or hook work.
 graph TD
     review_counting_and_state[Attack counts and stored formats]:::done
     review_reuse_and_cost[Attack duplication, leftovers and hook work]:::done
-    land[Proof and landing]:::inprogress
+    land[Proof and landing]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -39,7 +39,7 @@ graph TD
 |:-----|:-----|:-------|
 | `review_counting_and_state.md` | 📄 Leaf Task | ✅ Done |
 | `review_reuse_and_cost.md` | 📄 Leaf Task | ✅ Done |
-| `land/` | 📁 Directory | 🔄 In Progress |
+| `land/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
