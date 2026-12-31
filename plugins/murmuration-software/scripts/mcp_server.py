@@ -447,6 +447,7 @@ def serve(rfile, wfile, ctx, tools=None):
 # ---- selftest ----
 
 def selftest():
+    import build_manifest
     import copy
     import io
     import shutil
@@ -491,7 +492,8 @@ def selftest():
         put(os.path.join(plug, "profile.json"), json.dumps(prof))
         put(os.path.join(proj, ".murmuration", "policy.json"), json.dumps({"policy": {"lambda": src(value=5)}}))
         harness = os.path.join(proj, "__demo__", ".harness")
-        put(os.path.join(harness, "a1.json"), json.dumps({"role": "worker", "B": 2.0, "T": 15.0, "acc": 61.5, "run_open": False}))
+        keys = ("role", "B", "T", "base", "base_recorded", "acc", "run_start", "run_open", "last_seen", "k", "raises_done", "stops", "ceil_req", "brief_read", "warned")   # a whole state of 0.5.0, in its order
+        put(os.path.join(harness, "a1.json"), json.dumps(dict(dict.fromkeys(keys, 0), role="worker", B=2.0, T=15.0, acc=61.5, run_start=0.0, last_seen=0.0, run_open=False, brief_read=True, warned=False)))
         put(os.path.join(harness, "a2.json"), "{broken")
         put(os.path.join(harness, "a1.scan.json"), json.dumps({"off": 7, "pad": "x" * (1 << 17)}))   # the budget hook's scan file beside the state: over the state cap, and no agent of its own
         put(os.path.join(harness, "a1.lock"), "")
@@ -544,10 +546,11 @@ def selftest():
             lab_fifo, lab_dir, lab_esc = lab_in("lab_fifo"), lab_in("lab_dir"), lab_in("lab_esc")
             os.mkfifo(os.path.join(lab_fifo, "__demo__", "harness.jsonl"))
             os.makedirs(os.path.join(lab_dir, "__demo__", ".harness", "x.json"))
-            os.symlink(outside, os.path.join(lab_esc, "__demo__", ".harness", "evil.json"))
+            os.symlink(outside, os.path.join(lab_dir, "__demo__", ".harness", "evil.json"))
             os.symlink(os.path.join(tmp, "outside.jsonl"), os.path.join(lab_esc, "__demo__", "harness.jsonl"))
         before = tree()
-        env = {"PATH": os.environ.get("PATH", ""), "CLAUDE_PLUGIN_ROOT": plug, "CLAUDE_PROJECT_DIR": proj, "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
+        env = {"PATH": os.environ.get("PATH", ""), "CLAUDE_PLUGIN_ROOT": plug, "CLAUDE_PROJECT_DIR": proj, "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+               "MURMURATION_EXE": build_manifest.host_binary(build_manifest.PLUGIN_ROOT), "HOME": tmp}
 
         def session(lines, env=env, script=None):
             """Run the server as a child over pipes: every line in, EOF, then every line out. Returns (replies, returncode, stderr)."""
@@ -593,8 +596,12 @@ def selftest():
         ok(all(t["inputSchema"]["type"] == "object" and t["description"] for t in by[2]["result"]["tools"]), "each listed tool has a description and an object schema")
         st = by[3]["result"]["structuredContent"]
         ok(by[3]["result"]["content"][0]["type"] == "text" and not by[3]["result"].get("isError"), "tools/call status answers")
-        ok(st["agents"][0]["agent_id"] == "a1" and st["agents"][0]["spent_usd"] == 0.5 and st["agents"][0]["budget_usd"] == 2.0 and st["agents"][0]["role"] == "worker"
-           and st["total_spent_usd"] == 0.5 and st["overridden"] == {"lambda": "selftest 2026-12-17"} and len(st["agents"]) == 1, "status: spend per agent from the hook's state and log, and the overridden keys")
+        a1 = st["agents"][0]
+        ok(len(st["agents"]) == 1 and (a1["agent_id"], a1["role"], a1["usd"], a1["limit_usd"], a1["fraction"], a1["tokens"], a1["cost_from"]) == ("a1", "worker", 0.5, 2.0, 0.25, None, "harness.jsonl")
+           and st["totals"]["usd"] == 0.5 and st["totals"]["agents_without_tokens"] == 1 and st["overridden"] == {"lambda": "selftest 2026-12-17"}, "status: each agent as the query answers it, and the overridden keys")
+        gone, _, _ = session([hello, up, call(2, "status")], env=dict(env, MURMURATION_EXE=os.path.join(tmp, "none")))
+        none = gone[1]["result"]["structuredContent"]
+        ok(none["agents"] is None and "totals" not in none and none["unavailable"], "status without the binary says it has no figures: nothing reads as nothing spent")
         po = by[4]["result"]["structuredContent"]
         ok(po["policy"]["lambda"]["value"] == 5 and po["policy"]["cost_model"]["value"] == "cache_rule_v0" and po["overridden"] == {"lambda": "selftest 2026-12-17"}, "policy_show: the merged policy with sources")
         rl = by[30]["result"]["structuredContent"]
@@ -747,12 +754,14 @@ def selftest():
             r, code, _ = session([hello, up, call(2, "policy_show"), req(3, "ping")], env=dict(env, CLAUDE_PROJECT_DIR=pj))
             ok(code == 0 and r[1]["result"]["isError"] and r[2]["result"] == {}, "an override that is %s is a tool error, not a hang or a crash" % what)
         if special:
-            for what, pj in (("a FIFO as the log", lab_fifo), ("a directory as a state file", lab_dir)):
-                r, code, _ = session([hello, up, call(2, "status"), req(3, "ping")], env=dict(env, CLAUDE_PROJECT_DIR=pj))
-                ok(code == 0 and r[1]["result"]["isError"] and "regular file" in r[1]["result"]["content"][0]["text"] and r[2]["result"] == {}, "status with %s is a tool error" % what)
+            r, code, _ = session([hello, up, call(2, "status"), req(3, "ping")], env=dict(env, CLAUDE_PROJECT_DIR=lab_fifo))
+            st = r[1]["result"]["structuredContent"]
+            ok(code == 0 and st["agents"] is None and "regular file" in st["unavailable"] and r[2]["result"] == {}, "status with a FIFO as the log says it has no figures")
+            r, code, _ = session([hello, up, call(2, "status")], env=dict(env, CLAUDE_PROJECT_DIR=lab_dir))
+            ok(code == 0 and r[1]["result"]["structuredContent"]["skipped_files"] == 2, "a directory and a symlink out of the lab as state files are left out and counted")
             r, code, _ = session([hello, up, call(2, "status")], env=dict(env, CLAUDE_PROJECT_DIR=lab_esc))
             st = r[1]["result"]["structuredContent"]
-            ok(st["agents"] == [] and st["skipped_outside_lab"] == 2, "a state file and a log whose realpath leaves the lab are not read")
+            ok(st["agents"] is None and "outside the lab" in st["unavailable"], "a log whose realpath leaves the lab is not read, and status says it has no figures")
 
         # the project root from the client's roots
         from urllib.parse import quote

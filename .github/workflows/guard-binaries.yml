@@ -502,7 +502,7 @@ jobs:
           set -euo pipefail
           for plugin in $(python3 -I .github/scripts/ci_plugins.py | tr -d '\r'); do
             export MURMURATION_EXE="$GITHUB_WORKSPACE/$plugin/bin/$TARGET/murmuration.exe"
-            for s in user_words lab_init lab_status profile handback resume_brief build_manifest; do
+            for s in user_words lab_init lab_status profile handback resume_brief build_manifest ledger mcp_server; do
               # lab_init and lab_status belong to the plugins that have a lab
               [ -f "$plugin/scripts/$s.py" ] || continue
               start=$SECONDS

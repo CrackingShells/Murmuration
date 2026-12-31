@@ -14,6 +14,7 @@ Everything lives under one temporary root (TMPDIR) removed at the end; the plugi
 Exit 0 when every check passes.
 """
 import hashlib
+import datetime
 import json
 import os
 import re
@@ -458,7 +459,7 @@ def check_software_loop(tmp):
     hook(soft, data, "budget", ev, repo)
     tx = os.path.join(repo, ".sessions", "s2", "subagents", "agent-w1.jsonl")
     with open(tx, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(gh.usd_asst("q1", 4.0))
+        fh.write(timed(gh.usd_asst("q1", 4.0)))
     hook(soft, data, "budget", dict(ev, hook_event_name="SubagentStop"), repo)
     _, _, (closed_rec, shown) = mcp(soft, repo, [("ledger_close", dict(level="e2e-l1", agents=["w1"])), ("status", {})])
     check(pred.get("recorded") and not closed_rec.get("isError") and closed_rec.get("inside") is False and closed_rec.get("drift"),
@@ -469,6 +470,11 @@ def check_software_loop(tmp):
     # the hand-off scorer's own harness (a toy project of its own, the mutation checks included)
     done = subprocess.run([sys.executable, "-I", os.path.join(REPO, "scripts", "e2e_handoff.py")], capture_output=True, text=True, encoding="utf-8", env=env_for(soft))
     check(done.returncode == 0, "scripts/e2e_handoff.py passes (%s)" % (done.stdout.strip().splitlines() or ["no output"])[-1], done.stdout[-500:] + done.stderr[-300:])
+
+
+def timed(line):
+    """A transcript line stamped now, as the host writes it: a request without a time is in no level's window."""
+    return json.dumps(dict(json.loads(line), timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds"))) + "\n"
 
 
 def check_resumed_spend(tmp):
@@ -489,7 +495,7 @@ def check_resumed_spend(tmp):
             ev = subagent_start(soft, data, repo, "w1", "murmuration-software:implementer", "implementer-w1")
         hook(soft, data, "budget", ev, repo)
         with open(os.path.join(repo, ".sessions", "s1", "subagents", "agent-w1.jsonl"), "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(gh.usd_asst(rid, usd))
+            fh.write(timed(gh.usd_asst(rid, usd)))
         hook(soft, data, "budget", dict(ev, hook_event_name="SubagentStop"), repo)
         hook(soft, data, "handback", dict(ev, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={}), repo)
 

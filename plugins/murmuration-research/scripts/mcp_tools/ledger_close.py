@@ -5,10 +5,10 @@ from mcp_tools import ledger_predict
 
 TOOL = {
     "name": "ledger_close",
-    "title": "Close a level against the spend state",
-    "description": "Close a predicted level: the actual USD per agent from the spend state (the agents that started after the prediction, or the ids in `agents`), the ratio to the prediction, and whether it lies inside the interval "
+    "title": "Close a level on its actual cost",
+    "description": "Close a predicted level: tokens and USD per agent from `murmuration usage` (the agents that started after the prediction, or the ids in `agents`), the ratio to the prediction, and whether it lies inside the interval "
                    "(edges inclusive). Outside it raises a drift notice (the model, the parameter with the largest share of the miss, re-measure or swap `policy.cost_model`) filed where the profile says: a puzzle in a research lab, "
-                   "the notice in the close record, `status` and the resume brief otherwise. The verdict compares the agents a predicted session matches; spend of other agents is `unpredicted_usd`, reported apart. The lead's own session is not tracked and is listed in `excluded`. Predicted agents that never ran are `missing_agents` and agents still running are `partial_agents`; both make the actual a lower bound. When the cost model changed since the prediction, the verdict stands but nothing is attributed. A level closes once. "
+                   "the notice in the close record, `status` and the resume brief otherwise. The verdict compares the agents a predicted session matches; spend of other agents is `unpredicted_usd`, reported apart. The lead's own session is not tracked and is listed in `excluded`. Predicted agents that never ran are `missing_agents` and agents still running are `partial_agents`; both make the actual a lower bound. When the cost model changed since the prediction, the verdict stands but nothing is attributed. A level closes once. A matched agent whose cost is not wholly known makes `actual_usd` null (`actual_usd_priced` is the known part): no verdict and no drift notice. Without a usable binary the level stays open. "
                    "`restarts` files a K record per fresh start from its transcript; `merges` a calls-per-leaf record per child that held several leaves.",
     "inputSchema": {"type": "object", "required": ["level"], "additionalProperties": False, "properties": {
         "level": {"type": "string", "minLength": 1, "maxLength": 100},
@@ -39,6 +39,6 @@ def call(args, ctx):
                 filed.append({"kind": kind, "id": it.get("session") or it["child"], "K_calls": r.get("K_calls"), "calls_per_leaf": r.get("calls_per_leaf")})
             except (ledger.LedgerError, profile_mod.ProfileError, OSError) as e:   # the close is filed; a record that cannot be is reported, not hidden
                 errors.append("%s %s: %s" % (kind, it.get("session") or it["child"], e))
-    return {"closed": True, "level": rec["level"], "actual_usd": rec["actual"]["usd"], "per_agent": rec["actual"]["per_agent"], "ratio": rec["ratio"], "interval": rec["interval"], "inside": rec["inside"],
+    return {"closed": True, "level": rec["level"], "actual_usd": rec["actual"]["usd"], "actual_usd_priced": rec["actual"]["usd_priced"], "per_agent": rec["actual"]["per_agent"], "ratio": rec["ratio"], "interval": rec["interval"], "inside": rec["inside"],
             "missing_agents": rec["missing_agents"], "unpredicted_agents": rec["unpredicted_agents"], "unpredicted_usd": rec["unpredicted_usd"], "partial": rec["partial"],
             "partial_agents": rec["partial_agents"], "excluded": rec["excluded"], "notes": rec["notes"], "model_version": rec["model_version"], "drift": rec.get("drift"), "notice_filed": rec["notice"], "filed": filed, "errors": errors}

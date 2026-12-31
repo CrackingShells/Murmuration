@@ -154,7 +154,7 @@ fn raise_in(t: &[u32]) -> [Option<f64>; 2] {
 }
 
 /// Of a coordinator's message that raises a limit, the figure lines (all `raise_in` reads); and whether a figure of it cannot be read.
-fn pick_raise(t: &[u32]) -> (Option<Text>, bool) {
+pub(crate) fn pick_raise(t: &[u32]) -> (Option<Text>, bool) {
     let unreadable = FIGURES.iter().any(|p| line_figure(t, p) == Some(None));
     if raise_in(t) == [None, None] {
         return (None, unreadable);
@@ -328,6 +328,18 @@ fn parse_state(v: &Value, now: f64) -> Option<St> {
         return None;
     }
     Some(st)
+}
+
+/// The limits a state file of either format holds.
+pub(crate) struct Limits {
+    pub(crate) role: Text,
+    pub(crate) usd: f64,
+    pub(crate) minutes: f64,
+    pub(crate) active_s: f64,
+}
+
+pub(crate) fn limits(state: &Value) -> Option<Limits> {
+    parse_state(state, 0.0).map(|s| Limits { role: s.role, usd: s.b, minutes: s.t, active_s: s.acc })
 }
 
 /// The state this binary writes, and the one 0.5.0 wrote.

@@ -16,7 +16,7 @@ TOOL = {
     "name": "ledger_predict",
     "title": "Record a level's cost prediction",
     "description": "Before a level or wave is dispatched: predict its cost with the model `policy.cost_model` selects and append a `predict` record to the ledger (topology, prices, the merged policy with its sources, model name and version, "
-                   "flows, USD and interval, as the model gave them). A level id is predicted once; `ledger_close` closes it against the spend state. The record is returned. Appends one line to <store>/ledger.jsonl.",
+                   "flows, USD and interval, as the model gave them). A level id is predicted once; `ledger_close` closes it on the actual cost. The record is returned. Appends one line to <store>/ledger.jsonl.",
     "inputSchema": _schema,
     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
 }
