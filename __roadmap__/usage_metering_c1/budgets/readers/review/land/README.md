@@ -22,7 +22,7 @@ Each condition of the campaign has evidence or is reported as open.
 ## Status
 ```mermaid
 graph TD
-    prove_live_and_land[Prove live, prepare the pull request]:::planned
+    prove_live_and_land[Prove live, prepare the pull request]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -33,7 +33,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `prove_live_and_land.md` | 📄 Leaf Task | ⬜ Planned |
+| `prove_live_and_land.md` | 📄 Leaf Task | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

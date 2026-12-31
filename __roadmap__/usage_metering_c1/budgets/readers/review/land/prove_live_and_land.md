@@ -2,8 +2,8 @@
 
 **Goal**: Show each promised behaviour in the real host and hand over a branch that can be reviewed and pushed.
 **Pre-conditions**:
-- [ ] No review finding is open
-- [ ] The timing method of `token_records` step 2 is written down
+- [x] No review finding is open
+- [x] The timing method of `token_records` step 2 is written down
 **Success Gates**:
 - ⬜ `[static]` Each step below has its result noted, and a gate is marked as met only once it has happened
 - ⬜ `[static]` Worktrees, Cargo targets, test packages and scratch data of this campaign are removed, also on the Windows host

@@ -15,8 +15,8 @@ No open finding on counts, stored formats, duplication or hook work.
 - [x] All code leaves are done and integrated, and the automated checks of the campaign pass on that tip
 
 ## Success Gates
-- ⬜ `[static]` Every finding is fixed or answered with a reason, in the leaf
-- ⬜ `[run]` The automated checks pass again after the fixes
+- ✅ `[static]` Every finding is fixed or answered with a reason, in the leaf
+- ✅ `[run]` The automated checks pass again after the fixes
 
 ## Gotchas
 - Attack cases are probes: run once, noted, deleted. A real defect strengthens one of G1 to G8; it adds no new test by default.
@@ -25,8 +25,8 @@ No open finding on counts, stored formats, duplication or hook work.
 ```mermaid
 graph TD
     review_counting_and_state[Attack counts and stored formats]:::done
-    review_reuse_and_cost[Attack duplication, leftovers and hook work]:::inprogress
-    land[Proof and landing]:::planned
+    review_reuse_and_cost[Attack duplication, leftovers and hook work]:::done
+    land[Proof and landing]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -38,8 +38,8 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `review_counting_and_state.md` | 📄 Leaf Task | ✅ Done |
-| `review_reuse_and_cost.md` | 📄 Leaf Task | 🔄 In Progress |
-| `land/` | 📁 Directory | ⬜ Planned |
+| `review_reuse_and_cost.md` | 📄 Leaf Task | ✅ Done |
+| `land/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
