@@ -226,6 +226,25 @@ def build():
     # the same stopped short of its stop: the last eight requests are not written yet
     out["budget"]["token_records_running"] = dict(lab({}, steps[:3]), records=True)
 
+    # compaction calls, from the session's log: the agent's own count against its budget and are recorded, the main thread's is not
+    # catches: a compaction call left out of the spend, counted twice, or given to the wrong agent
+    def call(rid, runs):
+        sent = dict(type="attachment", uuid="s" + rid, parentUuid=None, agentId="model-calls", timestamp=iso(T0 + 4),
+                    attachment=dict(type="model_call", source="compact", sent={"model": "claude-opus-5-6", "from": {"runs": runs + [{"agentId": "model-calls"}]}}))
+        prompt = dict(type="user", uuid="p" + rid, parentUuid="s" + rid, agentId="model-calls")
+        came = dict(type="attachment", uuid="c" + rid, parentUuid="p" + rid, agentId="model-calls", timestamp=iso(T0 + 5),
+                    attachment=dict(type="model_call", source="compact", came=dict(requestId=rid, usage=dict(input_tokens=100000, output_tokens=8000, cache_read_input_tokens=0, cache_creation_input_tokens=0))))
+        return "".join(json.dumps(line) + "\n" for line in (sent, prompt, came))
+
+    log = "s/subagents/model-calls/calls.jsonl.record"
+    work = rec_user(brief) + usd_asst("w", 0.1)
+    post = dict(worker("k2"), hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash", tool_use_id="t")])
+    steps = [step("budget", dict(worker("k2"), hook_event_name="SubagentStart"), 0.0),
+             step("budget", post, 1.0, {TX % "k2": work, log: call("m1", [])}),
+             step("budget", post, 9.0, {log: call("m1", []) + call("k1", [{"agentId": "k2"}])}),
+             step("budget", dict(worker("k2"), hook_event_name="SubagentStop"), 10.0)]
+    out["budget"]["token_records_compaction"] = dict(lab({}, steps), records=True)
+
     # defaults per role, an unknown role, other agent types, the main thread
     # catches: an agent of no known plugin given a budget
     steps = []

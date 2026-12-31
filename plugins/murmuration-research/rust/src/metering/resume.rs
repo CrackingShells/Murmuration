@@ -1,7 +1,7 @@
 //! The resume point of an agent's transcript (`<agent>.resume` and `<agent>.rows`, beside its record file): where the last read ended and what it had accumulated.
 //! It can be lost or damaged at no cost: the transcript is then read from its start.
 
-use super::transcript::Req;
+use super::transcript::{Calls, Req};
 use super::{Picked, Skipped};
 use crate::hook::Num;
 use crate::json::{self, Value};
@@ -49,6 +49,7 @@ pub(super) struct Saved {
     pub(super) tail: Vec<(Option<Text>, Req)>,
     pub(super) picked: Vec<Picked>,
     pub(super) skipped: Skipped,
+    pub(super) calls: Calls,
     /// length of the record file
     pub(super) reclen: u64,
 }
@@ -70,6 +71,7 @@ pub(super) struct Resume {
     pub(super) leave: usize,
     pub(super) picked: Vec<Picked>,
     pub(super) skipped: Skipped,
+    pub(super) calls: Calls,
     pub(super) reclen: u64,
     /// bytes this read took from the file (not saved)
     #[cfg_attr(not(test), allow(dead_code))]
@@ -174,31 +176,31 @@ fn obj(items: Vec<(&str, Value)>) -> Value {
     Value::Obj(items.into_iter().map(|(k, v)| (text(k), v)).collect())
 }
 
+/// A request kept whole, as `[key, {..}]`.
+fn entry((k, q): &(Option<Text>, Req)) -> Value {
+    let mut blocks: Vec<&Text> = q.blocks.iter().collect();
+    blocks.sort();
+    let e = obj(vec![
+        ("ts", vo(q.ts)),
+        ("endpoint", vs(q.endpoint.as_deref())),
+        ("model", vt(&q.model)),
+        ("fast", Value::Bool(q.fast)),
+        ("blocks", Value::Arr(blocks.into_iter().map(|b| Value::Str(b.clone())).collect())),
+        ("in", vi(q.inp)),
+        ("out", vi(q.out)),
+        ("cr", vi(q.cr)),
+        ("cw", vi(q.cw)),
+        ("cw5", vi(q.cw5)),
+        ("cw1", vi(q.cw1)),
+        ("written", q.written.map_or(Value::Null, vi)),
+    ]);
+    Value::Arr(vec![vt(k), e])
+}
+
 fn dump_resume(r: &Resume, closed: &Closed) -> String {
-    let tail: Vec<Value> = r
-        .tail
-        .iter()
-        .skip(r.leave)
-        .map(|(k, q)| {
-            let mut blocks: Vec<&Text> = q.blocks.iter().collect();
-            blocks.sort();
-            let e = obj(vec![
-                ("ts", vo(q.ts)),
-                ("endpoint", vs(q.endpoint.as_deref())),
-                ("model", vt(&q.model)),
-                ("fast", Value::Bool(q.fast)),
-                ("blocks", Value::Arr(blocks.into_iter().map(|b| Value::Str(b.clone())).collect())),
-                ("in", vi(q.inp)),
-                ("out", vi(q.out)),
-                ("cr", vi(q.cr)),
-                ("cw", vi(q.cw)),
-                ("cw5", vi(q.cw5)),
-                ("cw1", vi(q.cw1)),
-                ("written", q.written.map_or(Value::Null, vi)),
-            ]);
-            Value::Arr(vec![vt(k), e])
-        })
-        .collect();
+    let tail: Vec<Value> = r.tail.iter().skip(r.leave).map(entry).collect();
+    let open = r.calls.open.iter().map(|(link, model)| Value::Arr(vec![Value::Str(link.clone()), Value::Str(model.clone())]));
+    let calls = obj(vec![("off", vi(r.calls.off)), ("open", Value::Arr(open.collect())), ("done", Value::Arr(r.calls.done.iter().map(entry).collect()))]);
     let picked: Vec<Value> = r.picked.iter().map(|p| obj(vec![("text", Value::Str(p.text.clone())), ("ts", vo(p.ts)), ("n", vi(p.n))])).collect();
     let body = obj(vec![
         ("v", vi(SCAN_FORMAT)),
@@ -215,6 +217,7 @@ fn dump_resume(r: &Resume, closed: &Closed) -> String {
         ("reclen", vi(r.reclen)),
         ("tail", Value::Arr(tail)),
         ("picked", Value::Arr(picked)),
+        ("calls", calls),
         ("skipped", Value::Arr(r.skipped.iter().map(|k| Value::Str(text(k))).collect())),
     ]);
     let mut out = String::new();
@@ -388,20 +391,10 @@ fn strings(v: Option<&Value>) -> Option<Vec<Text>> {
     items.iter().map(|x| if let Value::Str(t) = x { Some(t.clone()) } else { None }).collect()
 }
 
-fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
-    if int_in(d.get("v"), 0, i128::MAX)? != i128::from(SCAN_FORMAT) {
-        return None;
-    }
-    if i128::from(crc32(rows)) != int_in(d.get("bincrc"), 0, i128::from(u32::MAX))? {
-        return None;
-    }
-    let mut closed = Closed { models: strings(d.get("models"))?, endpoints: strings(d.get("endpoints"))?.iter().map(|h| text::string(h)).collect(), crc: crc32(rows), rows: Vec::new() };
-    for row in rows.chunks(ROW) {
-        let shut = closed_of(row, &closed)?;
-        closed.rows.push(shut);
-    }
-    let Some(Value::Arr(items)) = d.get("tail") else { return None };
-    let mut tail: Vec<(Option<Text>, Req)> = Vec::with_capacity(items.len());
+/// The requests of a list of `entry`s, each key once.
+fn entries(v: Option<&Value>) -> Option<Vec<(Option<Text>, Req)>> {
+    let Some(Value::Arr(items)) = v else { return None };
+    let mut out: Vec<(Option<Text>, Req)> = Vec::with_capacity(items.len());
     let mut seen_keys: HashSet<Option<Text>> = HashSet::new();
     let tok = |k: &str, e: &Value| int_in(e.get(k), -(1 << 62), 1 << 62);
     for it in items {
@@ -420,8 +413,31 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
         let endpoint = opt_t(e.get("endpoint"))?.map(|h| text::string(&h));
         let chars = blocks.iter().map(Vec::len).sum();
         let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)? };
-        tail.push((key, req));
+        out.push((key, req));
     }
+    Some(out)
+}
+
+fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
+    if int_in(d.get("v"), 0, i128::MAX)? != i128::from(SCAN_FORMAT) {
+        return None;
+    }
+    if i128::from(crc32(rows)) != int_in(d.get("bincrc"), 0, i128::from(u32::MAX))? {
+        return None;
+    }
+    let mut closed = Closed { models: strings(d.get("models"))?, endpoints: strings(d.get("endpoints"))?.iter().map(|h| text::string(h)).collect(), crc: crc32(rows), rows: Vec::new() };
+    for row in rows.chunks(ROW) {
+        let shut = closed_of(row, &closed)?;
+        closed.rows.push(shut);
+    }
+    let tail = entries(d.get("tail"))?;
+    let calls = d.get("calls")?;
+    let Some(Value::Arr(items)) = calls.get("open") else { return None };
+    let open = items.iter().map(|it| match strings(Some(it))?.as_slice() {
+        [link, model] => Some((link.clone(), model.clone())),
+        _ => None,
+    });
+    let calls = Calls { off: num_u64(calls.get("off"))?, open: open.collect::<Option<_>>()?, done: entries(calls.get("done"))? };
     let Some(Value::Arr(ps)) = d.get("picked") else { return None };
     let mut picked = Vec::with_capacity(ps.len());
     for p in ps {
@@ -432,7 +448,7 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     let skipped = strings(d.get("skipped"))?.iter().map(|k| text::string(k)).collect();
     let tailcrc = u32::try_from(int_in(d.get("tailcrc"), 0, i128::from(u32::MAX))?).ok()?;
     let brief = opt_t(d.get("brief"))?;
-    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, reclen: num_u64(d.get("reclen"))? })
+    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, calls, reclen: num_u64(d.get("reclen"))? })
 }
 
 /// Puts `bytes` at `path` in one step: a reader sees the old file or the new one.

@@ -1,6 +1,6 @@
 //! What a transcript cost: the requests it holds, priced as the hook charges them.
 //!
-//! Nothing here knows of budgets, ledgers or hand-backs. `agent_usage` reads only what an agent's transcript gained since the last call, `context_size` the main thread's tail.
+//! Nothing here knows of budgets, ledgers or hand-backs. `agent_usage` reads only what an agent's transcript and the session's compaction log gained since the last call, `context_size` the main thread's tail.
 
 mod price;
 mod records;
@@ -13,8 +13,8 @@ use price::{cache_write_5m, figures_of};
 use resume::{load_resume, plain_file, save_resume, Files};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::path::Path;
-use transcript::{charged_output, requests, scan, scan_resume};
+use std::path::{Path, PathBuf};
+use transcript::{charged_output, read_calls, requests, scan, scan_resume, Calls};
 
 pub(crate) use transcript::context_size;
 
@@ -54,14 +54,14 @@ pub(crate) struct Usage {
 pub(crate) struct Agent<'a> {
     /// the store's harness folder
     pub(crate) harness: &'a Path,
-    /// the file name of the main transcript, without its extension; without one nothing is kept
-    pub(crate) session: Option<&'a str>,
+    /// the main transcript, whose name is the session's and whose folder of the same name holds the compaction log; without it nothing is kept
+    pub(crate) main: Option<&'a str>,
     pub(crate) id: &'a str,
     /// the agent's own transcript
     pub(crate) transcript: &'a str,
 }
 
-/// The usage of an agent's transcript, or nothing when it cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
+/// The usage of an agent's transcript and compaction calls, or nothing when the transcript cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
 /// At a `stop` the open requests are recorded too.
 pub(crate) fn agent_usage(agent: &Agent, stop: bool, pick: Pick) -> Option<Usage> {
     scan_agent(agent, stop, pick, endpoint().as_deref())
@@ -120,7 +120,7 @@ pub(crate) struct Totals {
     pub(crate) unpriced: i64,
 }
 
-/// The totals of a transcript, read whole with the reader and the price of `agent_usage`; no resume point.
+/// The totals of a transcript (without compaction calls), read whole with the reader and the price of `agent_usage`; no resume point.
 pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
     std::fs::File::open(transcript)?;
     let requests = requests(transcript).ok_or_else(|| io::Error::other("cannot be read"))?;
@@ -150,12 +150,16 @@ pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
 /// A file of the agent that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
 fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
     let path = agent.transcript;
-    let Some(session) = agent.session else {
-        return scan(path, pick);
+    let Some((main, session)) = agent.main.and_then(|m| Some((m, Path::new(m).file_stem()?.to_string_lossy()))) else {
+        return scan(path, pick, &[]);
     };
+    let session = session.as_ref();
+    let log = PathBuf::from(main.strip_suffix(".jsonl").unwrap_or(main)).join("subagents").join("model-calls").join("calls.jsonl.record");
     let files = Files::new(agent.harness, session, agent.id);
     if !(plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows)) {
-        return scan(path, pick);
+        let mut calls = Calls::default();
+        read_calls(&log, agent.id, &mut calls, None);
+        return scan(path, pick, &calls.done);
     }
     // the record file says whose transcript this is from the agent's first call on, before the transcript may exist
     let mut reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
@@ -166,12 +170,17 @@ fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> 
         return None; // the records stand
     }
     // a record file of another length than the resume point left was written since (a crash between the two): read from the start and merge
-    let prev = load_resume(&files).filter(|p| Some(p.reclen) == reclen);
-    let prev_off = prev.as_ref().map(|p| p.off);
-    let (usage, mut resume) = scan_resume(path, prev, pick, endpoint)?;
+    let mut prev = load_resume(&files).filter(|p| Some(p.reclen) == reclen);
+    let mut calls = prev.as_mut().map(|p| std::mem::take(&mut p.calls)).unwrap_or_default();
+    let prev_off = prev.as_ref().map(|p| (p.off, calls.off));
+    let skipped = read_calls(&log, agent.id, &mut calls, endpoint);
+    let (mut usage, mut resume) = scan_resume(path, prev, pick, endpoint, &calls.done)?;
+    usage.skipped.extend(skipped.iter().cloned());
+    resume.skipped.extend(skipped);
+    resume.calls = calls;
     // records first: the resume point moves only past what they hold
     if let Ok(wrote) = records::write(&files, agent, session, &mut resume, stop) {
-        if wrote || resume.fresh || prev_off != Some(resume.off) {
+        if wrote || resume.fresh || prev_off != Some((resume.off, resume.calls.off)) {
             let _ = save_resume(&files, &mut resume);
         }
     }

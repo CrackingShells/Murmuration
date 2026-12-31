@@ -37,7 +37,7 @@ fn header(agent: &Agent, session: &str) -> String {
     line_of(vec![("v", Value::Int(RECORD_FORMAT.to_string())), ("host", s("claude-code")), ("session", s(session)), ("agent", s(agent.id)), ("parent", parent(agent.transcript)), ("transcript", s(agent.transcript))])
 }
 
-fn record(key: &Option<Text>, r: &Req) -> String {
+fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
     let int = |n: i128| Value::Int(n.to_string());
     let opt = |t: Option<Text>| t.map_or(Value::Null, Value::Str);
     let unsplit = r.cw - r.cw5 - r.cw1;
@@ -47,7 +47,7 @@ fn record(key: &Option<Text>, r: &Req) -> String {
         ("ts", r.ts.map_or(Value::Null, Value::Float)),
         ("endpoint", opt(r.endpoint.as_deref().map(text))),
         ("model", opt(r.model.clone())),
-        ("kind", Value::Str(text("turn"))),
+        ("kind", Value::Str(text(kind))),
         ("input", int(r.inp)),
         ("cache_read", int(r.cr)),
         ("cache_write_5m", int(r.cw5)),
@@ -65,18 +65,23 @@ pub(super) fn create(files: &Files, agent: &Agent, session: &str) -> io::Result<
     replace(&files.records, header(agent, session).as_bytes())
 }
 
-/// Writes the requests this read closes, at a stop the open ones too, and says whether it wrote.
+/// A request of this read: its key, itself, its kind, and whether it is to be recorded now.
+type Item<'a> = (&'a Option<Text>, &'a mut Req, &'static str, bool);
+
+/// Writes the requests this read closes, at a stop the open ones too, and the answered compaction calls; says whether it wrote.
 pub(super) fn write(files: &Files, agent: &Agent, session: &str, r: &mut Resume, stop: bool) -> io::Result<bool> {
-    if r.fresh {
-        return rebuild(files, agent, session, r, stop);
-    }
     let upto = if stop { r.tail.len() } else { r.leave };
+    let turns = r.tail.iter_mut().enumerate().map(|(i, (k, q))| (&*k, q, "turn", i < upto));
+    let mut items: Vec<Item> = turns.chain(r.calls.done.iter_mut().map(|(k, q)| (&*k, q, "compaction", true))).collect();
+    if r.fresh {
+        return rebuild(files, agent, session, &mut r.reclen, &mut items);
+    }
     let mut out = String::new();
-    for (key, req) in r.tail.iter_mut().take(upto) {
-        if !req.counts() {
+    for (key, req, kind, due) in &mut items {
+        if !*due || !req.counts() {
             continue;
         }
-        let line = record(key, req);
+        let line = record(key, req, kind);
         let mark = crc32(line.as_bytes());
         if req.written != Some(mark) {
             req.written = Some(mark);
@@ -95,7 +100,7 @@ pub(super) fn write(files: &Files, agent: &Agent, session: &str, r: &mut Resume,
 
 /// After a read from the start: the old file's requests, each as the transcript now gives it when it still holds it (at the endpoint first noted), then the new ones.
 /// A request the transcript no longer holds stays as it was: a shorter or replaced transcript takes nothing back.
-fn rebuild(files: &Files, agent: &Agent, session: &str, r: &mut Resume, stop: bool) -> io::Result<bool> {
+fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items: &mut [Item]) -> io::Result<bool> {
     let mut old = Vec::new();
     plain_open(&files.records, false, false)?.read_to_end(&mut old)?;
     let old = String::from_utf8_lossy(&old);
@@ -119,16 +124,16 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, r: &mut Resume, stop: bo
             order.push(key);
         }
     }
-    let at: HashMap<Option<Text>, usize> = r.tail.iter().enumerate().map(|(i, (k, _))| (k.clone(), i)).collect();
-    let mut done = vec![false; r.tail.len()];
+    let at: HashMap<Option<Text>, usize> = items.iter().enumerate().map(|(i, item)| (item.0.clone(), i)).collect();
+    let mut done = vec![false; items.len()];
     for key in &order {
         let Some((line, endpoint)) = kept.get(key) else { continue };
         match at.get(key) {
-            // INDEX: `at` holds positions of `tail`, which `done` matches
-            Some(&i) if r.tail[i].1.counts() => {
-                let req = &mut r.tail[i].1;
+            // INDEX: `at` holds positions of `items`, which `done` matches
+            Some(&i) if items[i].1.counts() => {
+                let (_, req, kind, _) = &mut items[i];
                 req.endpoint.clone_from(endpoint);
-                let new = record(key, req);
+                let new = record(key, req, kind);
                 req.written = Some(crc32(new.as_bytes()));
                 out += &new;
                 done[i] = true;
@@ -136,15 +141,14 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, r: &mut Resume, stop: bo
             _ => out += line,
         }
     }
-    let upto = if stop { r.tail.len() } else { r.leave };
-    for ((key, req), done) in r.tail.iter_mut().zip(done).take(upto) {
-        if !done && req.counts() {
-            let new = record(key, req);
+    for ((key, req, kind, due), done) in items.iter_mut().zip(done) {
+        if !done && *due && req.counts() {
+            let new = record(key, req, kind);
             req.written = Some(crc32(new.as_bytes()));
             out += &new;
         }
     }
-    r.reclen = out.len() as u64;
+    *reclen = out.len() as u64;
     if out.as_str() == old {
         return Ok(false);
     }

@@ -1,4 +1,4 @@
-//! Reading a transcript: its records, the requests they stream, the coordinator's messages, the main thread's context size.
+//! Reading a transcript: its records, the requests they stream, the coordinator's messages, the main thread's context size, and an agent's calls in the session's compaction log.
 
 use super::price::figures_of;
 use super::resume::{crc32, identity, key_hash, Closed, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
@@ -8,7 +8,7 @@ use crate::json::{self, Value};
 use crate::text::{self, text, Text};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-
+use std::path::Path;
 
 /// The output estimate: characters of content per token.
 pub(super) const CHARS_PER_TOKEN: f64 = 1.3;
@@ -39,6 +39,89 @@ impl Req {
     pub(super) fn counts(&self) -> bool {
         !self.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>")) || self.inp + self.out + self.cr + self.cw != 0
     }
+}
+
+/// The token counts and speed a `usage` object gives.
+fn counts_of(usage: &Value, skipped: &mut Skipped) -> Req {
+    let cc = match usage.get("cache_creation") {
+        Some(c @ Value::Obj(_)) => Some(c),
+        _ => None,
+    };
+    let mut count = |v: Option<&Value>, k: &str| int_of(v.and_then(|v| v.get(k)), skipped);
+    let (inp, out, cr, cw) = (count(Some(usage), "input_tokens"), count(Some(usage), "output_tokens"), count(Some(usage), "cache_read_input_tokens"), count(Some(usage), "cache_creation_input_tokens"));
+    let (cw5, cw1) = (count(cc, "ephemeral_5m_input_tokens"), count(cc, "ephemeral_1h_input_tokens"));
+    Req { inp, out, cr, cw, cw5, cw1, fast: has_str(usage.get("speed"), "fast"), ..Req::default() }
+}
+
+/// Where the read of the session's compaction log ended, and what it holds of this agent.
+#[derive(Default)]
+pub(super) struct Calls {
+    pub(super) off: u64,
+    /// the calls sent and not answered: the uuid of the last line of each, which the next one names as its parent, and the model
+    pub(super) open: Vec<(Text, Text)>,
+    /// the answered calls, by request id
+    pub(super) done: Vec<(Option<Text>, Req)>,
+}
+
+/// Reads what the compaction log gained since `calls.off` and keeps the calls of `agent`. A `sent` line names the agent and model, and the `came` line that follows it
+/// (by parent uuid, over the prompt's line) has the request id and usage. A call that names no agent is the main thread's. A missing log leaves `calls` as they are,
+/// a shorter one is read from its start. Returns the kinds of value that could not be read.
+pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: Option<&str>) -> Skipped {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut skipped = Skipped::new();
+    let Ok(meta) = std::fs::metadata(log) else {
+        return skipped;
+    };
+    if !meta.is_file() || meta.len() == calls.off {
+        return skipped;
+    }
+    if meta.len() < calls.off {
+        *calls = Calls::default();
+    }
+    let mut data = Vec::new();
+    let read = File::open(log).and_then(|mut f| f.seek(SeekFrom::Start(calls.off)).and_then(|_| f.read_to_end(&mut data)));
+    if read.is_err() {
+        return skipped;
+    }
+    let named = format!("\"{agent}\"");
+    for chunk in data.split_inclusive(|&b| b == b'\n').take_while(|c| c.ends_with(b"\n")) {
+        calls.off += chunk.len() as u64;
+        let line = String::from_utf8_lossy(chunk);
+        // only a line that names the agent, or follows an open call, is parsed
+        if !(line.contains(&named) || calls.open.iter().any(|(link, _)| line.contains(&text::string(link)))) {
+            continue;
+        }
+        let Some(rec) = parse(&line, &mut skipped) else { continue };
+        let call = rec.get("attachment").filter(|a| has_str(a.get("type"), "model_call") && has_str(a.get("source"), "compact"));
+        if let Some(sent) = call.and_then(|c| c.get("sent")) {
+            let ours = matches!(sent.get("from").and_then(|f| f.get("runs")), Some(Value::Arr(runs)) if runs.iter().any(|r| has_str(r.get("agentId"), agent)));
+            if let (true, Some(Value::Str(uuid)), Some(Value::Str(model))) = (ours, rec.get("uuid"), sent.get("model")) {
+                calls.open.push((uuid.clone(), model.clone()));
+            }
+            continue;
+        }
+        let Some(Value::Str(parent)) = rec.get("parentUuid") else { continue };
+        let Some(i) = calls.open.iter().position(|(link, _)| link == parent) else { continue };
+        let Some(came) = call.and_then(|c| c.get("came")) else {
+            if let Some(Value::Str(uuid)) = rec.get("uuid") {
+                calls.open[i].0.clone_from(uuid); // INDEX: `i` is a position in `open`
+            }
+            continue;
+        };
+        let (_, model) = calls.open.remove(i);
+        let Some(usage @ Value::Obj(_)) = came.get("usage") else { continue }; // aborted: nothing was counted
+        let key = opt_text(came.get("requestId")).ok().flatten().or_else(|| opt_text(rec.get("uuid")).ok().flatten()).cloned();
+        let ts = time_of(&rec).unwrap_or_else(|()| {
+            skip(&mut skipped, "time");
+            None
+        });
+        let req = Req { ts, endpoint: endpoint.map(str::to_string), model: Some(model), ..counts_of(usage, &mut skipped) }; // BORROW: the request owns its host name
+        match calls.done.iter_mut().find(|(k, _)| *k == key) {
+            Some(done) => done.1 = req,
+            None => calls.done.push((key, req)),
+        }
+    }
+    skipped
 }
 
 /// The output tokens the content amounts to.
@@ -204,7 +287,7 @@ enum Outcome {
 
 /// Reads a subagent transcript from the resume point `prev`, or from its start. A last line without a newline is still being written and is left for the next read.
 #[allow(clippy::too_many_lines)]
-fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint: Option<&str>) -> Outcome {
+fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint: Option<&str>, calls: &[(Option<Text>, Req)]) -> Outcome {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut fh) = File::open(path) else {
         return Outcome::Unreadable;
@@ -306,13 +389,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
             }
             let Some(Value::Obj(_)) = usev else { continue };
             let usev = usev.unwrap_or(&Value::Null);
-            let cc = match usev.get("cache_creation") {
-                Some(c @ Value::Obj(_)) => Some(c),
-                _ => None,
-            };
-            let mut count = |v: Option<&Value>, k: &str| int_of(v.and_then(|v| v.get(k)), &mut skipped);
-            let (inp, out, cr, cw) = (count(Some(usev), "input_tokens"), count(Some(usev), "output_tokens"), count(Some(usev), "cache_read_input_tokens"), count(Some(usev), "cache_creation_input_tokens"));
-            let (cw5, cw1) = (count(cc, "ephemeral_5m_input_tokens"), count(cc, "ephemeral_1h_input_tokens"));
+            let now = counts_of(usev, &mut skipped);
             let mut key: Option<Text> = None;
             for cand in [rec.get("requestId"), msg.and_then(|m| m.get("id")), rec.get("uuid")] {
                 match cand {
@@ -351,12 +428,12 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                 }
             };
             let old = &mut tail[idx].1;
-            old.inp = old.inp.max(inp);
-            old.out = old.out.max(out);
-            old.cr = old.cr.max(cr);
-            old.cw = old.cw.max(cw);
-            old.cw5 = old.cw5.max(cw5);
-            old.cw1 = old.cw1.max(cw1);
+            old.inp = old.inp.max(now.inp);
+            old.out = old.out.max(now.out);
+            old.cr = old.cr.max(now.cr);
+            old.cw = old.cw.max(now.cw);
+            old.cw5 = old.cw5.max(now.cw5);
+            old.cw1 = old.cw1.max(now.cw1);
             match msg.and_then(|m| m.get("content")) {
                 Some(Value::Arr(items)) => {
                     for b in items.iter().filter(|b| matches!(b, Value::Obj(_))) {
@@ -370,18 +447,20 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                 Some(x) if x.truthy() && !matches!(x, Value::Str(_)) => skip(&mut skipped, "content"),
                 _ => {}
             }
-            old.fast = old.fast || has_str(usev.get("speed"), "fast");
+            old.fast = old.fast || now.fast;
             let keep = old.model.as_ref().is_some_and(|m| !m.is_empty() && !text::eq(m, "<synthetic>"));
             if !keep {
                 old.model = model;
             }
         }
     }
-    let figs: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).map(figures_of).collect();
+    let figs: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).chain(calls.iter().map(|(_, r)| r)).map(figures_of).collect();
     let costs: Vec<f64> = figs.iter().map(|f| f.0).collect();
     let recorded: Vec<f64> = figs.iter().map(|f| f.1).collect();
     for p in &mut picked {
-        p.usd_before = sum(&costs[..p.n]);
+        // a compaction call has no position among the requests: it is before the message when its time is
+        let compacted = calls.iter().filter(|(_, c)| matches!((c.ts, p.ts), (Some(call), Some(message)) if call <= message)).map(|(_, c)| figures_of(c).0);
+        p.usd_before = sum(&costs[..p.n].iter().copied().chain(compacted).collect::<Vec<_>>());
     }
     let usage = Usage {
         brief: brief.clone().unwrap_or_default(),
@@ -398,19 +477,20 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
     window.extend_from_slice(&data[..used]);
     let tailcrc = crc32(&window[window.len().saturating_sub(SCAN_WINDOW)..]);
     let ts = clock.before(&data, used);
-    let resume = Resume { off, dev, ino, tailcrc, fresh, ts, brief, closed, tail, leave, picked, skipped, reclen, read };
+    let resume = Resume { off, dev, ino, tailcrc, fresh, ts, brief, closed, tail, leave, picked, skipped, calls: Calls::default(), reclen, read };
     Outcome::Done(usage, resume)
 }
 
-/// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at.
-pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint: Option<&str>) -> Option<(Usage, Resume)> {
+/// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at (without the compaction log's part, which the caller keeps).
+/// `calls` are the agent's answered compaction calls, counted with its requests.
+pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint: Option<&str>, calls: &[(Option<Text>, Req)]) -> Option<(Usage, Resume)> {
     let outcome = if prev.is_some() {
-        match scan_from(path, prev, pick, SCAN_KEEP, endpoint) {
-            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP, endpoint),
+        match scan_from(path, prev, pick, SCAN_KEEP, endpoint, calls) {
+            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP, endpoint, calls),
             o => o,
         }
     } else {
-        scan_from(path, None, pick, SCAN_KEEP, endpoint)
+        scan_from(path, None, pick, SCAN_KEEP, endpoint, calls)
     };
     match outcome {
         Outcome::Done(s, r) => Some((s, r)),
@@ -420,15 +500,15 @@ pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint:
 
 /// Every request of a transcript, in the order they appear; nothing when it cannot be read.
 pub(super) fn requests(path: &str) -> Option<Vec<(Option<Text>, Req)>> {
-    match scan_from(path, None, |_| (None, false), usize::MAX, None) {
+    match scan_from(path, None, |_| (None, false), usize::MAX, None, &[]) {
         Outcome::Done(_, r) => Some(r.tail),
         _ => None,
     }
 }
 
 /// Reads a subagent transcript once; nothing when it cannot be read.
-pub(super) fn scan(path: &str, pick: Pick) -> Option<Usage> {
-    scan_resume(path, None, pick, None).map(|(u, _)| u)
+pub(super) fn scan(path: &str, pick: Pick, calls: &[(Option<Text>, Req)]) -> Option<Usage> {
+    scan_resume(path, None, pick, None, calls).map(|(u, _)| u)
 }
 
 // ---- the main thread's context ----
@@ -540,7 +620,16 @@ mod tests {
         let (root, f) = (dir.clone(), dir.join("t.jsonl"));
         let fp = f.to_str().unwrap().to_string();
         let files = Files::new(&root, "s", "a1");
-        let agent = Agent { harness: &root, session: Some("s"), id: "a1", transcript: &fp };
+        let main = dir.join("s.jsonl").to_str().unwrap().to_string();
+        let agent = Agent { harness: &root, main: Some(&main), id: "a1", transcript: &fp };
+        let log = dir.join("s").join("subagents").join("model-calls").join("calls.jsonl.record");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        let compacted = || {
+            let mut calls = Calls::default();
+            read_calls(&log, "a1", &mut calls, None);
+            calls.done
+        };
+        let cold = || scan(&fp, pick, &compacted()).unwrap();
         let records = || std::fs::read_to_string(&files.records).unwrap_or_default();
         // the last line of each request after the first line, which says whose file it is; a line never appears twice
         let recorded = || {
@@ -559,10 +648,10 @@ mod tests {
         let id = |key: &Option<Text>| shown(Some(&key.clone().map_or(Value::Null, Value::Str)));
         // every request a cold read closes, and at a stop every one, is recorded with the cold read's counts
         let holds = |stop: bool, label: &str| {
-            let cold = requests(&fp).unwrap();
+            let turns = requests(&fp).unwrap();
             let got = recorded();
-            let upto = if stop { cold.len() } else { cold.len().saturating_sub(SCAN_KEEP) };
-            for (key, r) in cold.iter().take(upto) {
+            let upto = if stop { turns.len() } else { turns.len().saturating_sub(SCAN_KEEP) };
+            for (key, r) in turns.iter().take(upto).chain(&compacted()) {
                 let rec = got.get(&id(key)).unwrap_or_else(|| panic!("{label}: {} is not recorded", id(key)));
                 for (name, n) in [("input", r.inp), ("output", r.out), ("output_estimate", estimate(r)), ("cache_read", r.cr)] {
                     assert_eq!(shown(rec.get(name)), n.to_string(), "{label}: {name} of {}", id(key));
@@ -575,18 +664,18 @@ mod tests {
         };
         let call = |label: &str| {
             let got = scan_agent(&agent, false, pick, Some("first")).unwrap();
-            same(&got, &scan(&fp, pick).unwrap(), label);
+            same(&got, &cold(), label);
             holds(false, label);
             got
         };
         let stop = |label: &str| {
-            same(&scan_agent(&agent, true, pick, Some("later")).unwrap(), &scan(&fp, pick).unwrap(), label);
+            same(&scan_agent(&agent, true, pick, Some("later")).unwrap(), &cold(), label);
             holds(true, label);
         };
         let next = || {
             let prev = load_resume(&files);
             let off = prev.as_ref().map(|p| p.off);
-            let (_, r) = scan_resume(&fp, prev, pick, None).unwrap();
+            let (_, r) = scan_resume(&fp, prev, pick, None, &[]).unwrap();
             (r.read, std::fs::metadata(&f).unwrap().len(), off)
         };
         // the first call, before the transcript exists
@@ -629,9 +718,45 @@ mod tests {
         (204..214).for_each(|i| append(&asst(&format!("q{i}"), 4, 0)));
         call("after a stop");
         assert!(records().starts_with(&at_stop), "records are only appended");
+        // compaction calls, from the session's log: two of this agent's open at once, one of another agent's and one of the main thread's, the log read line by line while the transcript grows
+        let sent = |uuid: &str, run: &str| format!("{{\"type\": \"attachment\", \"uuid\": \"{uuid}\", \"parentUuid\": null, \"agentId\": \"model-calls\", \"attachment\": {{\"type\": \"model_call\", \"source\": \"compact\", \"sent\": {{\"model\": \"claude-sonnet-5-5\", \"from\": {{\"runs\": [{run}{{\"agentId\": \"model-calls\"}}]}}}}}}}}\n");
+        let (ours, theirs) = ("{\"agentId\": \"a1\"}, ", "{\"agentId\": \"a2\"}, ");
+        let prompt = |uuid: &str, parent: &str| format!("{{\"type\": \"user\", \"uuid\": \"{uuid}\", \"parentUuid\": \"{parent}\"}}\n");
+        let used = "\"usage\": {\"input_tokens\": 100000, \"output_tokens\": 2000, \"cache_read_input_tokens\": 7, \"cache_creation_input_tokens\": 30, \"cache_creation\": {\"ephemeral_5m_input_tokens\": 10, \"ephemeral_1h_input_tokens\": 20}}";
+        let came = |rid: &str, parent: &str, hour: u32, usage: &str| format!("{{\"type\": \"attachment\", \"uuid\": \"u{rid}\", \"parentUuid\": \"{parent}\", \"timestamp\": \"2026-10-19T{hour:02}:00:00.000Z\", \"attachment\": {{\"type\": \"model_call\", \"source\": \"compact\", \"came\": {{\"requestId\": \"{rid}\"{usage}}}}}}}\n");
+        let answered = format!(", {used}");
+        let written = [
+            sent("s1", ours), sent("s2", ours), sent("o", theirs), sent("m", ""), prompt("p1", "s1"), prompt("po", "o"), prompt("p2", "s2"),
+            came("r2", "p2", 9, &answered), came("ro", "po", 9, &answered), came("r1", "p1", 10, &answered), came("rm", "m", 9, &answered),
+            sent("s3", ours), came("r3", "s3", 10, &answered), sent("s4", ours), came("r4", "s4", 10, ""), sent("s5", ours), prompt("p5", "s5"),
+        ];
+        let grow = |data: &str| {
+            use std::io::Write;
+            std::fs::OpenOptions::new().append(true).create(true).open(&log).unwrap().write_all(data.as_bytes()).unwrap();
+        };
+        for (i, line) in written.iter().enumerate() {
+            grow(&line[..20]);
+            call("a partial log line");
+            grow(&line[20..]);
+            if i % 3 == 0 {
+                append(&asst(&format!("c{i}"), 4, 0));
+            }
+            call("a log line");
+        }
+        let got = call("all calls");
+        let turns = scan(&fp, pick, &[]).unwrap();
+        let price = 0.220_105_7;
+        assert!((got.usd.f() - turns.usd.f() - 3.0 * price).abs() < 1e-9, "three answered calls: {}", got.usd.f() - turns.usd.f());
+        assert_eq!(got.requests, turns.requests + 3);
+        assert!((got.picked[0].usd_before.f() - turns.picked[0].usd_before.f() - price).abs() < 1e-9, "one call was before the raise");
+        let mut calls: Vec<String> = recorded().iter().filter(|(_, r)| shown(r.get("kind")) == "\"compaction\"").map(|(k, _)| k.clone()).collect();
+        calls.sort();
+        assert_eq!(calls, ["\"r1\"", "\"r2\"", "\"r3\""]);
+        assert_eq!(shown(recorded()["\"r1\""].get("cache_write_1h")), "20");
         // a crash after the records were written and before the resume point was: nothing lost, nothing twice
         let saved = [std::fs::read(&files.resume).unwrap(), std::fs::read(&files.rows).unwrap()];
         (214..218).for_each(|i| append(&asst(&format!("q{i}"), 4, 0)));
+        grow(&(sent("s6", ours) + &came("r6", "s6", 11, &answered)));
         call("before the crash");
         std::fs::write(&files.resume, &saved[0]).unwrap();
         std::fs::write(&files.rows, &saved[1]).unwrap();
@@ -730,7 +855,7 @@ mod tests {
             for (ext, path) in [("rows", &files.rows), ("resume", &files.resume), ("jsonl", &files.records)] {
                 let call = |label: &str| {
                     let got = scan_agent(&agent, false, pick, None).unwrap();
-                    same(&got, &scan(&fp, pick).unwrap(), label);
+                    same(&got, &cold(), label);
                 };
                 std::fs::remove_file(path).unwrap();
                 std::os::unix::fs::symlink(&target, path).unwrap();
@@ -754,6 +879,10 @@ mod tests {
             + &req("w", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000, \"cache_creation\": {\"ephemeral_1h_input_tokens\": 100000}") // 1-hour writes: 100000 at 4 = 0.4
             + &req("u", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000") // writes of unsaid duration, at the 5-minute price: 100000 at 2.50 = 0.25
             + &req("r", "claude-sonnet-5-5", "\"cache_read_input_tokens\": 100000"); // reads: 100000 at 0.10 = 0.01
+        // a shorter compaction log is read from its start; the calls recorded from the longer one stay
+        std::fs::write(&log, "").unwrap();
+        call("an emptied log");
+        assert!(recorded().contains_key("\"r1\""));
         std::fs::write(&f, priced).unwrap();
         let got = call("one request per price rule");
         assert_eq!((got.requests, got.unpriced), (7, 0));
