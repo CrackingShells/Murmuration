@@ -387,7 +387,7 @@ Read [release B's hand-over note](02-knowledge_transfer_v0.md) first. Sections 2
 - **Remove with the second price table:** the price comparison in `lab_status.py --selftest`.
 - **Probe:** does the compaction log give the model and all token counts, for subagents too?
 - **Done when:** a live session with nested agents matches its transcripts, a model without a price shows tokens and an unknown cost, an agent running through the upgrade keeps its budget, and an update from 0.5.0 inside a running session leaves budgets and the git guard on.
-- This is the largest release. Its session may split it in two when it plans.
+- This is the largest release. It is split in two, C1 and C2: see the [design note](03-design_release_c_v0.md).
 
 ### D. Price refresh and swap trial
 

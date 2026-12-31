@@ -1,0 +1,99 @@
+# Release C: design and module map, v0
+
+Date: 2026-12-31. Code read at `cfac02e` (0.5.0). For the two sessions that build release C, their implementers and their reviewers. The brief is [architecture v1](00-architecture_v1.md), section 10.C; this note says how it lands in the code that exists.
+
+**You are not alone. Others build on what you leave: the next implementer, the reviewers, release D and Eliott. Look for what exists before you write anything. Prefer changing or deleting code to adding it. If an attempt fails, remove it completely before you try another.**
+
+If this map is wrong somewhere, report it with the evidence. Do not work around it.
+
+## 1. Two releases
+
+| | C1, expected 0.6.0 | C2, expected 0.7.0, starts from the released C1 |
+|:--|:--|:--|
+| Content | Token records, compaction calls, dated prices, budgets on tokens, update inside a session, `murmuration usage`, status and ledger | Final session totals, `/lab-status`, global `policy.json`, CI boundary check |
+| Until then | `/lab-status` keeps its own reader and price table, and `lab_status.py --selftest` keeps comparing the two tables | |
+
+Status and the ledger move together with the prices: `ledger.actuals` skips a missing `used`, so an unknown price would read as USD 0 there.
+
+## 2. What the host's files hold
+
+Measured read-only on local sessions, Claude Code 2.1.345 to 2.1.358.
+
+| Question | Answer |
+|:--|:--|
+| Compaction log | `<session>/subagents/model-calls/calls.jsonl.record`. A call is a `sent` attachment (model, and in `from.runs[].agentId` the agent) and a `came` attachment (`requestId`, `usage` with the 5-minute / 1-hour split). 598 calls, 569 with usage, 29 unanswered |
+| Whose call is it? | 250 name their agent, 348 name none and are the main thread's; all agree with the transcripts. The line's own `agentId` is `model-calls`, the log itself |
+| Counted twice? | No: none of the 598 request ids is in a transcript |
+| Size | Median 20 KB, largest 1.2 MB. It also holds large `user` lines, which are not needed |
+| Requests per agent | At most 982 in the five largest transcripts |
+| Request times | In 410 transcripts, all 19,866 requests have a time and none is out of order. For all 282 coordinator messages, "requests before it" is the same by time and by position |
+| Late last request | 79 of 469 end records miss exactly one request; in 74 it is the final `SubagentHandback` call. The host most likely writes the line after the stop hook has read the file. **Inferred: confirm it live before relying on it** |
+| Live count against final totals | 1.8% of USD missing over 134 sessions (28 December: 1.6%), median session 0.6%. Four sessions whose total starts over an hour before their transcript are left out, as settled: they cannot be covered, and get no special code |
+
+## 3. Decisions
+
+1. **A stored request keeps its tokens, its model and its time. Cost is computed row by row on each call.** `load_resume` already reads every row on every call, and there are under 1,000. So the subtotals per model, speed and prompt-size band of architecture 5.3 are not built: they would have to be split again by price date.
+2. **The baseline is a point in the transcript, not an amount.** The state keeps how many requests preceded the start, and when it was. Raises already work this way (`Picked.n`). Compaction calls have no position in the transcript, so they compare by time. Both ends of the subtraction then always use the same prices (architecture 5.6, invariant 4).
+3. **A ledger run is a time window.** The runs that began at or after `since` are all of an agent's work from the first of them on. One start time per agent is enough; the binary does not need to know about runs.
+4. **Prices have a start date.** A `prices.json` row may carry `from`. A request takes the newest row whose `from` is not after its time. A row without `from` applies where no dated row does. No row that applies means an unknown cost. Costs are always recomputed, except in closed ledger records, which keep their USD and gain tokens and the price source.
+5. **An end record is provisional.** The hook does not wait. `murmuration usage` reads the new end of the transcript when status or the ledger asks.
+6. **Two files per agent, written by the same step.** The record file is durable and append-only; the resume point is disposable. When the transcript must be read from its start, the record file is replaced only after that read has succeeded. If the transcript is gone, the records stand.
+
+## 4. Module map
+
+One parser, one price function, one place in Python that calls the binary. A second one is a defect, even if it works.
+
+### C1
+
+| Part | Reuse | Change | Delete |
+|:--|:--|:--|:--|
+| `metering/transcript.rs` | `Req` (holds every count), `scan_from` and its merge rule, `requests` | Keep each request's first time; read the compaction log as a second source from its own offset; the output estimate moves here from `price.rs`, because it is counting | `figures_of` calls while reading |
+| `metering/resume.rs` | Safe opens, open-request window, checksums, atomic replacement | Rows hold tokens, time and a model index; raise `SCAN_FORMAT`; write the record file in the same step; store the transcript's path, so `usage` can find it | Cost columns; prices in `scan_sig` |
+| `metering/price.rs` | The shipped table, `price_row`, `cache_write_5m` | `price(tokens, endpoint, time)` returns USD or unknown, with source and date; `LONG_HAIKU` becomes an ordinary `above` row; `prices.json`, local then global | The Opus 5.5 fallback |
+| `budget.rs` | `St`, `parse_state`, `handle_locked`, `fields`, the notice schedule | State carries a version and the baseline of decision 2; notes show tokens and "cost unknown"; the USD limit applies to the priced part | USD baseline, except as the offset of a 0.5.0 state |
+| `main.rs` | `print_usage`, `usage_json` | One query for many agents with a start time each; output format 2 | Format 1, once nothing reads it |
+| `ledger.py`, `mcp_tools/status.py`, `mcp_tools/ledger_close.py` | `read_log` for runs, names and signs of work; `build_manifest.host_binary` | One shared function calls the binary once per tool call; USD may be unknown; totals say what they leave out | The summing of `used` |
+| `install_binary.py` | `untried`, `put_binary` and its stamp, `--if-missing` | The next prompt also installs when the plugin ships a newer binary | nothing |
+
+### C2
+
+| Part | Reuse | Change | Delete |
+|:--|:--|:--|:--|
+| Final totals | The host's `cost-state` record; `load_sessions`' rule that a copied record belongs to the session it names | Moves to Rust, with architecture 5.6, invariant 5 | nothing |
+| `lab_status.py` | Its report layout | Reads `murmuration usage` through C1's shared function | `PRICES`, `message_usd`, `merge_usage`, `parse_transcript`, `Cache`, `prices_match_the_hook` |
+| Policy layer | `profile.merge_policy` already takes several layers; `budget.lead_policy` | A global file below the local one; `policy_show` names the file behind each value | nothing |
+| CI | `guard-binaries.yml` | Fails when code outside `metering/` names a host usage file or a price | nothing |
+
+## 5. Traps
+
+- **Time of an untimed request.** The host always writes one, but recorded scenarios do not, and those are never rewritten. Such a request takes the time of the timed line before it and keeps its position.
+- **A `sent` without its `came`.** The two can fall in different reads, and 29 calls were never answered. Keep the pending ones in the resume point; do not hold the offset back for them.
+- **Resumed and cold reads must agree,** compaction calls included, whatever the order in which the two files grew.
+- **Open requests at the end.** The last `SCAN_KEEP` requests stay open. When an agent stops they must reach the record file too, since the transcript may be deleted later.
+- **Locks.** `murmuration usage` writes the same files as the hook, so it takes the same agent lock.
+- **Endpoint.** The transcript does not name it. The hook notes the host name only: never a path, a user part or a key. Unset in the environment means the public endpoint; another cloud provider means unknown. A request whose endpoint is unknown is priced only by a `*` row.
+- **0.5.0 state.** `parse_state` accepts an exact list of keys. A state without a version keeps its limits, raises, timers and USD offset until the agent ends.
+- **Agents that ended before the upgrade** have no records. Status and the ledger show the USD that `harness.jsonl` holds, marked as such, with tokens unknown.
+- **`finite(None)`** in `ledger.py` turns a missing figure into nothing, and a sum then into 0. Every sum over costs needs an explicit "unknown" result.
+- **No usable binary** (Alpine, for example): the tools say so and show no zero.
+- **`core/python/cost_model/` is not touched.** It is hashed into `model_version`.
+- **Public files say "an institute gateway",** without its name, address or models.
+
+## 6. How it is checked
+
+- **Speed.** Time the budget hook on a long transcript, cold and resumed, on 0.5.0 before any change, and again before the pull request. It runs after every tool call and may not get noticeably slower.
+- **Size.** Each leaf reports lines added and removed, and what it deleted. A new helper names the existing ones that could not serve, and why.
+- **Reviewers** are not the implementers. One attacks the counts and stored formats; one reads the whole branch for duplicates, leftovers of failed attempts, unused code and work repeated on each hook call.
+- **Tests** are kept only if they name a future mistake and were seen failing on an injected bug. Other checks are run once and noted.
+
+## 7. Differences from architecture v1
+
+| Architecture | Here | Why |
+|:--|:--|:--|
+| 5.3: subtotals per model, speed and prompt-size band | Rows priced one by one | Few rows; prices now also depend on the date |
+| 5.6, invariant 4: baseline stored in tokens | Baseline stored as a point in the transcript | Same guarantee, smaller state, and what raises already do |
+| 5.1: `price(tokens, endpoint)` | Also takes the time | Dated prices |
+
+## 8. Open for C2
+
+Main threads of past sessions have no recorded endpoint, so the shipped table would not price them, while `/lab-status` prices them today. C2 settles this before it changes the report. Final totals carry the host's own USD, which covers sessions that ended.
