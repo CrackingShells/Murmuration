@@ -34,7 +34,21 @@ Result 1: the design's cause holds on 2.1.316, and newer hosts do not show the l
 **Implementation Logic**:
 Probe. Budget hook of the 0.5.0 release binary on a long real transcript, cold (no resume point) and resumed (a few new lines), at least 20 runs each, median and spread. A run counts as resumed only if a resume point was on disk before it. Write down the exact command and how the transcript is made or chosen, without its content.
 
-Result 2: pending.
+Result 2: `budget` on `PostToolUse`, 0.5.0 release binary (`bin/aarch64-apple-darwin/murmuration`), 2026-12-31. Transcript: the largest subagent transcript then under `~/.claude/projects`, 18,912,958 bytes, 982 requests. 40 runs each after 5 warm-up rounds; Apple M3 Pro, 12 cores, load average (1 min) 5.6 to 5.8 from other work.
+
+| ms | min | q1 | median | q3 | max |
+|:--|--:|--:|--:|--:|--:|
+| `--version` (process start) | 6.2 | 11.8 | 12.3 | 13.3 | 14.7 |
+| cold | 93.0 | 94.5 | 95.6 | 97.7 | 119.7 |
+| resumed | 12.1 | 14.7 | 15.9 | 17.0 | 22.7 |
+
+Method:
+
+- Command: the binary with the argument `budget`, the event on stdin, timed around the process. Environment: `PATH`, `HOME`, `CLAUDE_PLUGIN_ROOT` (a folder holding the plugin's `profile.json`), `CLAUDE_PROJECT_DIR` (the lab).
+- Lab: `lab/__statera__/` and a copy of the transcript at `lab/session/subagents/agent-t1.jsonl`.
+- Event: `{"hook_event_name": "PostToolUse", "session_id": "session", "cwd": "<lab>", "transcript_path": "<lab>/session.jsonl", "agent_transcript_path": "<the copy>", "agent_id": "t1", "agent_type": "murmuration-research:explorer", "permission_mode": "default", "tool_name": "Bash", "tool_input": {"command": "true"}, "tool_response": {"stdout": "", "stderr": ""}}`. The same without the three tool keys, as `SubagentStart`, is sent once first, so that spend counts from there and no note is printed.
+- Each round runs `--version`, cold, then resumed. Cold: `t1.scan.json` and `t1.scan.bin` deleted before. Resumed: one synthetic request appended to the copy (an assistant line with `requestId` and `usage`, about 0.3 KB, and a tool result of 1 KB), and a marker put in the resume point's `skipped` list. A run counts only if the marker is still there afterwards (a read from the start drops it) and `off` equals the file size.
+- Script and transcript copy, kept outside the repository for the final comparison: `/private/tmp/claude-501/s/124686892573/scratchpad/timing/`, run as `python3 -I time_hook.py <binary> 40`.
 **Deliverables**: this file, table of times and method above
 **Consistency Checks**: `! grep -q '^Result 2: pending' __roadmap__/usage_metering_c1/token_records.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): record the 0.5.0 hook times`
