@@ -62,6 +62,8 @@ Method:
 - The output estimate moves from `price.rs` to `transcript.rs`: it is counting.
 
 Reuses `Req`, `scan_from`, its merge rule. Confirm (existing): USD and notes are unchanged, so the goldens pass unedited.
+
+Result 3: `golden_hooks.py --check` passed with no scenario edited (0 differences) and `cargo test` passed (16 tests), so USD and notes are unchanged. On the release build, a transcript with untimed lines gave each request its own time or that of the timed line before it. `ANTHROPIC_BASE_URL` with a user part, port, path and query left the host name alone; an IPv6 address gave its host; a URL without a scheme (after the attack below), a `/` inside a password, an empty host, a space, and Bedrock or Vertex switched on gave no endpoint; nothing set gave `api.anthropic.com`. The provider switches read are those Claude Code 2.1.316 names: Bedrock, Vertex, Foundry, Mantle, Claude on AWS and on Google Cloud; its gateway switch gives no endpoint when no base URL is set.
 **Deliverables**: `core/rust/src/metering/transcript.rs` (`Req` with time), `scripts/golden_hooks.py` (`child_env`), `scripts/e2e_*.py`
 **Consistency Checks**: `python3 -I scripts/golden_hooks.py --check` and `cargo test --manifest-path core/rust/Cargo.toml` (expected: PASS)
 **Commit**: `refactor(metering): keep time and endpoint of each request`
@@ -75,6 +77,16 @@ Reuses `Req`, `scan_from`, its merge rule. Confirm (existing): USD and notes are
 - At a stop, the open requests (`SCAN_KEEP`) reach the record file too.
 
 Reuses `load_resume`, `save_resume`, `plain_open`, `crc32_from`. Guard G1, extending `a_transcript_read_in_pieces_…`: resumed and cold reads disagree, or a request is lost or doubled. Injected bugs: the write at stop is skipped; the record file is truncated before the cold read has succeeded. Golden snapshots contain every lab file, so changed scenarios are replaced under new names here.
+Result 4: in `.harness/usage/<session>/`, `<agent>.jsonl` holds the records (`metering/records.rs`), `<agent>.resume` and `<agent>.rows` the resume point. G1 passes and was seen failing: with the write at stop skipped (`stop: "q196" is not recorded`), with the record file emptied before the cold read (the requests of the old file are gone), and with the length check below removed (`a line twice`).
+
+- Crash between the two writes: records are written first, and the resume point notes the record file's length. A length that differs means a cold read, merged into the file by request id.
+- Shorter or replaced transcript: the read starts again; every recorded request stays, those still present are written as the transcript now gives them, at the endpoint first noted. Budgets still show what the transcript now holds.
+- A request that changes after a stop gets a second line; the last one counts.
+- Lock: both files are written under the agent's existing lock.
+- Every agent keeps the two files now, so `SCAN_MIN` is gone. `<agent>.scan.*` files of 0.5.0 are left where they are and not read.
+- The first line names the parent from the transcript's `.meta.json` (`parentAgentId`, or the main thread at `spawnDepth` 1) and holds `null` without it; the hook event names none. Rows repeat neither host, session nor agent.
+- Golden snapshots leave `usage/` out, so no recorded scenario changed; `token_records` and `token_records_running` are new and pin the record files.
+
 **Deliverables**: `core/rust/src/metering/resume.rs`, `mod.rs`; extended test in the metering module; new scenarios in `scripts/golden_hooks.py`
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(metering): store the tokens of each request per agent`
@@ -86,6 +98,10 @@ Reuses `load_resume`, `save_resume`, `plain_open`, `crc32_from`. Guard G1, exten
 - Probe first: field shapes on real local logs. Result noted here, code deleted.
 
 Guard G1 also covers any growth order of the two files, and `sent` and `came` in different reads. Injected bug: the offset moves past an unanswered `sent` without keeping it.
+Result 5: probe of 86 local logs (617 calls). Every line is stamped `agentId: model-calls`. A `sent` attachment (source `compact`) has `model` and two `from.runs`: the compaction prompt's (`model-calls`) and the conversation's, with an `agentId` for a subagent (257) and without for the main thread (360). The `came` attachment is not the `sent` line's child: a `user` line stands between them in 616 of 617, so they are paired along `parentUuid`; 18 times two calls were open at once. 587 answers have `requestId` and `usage`, the other 30 none. None of their request ids is in a transcript. G1 passes and was seen failing with the open calls dropped at the end of a read (resumed and cold reads differ at `a log line`). Only calls of source `compact` are counted. A missing log leaves what was read, a shorter one is read from its start; calls already read stay and still count. `token_records_compaction` pins the spend and the records.
+
+Attack after step 5 (500 random growth and lone-CR orders, 120 crash sequences, 70 parallel hooks, 500 local transcripts): no wrong count. Fixed afterwards: a shorter compaction log dropped the calls already read, so spend fell (now in G1, seen failing with them dropped); the resume point held the text of the open requests (now a hash per block and the character count); the agent's files were readable by others (now 0600 on unix); a base URL without a scheme was stored as a host; a call naming several agents now counts for the last one only.
+
 **Deliverables**: `core/rust/src/metering/transcript.rs`, `resume.rs`; extended G1
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(metering): count compaction calls against the agent's budget`

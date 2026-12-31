@@ -1,12 +1,11 @@
 //! The price table and the formula: USD per request.
 
-use super::transcript::Req;
+use super::transcript::{charged_output, Req};
 use crate::text::{self, Text};
 
-pub(super) const CHARS_PER_TOKEN: f64 = 1.3;
 pub(super) const LONG_HAIKU: [f64; 5] = [0.50, 2.50, 0.05, 0.625, 1.0];
 
-/// USD per million tokens (input, output, cache read, cache write 5 minutes, cache write 1 hour). Sorted by name, the order `scan_sig` writes.
+/// USD per million tokens (input, output, cache read, cache write 5 minutes, cache write 1 hour).
 pub(super) const PRICES: [(&str, [f64; 5]); 7] = [
     ("claude-fable-5-1", [10.0, 50.0, 0.25, 12.5, 20.0]),
     ("claude-fable-5-2", [8.0, 40.0, 0.20, 10.0, 16.0]),
@@ -52,18 +51,11 @@ pub(super) fn cache_write_5m(r: &Req) -> i128 {
     r.cw5 + 0.max(r.cw - r.cw5 - r.cw1)
 }
 
-/// The output tokens charged: the recorded count, or the estimate from the content when that is larger (a transcript can record a stream's first count only).
-pub(super) fn charged_output(r: &Req) -> i128 {
-    let chars: usize = r.blocks.iter().map(Vec::len).sum();
-    r.out.max((chars as f64 / CHARS_PER_TOKEN) as i128)
-}
-
-/// The figures of an open request: cost, recorded cost, live, unpriced.
+/// The figures of a request: cost, recorded cost, live, unpriced.
 pub(super) fn figures_of(r: &Req) -> (f64, f64, i64, i64) {
     let cost = usd_of(&r.model, r, charged_output(r));
     let recorded = usd_of(&r.model, r, r.out);
-    let synthetic = r.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>"));
-    let live = !synthetic || r.inp + r.out + r.cr + r.cw != 0;
+    let live = r.counts();
     let unpriced = live && row(&price_row(&r.model)).is_none();
     (cost, recorded, i64::from(live), i64::from(unpriced))
 }

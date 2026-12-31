@@ -1,19 +1,20 @@
 //! What a transcript cost: the requests it holds, priced as the hook charges them.
 //!
-//! Nothing here knows of budgets, ledgers or hand-backs. `agent_usage` reads only what an agent's transcript gained since the last call, `context_size` the main thread's tail.
+//! Nothing here knows of budgets, ledgers or hand-backs. `agent_usage` reads only what an agent's transcript and the session's compaction log gained since the last call, `context_size` the main thread's tail.
 
 mod price;
+mod records;
 mod resume;
 mod transcript;
 
 use crate::hook::{sum, Num};
 use crate::text::Text;
-use price::{cache_write_5m, charged_output, figures_of};
-use resume::{load_resume, plain_file, save_resume, scan_path};
+use price::{cache_write_5m, figures_of};
+use resume::{load_resume, plain_file, save_resume, Files};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::path::Path;
-use transcript::{requests, scan, scan_resume};
+use std::path::{Path, PathBuf};
+use transcript::{charged_output, read_calls, requests, scan, scan_resume, Calls};
 
 pub(crate) use transcript::context_size;
 
@@ -49,12 +50,52 @@ pub(crate) struct Usage {
     pub(crate) skipped: Skipped,
 }
 
-/// A transcript under 64 KiB is read whole, and no resume point is kept for it: the read costs less than the file.
-const SCAN_MIN: u64 = 1 << 16;
+/// An agent whose usage is read.
+pub(crate) struct Agent<'a> {
+    /// the store's harness folder
+    pub(crate) harness: &'a Path,
+    /// the main transcript, whose name is the session's and whose folder of the same name holds the compaction log; without it nothing is kept
+    pub(crate) main: Option<&'a str>,
+    pub(crate) id: &'a str,
+    /// the agent's own transcript
+    pub(crate) transcript: &'a str,
+}
 
-/// The usage of an agent's transcript, or nothing when it cannot be opened. `dir` is the store's harness folder, where the resume point is kept; the caller holds the agent's lock.
-pub(crate) fn agent_usage(dir: &Path, agent: &str, transcript: &str, pick: Pick) -> Option<Usage> {
-    scan_agent(dir, agent, transcript, SCAN_MIN, pick)
+/// The usage of an agent's transcript and compaction calls, or nothing when the transcript cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
+/// At a `stop` the open requests are recorded too.
+pub(crate) fn agent_usage(agent: &Agent, stop: bool, pick: Pick) -> Option<Usage> {
+    scan_agent(agent, stop, pick, endpoint().as_deref())
+}
+
+/// The host name of the model endpoint this environment sends requests to; nothing when it cannot be told (another cloud provider, or a base URL without a plain host name).
+/// Nothing else of the URL is kept: no path, no user part, no key.
+fn endpoint() -> Option<String> {
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let on = |provider: &str| set(&format!("CLAUDE_CODE_USE_{provider}")).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+    if ["BEDROCK", "VERTEX", "FOUNDRY", "MANTLE", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"].iter().any(|p| on(p)) {
+        return None;
+    }
+    match set("ANTHROPIC_BASE_URL") {
+        Some(url) => host_of(&url),
+        None => (!on("GATEWAY")).then(|| "api.anthropic.com".to_string()),
+    }
+}
+
+/// The host name of a URL, in lower case; nothing when it is not plainly one.
+fn host_of(url: &str) -> Option<String> {
+    let url = url.trim();
+    let (_, rest) = url.split_once("://")?; // without a scheme, anything could stand there, a key too
+    let (authority, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    if path.contains('@') {
+        return None; // a `/` inside a password: what stands before it is not the host
+    }
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let (host, port, v6) = match authority.strip_prefix('[').and_then(|a| a.split_once(']')) {
+        Some((host, port)) => (host, port.strip_prefix(':').unwrap_or(port), true),
+        None => authority.split_once(':').map_or((authority, "", false), |(host, port)| (host, port, false)),
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') || (v6 && c == ':');
+    (!host.is_empty() && host.chars().all(plain) && port.chars().all(|c| c.is_ascii_digit())).then(|| host.to_ascii_lowercase())
 }
 
 /// What the requests of one model add up to.
@@ -79,7 +120,7 @@ pub(crate) struct Totals {
     pub(crate) unpriced: i64,
 }
 
-/// The totals of a transcript, read whole with the reader and the price of `agent_usage`; no resume point.
+/// The totals of a transcript (without compaction calls), read whole with the reader and the price of `agent_usage`; no resume point.
 pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
     std::fs::File::open(transcript)?;
     let requests = requests(transcript).ok_or_else(|| io::Error::other("cannot be read"))?;
@@ -105,23 +146,43 @@ pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
     Ok(totals)
 }
 
-/// `agent_usage` that keeps a resume point from `min` bytes on.
-/// A resume file that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
-fn scan_agent(dir: &Path, aid: &str, path: &str, min: u64, pick: Pick) -> Option<Usage> {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return None;
+/// `agent_usage` with the endpoint given. `endpoint` is noted on the requests this call reads first.
+/// A file of the agent that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
+fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
+    let path = agent.transcript;
+    let Some((main, session)) = agent.main.and_then(|m| Some((m, Path::new(m).file_stem()?.to_string_lossy()))) else {
+        return scan(path, pick, &[]);
     };
-    if !(plain_file(&scan_path(dir, aid, "json")) && plain_file(&scan_path(dir, aid, "bin"))) {
-        return scan(path, pick);
+    let session = session.as_ref();
+    let log = PathBuf::from(main.strip_suffix(".jsonl").unwrap_or(main)).join("subagents").join("model-calls").join("calls.jsonl.record");
+    let files = Files::new(agent.harness, session, agent.id);
+    if !(plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows)) {
+        let mut calls = Calls::default();
+        read_calls(&log, agent.id, &mut calls, None);
+        return scan(path, pick, &calls.done);
     }
-    let prev = load_resume(dir, aid);
-    if prev.is_none() && meta.len() < min {
-        return scan(path, pick);
+    // the record file says whose transcript this is from the agent's first call on, before the transcript may exist
+    let mut reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
+    if reclen.is_none() && records::create(&files, agent, session).is_ok() {
+        reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
     }
-    let prev_off = prev.as_ref().map(|p| p.off);
-    let (usage, resume) = scan_resume(path, prev, pick)?;
-    if resume.fresh || prev_off != Some(resume.off) {
-        let _ = save_resume(dir, aid, &resume);
+    if std::fs::metadata(path).is_err() {
+        return None; // the records stand
+    }
+    // a record file of another length than the resume point left was written since (a crash between the two): read from the start and merge
+    let mut prev = load_resume(&files).filter(|p| Some(p.reclen) == reclen);
+    let mut calls = prev.as_mut().map(|p| std::mem::take(&mut p.calls)).unwrap_or_default();
+    let prev_off = prev.as_ref().map(|p| (p.off, calls.off));
+    let skipped = read_calls(&log, agent.id, &mut calls, endpoint);
+    let (mut usage, mut resume) = scan_resume(path, prev, pick, endpoint, &calls.done)?;
+    usage.skipped.extend(skipped.iter().cloned());
+    resume.skipped.extend(skipped);
+    resume.calls = calls;
+    // records first: the resume point moves only past what they hold
+    if let Ok(wrote) = records::write(&files, agent, session, &mut resume, stop) {
+        if wrote || resume.fresh || prev_off != Some((resume.off, resume.calls.off)) {
+            let _ = save_resume(&files, &mut resume);
+        }
     }
     Some(usage)
 }

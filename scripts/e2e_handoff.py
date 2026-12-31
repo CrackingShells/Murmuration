@@ -108,6 +108,13 @@ def score(answer, want):
     return [k for k in want if answer.get(k) == want[k]]
 
 
+def isolate(home):
+    """The hooks and tools under test see neither the user's endpoint nor the configuration in their home folder: `home` stands for it."""
+    for name in [k for k in os.environ if k.startswith("ANTHROPIC") or k == "XDG_CONFIG_HOME"]:
+        del os.environ[name]
+    os.environ.update(HOME=home, USERPROFILE=home)
+
+
 def env_for(**extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION"))}
     env.update(CLAUDE_PLUGIN_ROOT=PLUGIN, **extra)
@@ -154,6 +161,8 @@ def main(argv):
     live = "--live" in argv
     failures, tmp = [], tempfile.mkdtemp(prefix="e2e-handoff-")
     try:
+        if not live:   # `--live` runs the user's own `claude`, which needs both
+            isolate(os.path.join(tmp, "home"))
         build(tmp)
         want = truth(tmp)
 

@@ -11,7 +11,7 @@ MAX_ENTRIES = 5000        # directory entries looked at
 MAX_TEXT = 200            # characters of a name or a type
 MAX_STATE = 1 << 16       # bytes of one state file
 LOG_TAIL = 1 << 18        # bytes read from the end of the log
-SCAN = ".scan.json"       # the budget hook's `<agent>.scan.json` (its read offset and open requests) lives in the same folder: it is no agent state
+SCAN = ".scan.json"       # `<agent>.scan.json`, the read offset and open requests an earlier version kept in the same folder, is no agent state
 
 TOOL = {
     "name": "status",

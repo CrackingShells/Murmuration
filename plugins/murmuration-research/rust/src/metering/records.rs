@@ -1,0 +1,157 @@
+//! The record file of an agent (`<agent>.jsonl`): one line that says whose it is, then a line per request with its tokens, time, endpoint and model, and no price.
+//! It outlives the transcript: a line is only appended, and a read from the start of the transcript replaces the file with one that keeps every request it held.
+//! A request written again (it grew after a stop) has two lines; the last one counts.
+
+use super::resume::{crc32, plain_open, replace, Files, Resume};
+use super::transcript::{estimate, Req};
+use super::Agent;
+use crate::json::{self, Value};
+use crate::text::{self, text, Text};
+use std::collections::HashMap;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+
+const RECORD_FORMAT: i64 = 1;
+
+/// The parent `.meta.json` beside the transcript names: an agent's id, `main` for one the main thread started, nothing when it cannot be told.
+fn parent(transcript: &str) -> Value {
+    let meta = format!("{}.meta.json", transcript.strip_suffix(".jsonl").unwrap_or(transcript));
+    let Some(meta) = std::fs::read_to_string(meta).ok().and_then(|s| json::loads(&s).ok()) else {
+        return Value::Null;
+    };
+    match meta.get("parentAgentId") {
+        Some(Value::Str(t)) => Value::Str(t.clone()),
+        _ if matches!(meta.get("spawnDepth"), Some(Value::Int(d)) if d == "1") => Value::Str(text("main")),
+        _ => Value::Null,
+    }
+}
+
+fn line_of(items: Vec<(&str, Value)>) -> String {
+    let mut out = String::new();
+    json::dump(&Value::Obj(items.into_iter().map(|(k, v)| (text(k), v)).collect()), &mut out);
+    out.push('\n');
+    out
+}
+
+fn header(agent: &Agent, session: &str) -> String {
+    let s = |x: &str| Value::Str(text(x));
+    line_of(vec![("v", Value::Int(RECORD_FORMAT.to_string())), ("host", s("claude-code")), ("session", s(session)), ("agent", s(agent.id)), ("parent", parent(agent.transcript)), ("transcript", s(agent.transcript))])
+}
+
+fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
+    let int = |n: i128| Value::Int(n.to_string());
+    let opt = |t: Option<Text>| t.map_or(Value::Null, Value::Str);
+    let unsplit = r.cw - r.cw5 - r.cw1;
+    line_of(vec![
+        ("v", int(RECORD_FORMAT.into())),
+        ("request", opt(key.clone())),
+        ("ts", r.ts.map_or(Value::Null, Value::Float)),
+        ("endpoint", opt(r.endpoint.as_deref().map(text))),
+        ("model", opt(r.model.clone())),
+        ("kind", Value::Str(text(kind))),
+        ("input", int(r.inp)),
+        ("cache_read", int(r.cr)),
+        ("cache_write_5m", int(r.cw5)),
+        ("cache_write_1h", int(r.cw1)),
+        ("cache_write_unsplit", if unsplit > 0 { int(unsplit) } else { Value::Null }),
+        ("output", int(r.out)),
+        ("output_estimate", int(estimate(r))),
+        ("speed", opt(r.fast.then(|| text("fast")))),
+    ])
+}
+
+/// Makes the record file with its first line, when the agent has none yet.
+pub(super) fn create(files: &Files, agent: &Agent, session: &str) -> io::Result<()> {
+    std::fs::create_dir_all(&files.dir)?;
+    replace(&files.records, header(agent, session).as_bytes())
+}
+
+/// A request of this read: its key, itself, its kind, and whether it is to be recorded now.
+type Item<'a> = (&'a Option<Text>, &'a mut Req, &'static str, bool);
+
+/// Writes the requests this read closes, at a stop the open ones too, and the answered compaction calls; says whether it wrote.
+pub(super) fn write(files: &Files, agent: &Agent, session: &str, r: &mut Resume, stop: bool) -> io::Result<bool> {
+    let upto = if stop { r.tail.len() } else { r.leave };
+    let turns = r.tail.iter_mut().enumerate().map(|(i, (k, q))| (&*k, q, "turn", i < upto));
+    let mut items: Vec<Item> = turns.chain(r.calls.done.iter_mut().map(|(k, q)| (&*k, q, "compaction", true))).collect();
+    if r.fresh {
+        return rebuild(files, agent, session, &mut r.reclen, &mut items);
+    }
+    let mut out = String::new();
+    for (key, req, kind, due) in &mut items {
+        if !*due || !req.counts() {
+            continue;
+        }
+        let line = record(key, req, kind);
+        let mark = crc32(line.as_bytes());
+        if req.written != Some(mark) {
+            req.written = Some(mark);
+            out += &line;
+        }
+    }
+    if out.is_empty() {
+        return Ok(false);
+    }
+    let mut f = plain_open(&files.records, true, false)?;
+    f.seek(SeekFrom::End(0))?;
+    f.write_all(out.as_bytes())?;
+    r.reclen += out.len() as u64;
+    Ok(true)
+}
+
+/// After a read from the start: the old file's requests, each as the transcript now gives it when it still holds it (at the endpoint first noted), then the new ones.
+/// A request the transcript no longer holds stays as it was. One it still holds in part (cut in the middle of its lines) is written with what is left, and that line counts.
+fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items: &mut [Item]) -> io::Result<bool> {
+    let mut old = Vec::new();
+    plain_open(&files.records, false, false)?.read_to_end(&mut old)?;
+    let old = String::from_utf8_lossy(&old);
+    let mut lines = old.split_inclusive('\n').filter(|l| l.ends_with('\n'));
+    let mut out = lines.next().filter(|l| json::loads(l).is_ok_and(|h| h.get("agent").is_some())).map_or_else(|| header(agent, session), str::to_string);
+    // the last line of each request, in the order the requests first appear
+    let mut order: Vec<Option<Text>> = Vec::new();
+    let mut kept: HashMap<Option<Text>, (&str, Option<String>)> = HashMap::new();
+    for line in lines {
+        let Ok(rec) = json::loads(line) else { continue };
+        let key = match rec.get("request") {
+            Some(Value::Str(t)) => Some(t.clone()),
+            Some(Value::Null) => None,
+            _ => continue,
+        };
+        let endpoint = match rec.get("endpoint") {
+            Some(Value::Str(t)) => Some(text::string(t)),
+            _ => None,
+        };
+        if kept.insert(key.clone(), (line, endpoint)).is_none() {
+            order.push(key);
+        }
+    }
+    let at: HashMap<Option<Text>, usize> = items.iter().enumerate().map(|(i, item)| (item.0.clone(), i)).collect();
+    let mut done = vec![false; items.len()];
+    for key in &order {
+        let Some((line, endpoint)) = kept.get(key) else { continue };
+        match at.get(key) {
+            // INDEX: `at` holds positions of `items`, which `done` matches
+            Some(&i) if items[i].1.counts() => {
+                let (_, req, kind, _) = &mut items[i];
+                req.endpoint.clone_from(endpoint);
+                let new = record(key, req, kind);
+                req.written = Some(crc32(new.as_bytes()));
+                out += &new;
+                done[i] = true;
+            }
+            _ => out += line,
+        }
+    }
+    for ((key, req, kind, due), done) in items.iter_mut().zip(done) {
+        if !done && *due && req.counts() {
+            let new = record(key, req, kind);
+            req.written = Some(crc32(new.as_bytes()));
+            out += &new;
+        }
+    }
+    *reclen = out.len() as u64;
+    if out.as_str() == old {
+        return Ok(false);
+    }
+    replace(&files.records, out.as_bytes())?;
+    Ok(true)
+}
