@@ -461,7 +461,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
     let calls: Vec<_> = calls.iter().map(|(_, r)| (r.ts, figures(r))).collect();
     let usage = Usage {
         brief: brief.clone().unwrap_or_default(),
-        requests: turns.iter().chain(calls.iter().map(|c| &c.1)).map(|f| f.2).sum(),
+        requests: turns.iter().chain(calls.iter().map(|c| &c.1)).map(|f| f.1).sum(),
         turns,
         calls,
         picked: picked.clone(),
@@ -507,14 +507,13 @@ pub(super) fn scan(path: &str, pick: Pick, endpoint: Option<&str>, calls: &[(Opt
     scan_resume(path, None, pick, endpoint, calls, prices).map(|(u, _)| u)
 }
 
-/// The figures of a request: cost, recorded cost, live, unpriced, unpriced tokens. A cost that is unknown adds nothing; its request and tokens are counted instead.
-pub(super) fn figures_of(r: &Req, prices: &Prices) -> (f64, f64, i64, i64, i64) {
-    let cost = |out| prices.price(r, out).map(|c| c.usd);
-    let (charged, recorded) = (cost(charged_output(r)), cost(r.out));
+/// The figures of a request: cost, live, unpriced, unpriced tokens. A cost that is unknown adds nothing; its request and tokens are counted instead.
+pub(super) fn figures_of(r: &Req, prices: &Prices) -> (f64, i64, i64, i64) {
+    let charged = prices.price(r, charged_output(r)).map(|c| c.usd);
     let live = r.counts();
     let unpriced = live && charged.is_none();
     let tokens = if unpriced { r.inp + charged_output(r) + r.cr + cache_write_5m(r) + r.cw1 } else { 0 };
-    (charged.unwrap_or(0.0), recorded.unwrap_or(0.0), i64::from(live), i64::from(unpriced), i64::try_from(tokens).unwrap_or(i64::MAX))
+    (charged.unwrap_or(0.0), i64::from(live), i64::from(unpriced), i64::try_from(tokens).unwrap_or(i64::MAX))
 }
 
 // ---- the main thread's context ----
@@ -612,7 +611,7 @@ mod tests {
     }
 
     fn same(a: &Usage, b: &Usage, label: &str) {
-        let bits = |u: &Usage, s: Spend| (s.usd.f().to_bits(), s.usd_recorded.f().to_bits(), s.unpriced, u.requests);
+        let bits = |u: &Usage, s: Spend| (s.usd.f().to_bits(), s.unpriced, u.requests);
         assert_eq!((bits(a, a.since(Start::default())), &a.brief), (bits(b, b.since(Start::default())), &b.brief), "{label}");
         assert_eq!(a.picked.len(), b.picked.len(), "{label}");
         for (x, y) in a.picked.iter().zip(&b.picked) {

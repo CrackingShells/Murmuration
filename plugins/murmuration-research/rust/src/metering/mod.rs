@@ -49,8 +49,6 @@ pub(crate) struct Start {
 /// What a part of an agent's usage cost. With `unpriced` above 0 the figures are a lower bound: those requests are in neither.
 pub(crate) struct Spend {
     pub(crate) usd: Num,
-    /// with the output tokens as the transcript records them
-    pub(crate) usd_recorded: Num,
     pub(crate) unpriced: i64,
     /// the tokens of those requests
     pub(crate) unpriced_tokens: i64,
@@ -64,7 +62,7 @@ impl Spend {
 }
 
 /// The figures of a request (`figures_of`).
-type Figures = (f64, f64, i64, i64, i64);
+type Figures = (f64, i64, i64, i64);
 
 /// What a transcript says so far.
 pub(crate) struct Usage {
@@ -104,7 +102,7 @@ impl Usage {
         });
         let figures: Vec<Figures> = turns.copied().chain(calls.map(|c| c.1)).collect();
         let usd = |of: fn(&Figures) -> f64| sum(&figures.iter().map(of).collect::<Vec<_>>());
-        Spend { usd: usd(|f| f.0), usd_recorded: usd(|f| f.1), unpriced: figures.iter().map(|f| f.3).sum(), unpriced_tokens: figures.iter().fold(0, |n, f| n.saturating_add(f.4)) }
+        Spend { usd: usd(|f| f.0), unpriced: figures.iter().map(|f| f.2).sum(), unpriced_tokens: figures.iter().fold(0, |n, f| n.saturating_add(f.3)) }
     }
 }
 

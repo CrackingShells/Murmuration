@@ -195,7 +195,6 @@ struct St {
     start: Start,
     /// USD taken off the spend since `start`: what a state of 0.5.0 had counted before its agent started; else 0
     offset: f64,
-    offset_recorded: f64,
     acc: f64,
     run_start: f64,
     run_open: bool,
@@ -210,8 +209,8 @@ struct St {
 
 /// The version of the state this binary writes, in `.harness/state/<agent_id>.json`. A state of 0.5.0, `.harness/<agent_id>.json`, has no version; it is read and left as it is.
 const STATE_VERSION: i64 = 1;
-const KEYS: [&str; 18] = [
-    "v", "role", "B", "T", "start_requests", "start_time", "offset_usd", "offset_usd_recorded", "acc", "run_start", "run_open", "last_seen", "k", "raises_done", "stops", "ceil_req", "brief_read", "warned",
+const KEYS: [&str; 17] = [
+    "v", "role", "B", "T", "start_requests", "start_time", "offset_usd", "acc", "run_start", "run_open", "last_seen", "k", "raises_done", "stops", "ceil_req", "brief_read", "warned",
 ];
 const KEYS_0_5: [&str; 15] = ["role", "B", "T", "base", "base_recorded", "acc", "run_start", "run_open", "last_seen", "k", "raises_done", "stops", "ceil_req", "brief_read", "warned"];
 
@@ -234,7 +233,6 @@ fn dump_state(st: &St) -> String {
     put("start_requests", J::I(st.start.requests as i64));
     put("start_time", J::F(st.start.time));
     put("offset_usd", J::F(st.offset));
-    put("offset_usd_recorded", J::F(st.offset_recorded));
     put("acc", J::F(st.acc));
     put("run_start", J::F(st.run_start));
     put("run_open", J::B(st.run_open));
@@ -285,23 +283,19 @@ fn parse_state(v: &Value, now: f64) -> Option<St> {
     };
     let names: Vec<String> = items.iter().map(|(k, _)| text::string(k)).collect();
     let g = |k: &str| v.get(k);
-    let (start, offset, offset_recorded) = if g("v").is_some() {
+    let (start, offset) = if g("v").is_some() {
         if names != KEYS || int64(g("v")?)? != STATE_VERSION {
             return None;
         }
         let start = Start { requests: usize::try_from(int64(g("start_requests")?)?).ok()?, time: float_of(g("start_time")?)? };
-        (start, float_of(g("offset_usd")?)?, float_of(g("offset_usd_recorded")?)?)
+        (start, float_of(g("offset_usd")?)?)
     } else {
-        // 0.5.0 wrote either list
+        // 0.5.0 wrote either list; the value of `base_recorded` is ignored
         let without: Vec<&str> = KEYS_0_5.iter().copied().filter(|k| *k != "base_recorded").collect();
         if names != KEYS_0_5 && names != without {
             return None;
         }
-        let recorded = match g("base_recorded") {
-            Some(x) => num_of(x)?.f(),
-            None => 0.0,
-        };
-        (Start { requests: 0, time: now }, num_of(g("base")?)?.f(), recorded)
+        (Start { requests: 0, time: now }, num_of(g("base")?)?.f())
     };
     let st = St {
         role: match g("role")? {
@@ -312,7 +306,6 @@ fn parse_state(v: &Value, now: f64) -> Option<St> {
         t: float_of(g("T")?)?,
         start,
         offset,
-        offset_recorded,
         acc: float_of(g("acc")?)?,
         run_start: float_of(g("run_start")?)?,
         run_open: bool_of(g("run_open")?)?,
@@ -954,7 +947,6 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
                 t,
                 start: Start { requests: seen.as_ref().map_or(0, Usage::len), time: now },
                 offset: 0.0,
-                offset_recorded: 0.0,
                 acc: 0.0,
                 run_start: now,
                 run_open: true,
@@ -1012,7 +1004,6 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
         t: 0.0,
         start: Start::default(),
         offset: 0.0,
-        offset_recorded: 0.0,
         acc: 0.0,
         run_start: now,
         run_open: true,
@@ -1072,7 +1063,6 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
     }
     let fields = |st: &St, rec: &mut Rec| {
         rec.set("B", J::F(round(st.b, 6))).set("T", J::F(round(st.t, 6))).set("used", figure_of(&spend, used, used));
-        rec.set("used_recorded", figure_of(&spend, used, less(spend.usd_recorded, st.offset_recorded)));
         rec.set("frac", if spend.is_unknown(used) { J::Null } else { J::F(round(usd_frac, 4)) }).set("t_frac", J::F(round(t_frac, 4))).set("which", J::S(which.into())).set("basis", J::S(BASIS.into()));
         rec.set("requests", J::I(seen.requests)).set("unpriced", J::I(spend.unpriced)).set("active_s", J::F(round(active_s(st, now), 1)));
     };
