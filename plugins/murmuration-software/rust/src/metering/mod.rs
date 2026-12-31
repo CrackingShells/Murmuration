@@ -282,7 +282,7 @@ fn scan_agent<'a>(agent: &Agent<'a>, stop: bool, pick: Pick, endpoint: Option<&s
     }
     // the record file says whose transcript this is from the agent's first call on, before the transcript may exist
     let mut reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
-    if reclen.is_none() && records::create(&files, agent, session).is_ok() {
+    if reclen.is_none() && records::create(&files, agent, session, endpoint).is_ok() {
         reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
     }
     if std::fs::metadata(path).is_err() {
@@ -341,7 +341,7 @@ impl Kept {
 
 /// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read
 /// them (the last request of a stopped agent, the open ones of a killed one). A request seen first here takes the endpoint last recorded for the agent, never this process's.
-/// With `write` the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
+/// With `write`, and an endpoint on record, the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
 /// The flag says whether these are all the agent's requests: its transcript was read, or is gone and the records stand.
 pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, bool) {
     let (transcript, mut requests, recorded) = records::read(records);
@@ -365,7 +365,8 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
     let Some(mut new) = read_new(&agent, &log, prev, pick, last.as_deref()) else {
         return (out, stand);
     };
-    if write && plain {
+    // without an endpoint nothing is written: the hook would take a request stored so as read, and it would stay without a price
+    if write && plain && last.is_some() {
         keep(&files, &agent, session, &mut new, true);
     }
     let mut at: HashMap<Option<Text>, usize> = out.iter().enumerate().map(|(i, k)| (k.key.clone(), i)).collect();

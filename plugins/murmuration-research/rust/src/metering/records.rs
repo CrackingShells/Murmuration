@@ -1,4 +1,4 @@
-//! The record file of an agent (`<agent>.jsonl`): one line that says whose it is, then a line per request with its tokens, time, endpoint and model, and no price.
+//! The record file of an agent (`<agent>.jsonl`): one line that says whose it is and where its first call was sent, then a line per request with its tokens, time, endpoint and model, and no price.
 //! It outlives the transcript: a line is only appended, and a read from the start of the transcript replaces the file with one that keeps every request it held.
 //! A request written again (it grew after a stop) has two lines; the last one counts.
 
@@ -29,9 +29,9 @@ fn line_of(items: Vec<(&str, Value)>) -> String {
     dumped(&obj(items)) + "\n"
 }
 
-fn header(agent: &Agent, session: &str) -> String {
+fn header(agent: &Agent, session: &str, endpoint: Option<&str>) -> String {
     let s = |x: &str| Value::Str(text(x));
-    line_of(vec![("v", Value::Int(RECORD_FORMAT.to_string())), ("host", s("claude-code")), ("session", s(session)), ("agent", s(agent.id)), ("parent", parent(agent.transcript)), ("transcript", s(agent.transcript))])
+    line_of(vec![("v", Value::Int(RECORD_FORMAT.to_string())), ("host", s("claude-code")), ("session", s(session)), ("agent", s(agent.id)), ("parent", parent(agent.transcript)), ("transcript", s(agent.transcript)), ("endpoint", endpoint.map_or(Value::Null, s))])
 }
 
 fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
@@ -57,9 +57,9 @@ fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
 }
 
 /// Makes the record file with its first line, when the agent has none yet.
-pub(super) fn create(files: &Files, agent: &Agent, session: &str) -> io::Result<()> {
+pub(super) fn create(files: &Files, agent: &Agent, session: &str, endpoint: Option<&str>) -> io::Result<()> {
     std::fs::create_dir_all(&files.dir)?;
-    replace(&files.records, header(agent, session).as_bytes())
+    replace(&files.records, header(agent, session, endpoint).as_bytes())
 }
 
 /// A request of this read: its key, itself, its kind, and whether it is to be recorded now.
@@ -156,7 +156,7 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items:
     plain_open(&files.records, false, false)?.read_to_end(&mut old)?;
     let old = String::from_utf8_lossy(&old);
     let mut lines = old.split_inclusive('\n').filter(|l| l.ends_with('\n'));
-    let mut out = lines.next().filter(|l| json::loads(l).is_ok_and(|h| h.get("agent").is_some())).map_or_else(|| header(agent, session), str::to_string);
+    let mut out = lines.next().filter(|l| json::loads(l).is_ok_and(|h| h.get("agent").is_some())).map_or_else(|| header(agent, session, None), str::to_string);
     let (order, kept) = latest(lines);
     let at: HashMap<Option<Text>, usize> = items.iter().enumerate().map(|(i, item)| (item.0.clone(), i)).collect();
     let mut done = vec![false; items.len()];

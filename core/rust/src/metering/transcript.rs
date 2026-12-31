@@ -544,7 +544,7 @@ pub(crate) fn context_size(path: &str) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use super::super::resume::{load_resume, Files};
-    use super::super::{scan_agent, Agent, Prices, Spend, Start, Usage};
+    use super::super::{kept_requests, scan_agent, Agent, Prices, Spend, Start, Usage};
     use super::*;
 
     #[test]
@@ -609,6 +609,20 @@ mod tests {
         let agent = Agent { harness: &root, main: Some(&main), id: "a1", transcript: &fp, prices: &prices };
         let log = dir.join("s").join("subagents").join("model-calls").join("calls.jsonl.record");
         std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        // before an agent's transcript is there, the first line of its record file names the hook's endpoint; where none is known, a query writes nothing a later read of the hook could complete
+        let beside = dir.join("s").join("subagents").join("agent-b2.jsonl").to_str().unwrap().to_string();
+        let other = Agent { harness: &root, main: Some(&main), id: "b2", transcript: &beside, prices: &prices };
+        let file = Files::new(&root, "s", "b2").records;
+        let held = || std::fs::read_to_string(&file).unwrap();
+        for (endpoint, named) in [(Some("first"), true), (None, false)] {
+            let _ = std::fs::remove_file(&file);
+            assert!(scan_agent(&other, false, pick, endpoint).is_none());
+            assert_eq!(held().contains("\"endpoint\": \"first\""), named, "{}", held());
+        }
+        std::fs::write(&beside, asst("q1", 10, 0)).unwrap();
+        let before = held();
+        assert_eq!(kept_requests(&root, "s", "b2", before.as_bytes(), &prices, pick, true).0.len(), 1);
+        assert_eq!(held(), before, "nothing written without an endpoint");
         let compacted = || {
             let mut calls = Calls::default();
             read_calls(&log, "a1", &mut calls, None);
