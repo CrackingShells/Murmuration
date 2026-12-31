@@ -14,7 +14,7 @@
 **Implementation Logic**:
 Confirm (existing): cargo tests, goldens, vendor check, the self-test of each changed Python script, both e2e scripts with `MURMURATION_EXE` on the local build, and commitizen on `origin/main..HEAD`.
 
-Result 1: pending.
+Result 1: done on macOS, on `9124330`; the merge `0e0fecd` has the same tree outside the roadmap. All exit 0: 18 cargo tests, release build, goldens, vendor check, self-tests of `ledger.py`, `mcp_server.py` and `install_binary.py` in both plugins and of `lab_status.py`, `e2e_handoff.py`, `e2e_family.py` with the local build, commitizen on `origin/main..HEAD`. `core/python/` without `install_binary.py` has 9536 lines, below the 9677 it started from. Clippy, which CI does not run, reports five errors, all already on `origin/main`. Not run: CI itself, and the suite on Windows and Linux.
 **Deliverables**: this file, results above
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` and `python3 -I scripts/vendor_core.py --check` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): record the full automated checks`

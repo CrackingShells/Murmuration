@@ -12,7 +12,7 @@ Last level. Proves the release in live sessions and prepares the pull request, w
 Each condition of the campaign has evidence or is reported as open.
 
 ## Pre-conditions
-- [ ] Both reviews are closed
+- [x] Both reviews are closed
 - [ ] Test packages for macOS and Windows are built from the reviewed tip
 
 ## Success Gates
