@@ -73,6 +73,7 @@ One parser, one price function, one place in Python that calls the binary. A sec
 - **Locks.** `murmuration usage` writes the same files as the hook, so it takes the same agent lock.
 - **Endpoint.** The transcript does not name it. The hook notes the host name only: never a path, a user part or a key. Unset in the environment means the public endpoint; another cloud provider means unknown. A request whose endpoint is unknown is priced only by a `*` row.
 - **0.5.0 state.** `parse_state` accepts an exact list of keys. A state without a version keeps its limits, raises, timers and USD offset until the agent ends.
+- **0.5.0 put back.** A 0.5.0 session that starts again restores its binary until the next prompt of a newer session, and 0.5.0 is silent about a state it cannot read (probed). So the new state has a file of its own and the old one stays: 0.5.0 then goes on from its own state, or from brief and transcript. The new state wins where both exist.
 - **Agents that ended before the upgrade** have no records. Status and the ledger show the USD that `harness.jsonl` holds, marked as such, with tokens unknown.
 - **`finite(None)`** in `ledger.py` turns a missing figure into nothing, and a sum then into 0. Every sum over costs needs an explicit "unknown" result.
 - **No usable binary** (Alpine, for example): the tools say so and show no zero.
@@ -93,7 +94,6 @@ One parser, one price function, one place in Python that calls the binary. A sec
 | 5.3: subtotals per model, speed and prompt-size band | Rows priced one by one | Few rows; prices now also depend on the date |
 | 5.6, invariant 4: baseline stored in tokens | Baseline stored as a point in the transcript | Same guarantee, smaller state, and what raises already do |
 | 5.1: `price(tokens, endpoint)` | Also takes the time | Dated prices |
-
 | 11: ledger and status read usage as JSON and keep their own readers of the hook's log and state | The binary also works out agents, names and runs; the Python readers go | Eliott, 2026-12-31: later work removes the Python layers, so C1 moves to Rust what it touches and adds no Python logic. The hook writes these files, so it should read them too |
 
 ## 8. Open for C2
