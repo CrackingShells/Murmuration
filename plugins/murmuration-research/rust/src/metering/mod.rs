@@ -61,26 +61,38 @@ impl Spend {
     }
 }
 
-/// The figures of a request (`figures_of`).
-type Figures = (f64, i64, i64, i64);
-
-/// What a transcript says so far.
-pub(crate) struct Usage {
+/// What a transcript says so far. Its requests are priced when a spend is asked.
+pub(crate) struct Usage<'a> {
     /// the first user message
     pub(crate) brief: Text,
-    /// the agent's own requests
-    turns: Vec<Figures>,
-    /// its compaction calls, each with its time
-    calls: Vec<(Option<f64>, Figures)>,
+    /// the agent's own requests: those closed, then the open ones
+    closed: Vec<(u64, Req)>,
+    tail: Vec<(Option<Text>, Req)>,
+    /// its compaction calls
+    calls: Vec<(Option<Text>, Req)>,
+    prices: &'a Prices,
     pub(crate) requests: i64,
     pub(crate) picked: Vec<Picked>,
     pub(crate) skipped: Skipped,
 }
 
-impl Usage {
+impl<'a> Usage<'a> {
+    /// Takes what a read holds, once nothing more is written from it.
+    fn new(read: Resume, prices: &'a Prices) -> Self {
+        let Resume { brief, closed, tail, calls, picked, skipped, .. } = read;
+        let (closed, calls) = (closed.rows, calls.done);
+        let mut usage = Self { brief: brief.unwrap_or_default(), closed, tail, calls, prices, requests: 0, picked, skipped };
+        usage.requests = usage.turns().chain(usage.calls.iter().map(|c| &c.1)).map(|r| i64::from(r.counts())).sum();
+        usage
+    }
+
+    fn turns(&self) -> impl Iterator<Item = &Req> {
+        self.closed.iter().map(|c| &c.1).chain(self.tail.iter().map(|t| &t.1))
+    }
+
     /// The number of the agent's own requests: the `Start` of what comes after them.
     pub(crate) fn len(&self) -> usize {
-        self.turns.len()
+        self.closed.len() + self.tail.len()
     }
 
     /// What was spent since `start`.
@@ -94,15 +106,19 @@ impl Usage {
     }
 
     fn spend(&self, start: Start, requests: usize, time: f64) -> Spend {
-        let to = requests.min(self.turns.len());
-        let turns = self.turns[start.requests.min(to)..to].iter(); // INDEX: both ends are cut to the length
-        let calls = self.calls.iter().filter(|(at, _)| match at {
-            Some(at) => (start.time == 0.0 || *at > start.time) && *at <= time,
+        let to = requests.min(self.len());
+        let from = start.requests.min(to);
+        let calls = self.calls.iter().map(|c| &c.1).filter(|r| match r.ts {
+            Some(at) => (start.time == 0.0 || at > start.time) && at <= time,
             None => start.time == 0.0 && time == f64::INFINITY,
         });
-        let figures: Vec<Figures> = turns.copied().chain(calls.map(|c| c.1)).collect();
-        let usd = |of: fn(&Figures) -> f64| sum(&figures.iter().map(of).collect::<Vec<_>>());
-        Spend { usd: usd(|f| f.0), unpriced: figures.iter().map(|f| f.2).sum(), unpriced_tokens: figures.iter().fold(0, |n, f| n.saturating_add(f.3)) }
+        let mut after = self.turns().skip(from).take(to - from).chain(calls).peekable();
+        let none = after.peek().is_none();
+        let mut spent = Sum::default();
+        after.for_each(|r| spent.request(r, self.prices));
+        // the int 0 of an empty sum when there is no request at all
+        let usd = if none { Num::I0 } else { Num::F(spent.usd_priced()) };
+        Spend { usd, unpriced: spent.unpriced, unpriced_tokens: i64::try_from(spent.unpriced_tokens).unwrap_or(i64::MAX) }
     }
 }
 
@@ -120,7 +136,7 @@ pub(crate) struct Agent<'a> {
 
 /// The usage of an agent's transcript and compaction calls, or nothing when the transcript cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
 /// At a `stop` the open requests are recorded too.
-pub(crate) fn agent_usage(agent: &Agent, stop: bool, pick: Pick) -> Option<Usage> {
+pub(crate) fn agent_usage<'a>(agent: &Agent<'a>, stop: bool, pick: Pick) -> Option<Usage<'a>> {
     let mut usage = scan_agent(agent, stop, pick, endpoint().as_deref())?;
     usage.skipped.extend(agent.prices.problems.iter().map(|p| format!("price_file: {p}")));
     Some(usage)
@@ -245,10 +261,10 @@ pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<
 
 /// `agent_usage` with the endpoint given. `endpoint` is noted on the requests this call reads first.
 /// A file of the agent that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
-fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
+fn scan_agent<'a>(agent: &Agent<'a>, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage<'a>> {
     let path = agent.transcript;
     let Some((main, session)) = agent.main.and_then(|m| Some((m, Path::new(m).file_stem()?.to_string_lossy()))) else {
-        return scan(path, pick, endpoint, &[], agent.prices);
+        return scan(path, pick, endpoint).map(|read| Usage::new(read, agent.prices));
     };
     let session = session.as_ref();
     let log = PathBuf::from(main.strip_suffix(".jsonl").unwrap_or(main)).join("subagents").join("model-calls").join("calls.jsonl.record");
@@ -256,7 +272,7 @@ fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> 
     if !(plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows)) {
         let mut calls = Calls::default();
         read_calls(&log, agent.id, &mut calls, endpoint);
-        return scan(path, pick, endpoint, &calls.done, agent.prices);
+        return scan(path, pick, endpoint).map(|read| Usage::new(Resume { calls, ..read }, agent.prices));
     }
     // the record file says whose transcript this is from the agent's first call on, before the transcript may exist
     let mut reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
@@ -268,7 +284,7 @@ fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> 
     }
     let mut new = read_new(agent, &log, resume_of(&files, reclen), pick, endpoint)?;
     keep(&files, agent, session, &mut new, stop);
-    Some(new.0)
+    Some(Usage::new(new.0, agent.prices))
 }
 
 /// The resume point, when it fits a record file of `reclen` bytes: another length was written since (a crash between the two), so the transcript is read from the start and merged.
@@ -276,24 +292,23 @@ fn resume_of(files: &Files, reclen: Option<u64>) -> Option<Saved> {
     load_resume(files).filter(|p| Some(p.reclen) == reclen)
 }
 
-/// What a read found: the usage, where it ended, and where the one before it had.
-type New = (Usage, Resume, Option<(u64, u64)>);
+/// What a read found: where it ended, and where the one before it had.
+type New = (Resume, Option<(u64, u64)>);
 
 /// What the transcript and the compaction log gained since `prev`; `endpoint` is noted on the requests seen first. Nothing is written.
 fn read_new(agent: &Agent, log: &Path, mut prev: Option<Saved>, pick: Pick, endpoint: Option<&str>) -> Option<New> {
     let mut calls = prev.as_mut().map(|p| std::mem::take(&mut p.calls)).unwrap_or_default();
     let prev_off = prev.as_ref().map(|p| (p.off, calls.off));
     let skipped = read_calls(log, agent.id, &mut calls, endpoint);
-    let (mut usage, mut resume) = scan_resume(agent.transcript, prev, pick, endpoint, &calls.done, agent.prices)?;
-    usage.skipped.extend(skipped.iter().cloned());
+    let mut resume = scan_resume(agent.transcript, prev, pick, endpoint)?;
     resume.skipped.extend(skipped);
     resume.calls = calls;
-    Some((usage, resume, prev_off))
+    Some((resume, prev_off))
 }
 
 /// Writes what a read found: the records first, so that the resume point moves only past what they hold.
 fn keep(files: &Files, agent: &Agent, session: &str, new: &mut New, stop: bool) {
-    let (_, resume, prev_off) = new;
+    let (resume, prev_off) = new;
     if let Ok(wrote) = records::write(files, agent, session, resume, stop) {
         if wrote || resume.fresh || *prev_off != Some((resume.off, resume.calls.off)) {
             let _ = save_resume(files, resume);
@@ -348,7 +363,7 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
         keep(&files, &agent, session, &mut new, true);
     }
     let mut at: HashMap<Option<Text>, usize> = out.iter().enumerate().map(|(i, k)| (k.key.clone(), i)).collect();
-    let (_, resume, _) = new;
+    let (resume, _) = new;
     for (key, mut req) in resume.tail.into_iter().chain(resume.calls.done) {
         if !req.counts() {
             continue;

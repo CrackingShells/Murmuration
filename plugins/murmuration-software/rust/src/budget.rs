@@ -897,10 +897,8 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
     let id = ev.agent_id.as_deref().unwrap_or_default();
     let path = hook::transcript_of(ev.agent_transcript_path.as_ref(), ev.transcript_path.as_ref(), id).map(|p| text::string(&p));
     let main = ev.transcript_path.as_ref().map(|t| text::string(t));
-    let seen = match &path {
-        Some(p) => agent_usage(&Agent { harness: &harness_dir(root)?, main: main.as_deref(), id: aid, transcript: p, prices: &Prices::read(root) }, kind == "SubagentStop", pick_raise),
-        None => None,
-    };
+    let (harness, prices) = (harness_dir(root)?, Prices::read(root));
+    let seen = path.as_ref().and_then(|p| agent_usage(&Agent { harness: &harness, main: main.as_deref(), id: aid, transcript: p, prices: &prices }, kind == "SubagentStop", pick_raise));
     let mut name = hook::agent_name(id, ev.agent_type.as_ref(), path.as_deref());
     let loaded = load_state(root, aid, now)?;
     let bad = matches!(loaded, Loaded::Bad);

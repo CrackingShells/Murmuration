@@ -197,7 +197,8 @@ fn entry((k, q): &(Option<Text>, Req)) -> Value {
     Value::Arr(vec![vt(k), e])
 }
 
-fn dump_resume(r: &Resume, closed: &Closed) -> String {
+fn dump_resume(r: &Resume) -> String {
+    let closed = &r.closed;
     let tail: Vec<Value> = r.tail.iter().skip(r.leave).map(entry).collect();
     let open = r.calls.open.iter().map(|(link, model)| Value::Arr(vec![Value::Str(link.clone()), Value::Str(model.clone())]));
     let calls = obj(vec![("off", vi(r.calls.off)), ("open", Value::Arr(open.collect())), ("done", Value::Arr(r.calls.done.iter().map(entry).collect()))]);
@@ -210,7 +211,7 @@ fn dump_resume(r: &Resume, closed: &Closed) -> String {
         ("tailcrc", vi(r.tailcrc)),
         ("ts", vo(r.ts)),
         ("brief", vt(&r.brief)),
-        ("nclosed", vi(closed.rows.len())),
+        ("nclosed", vi(closed.rows.len() + r.leave)), // the rows that close now are only in `.rows`
         ("bincrc", vi(closed.crc)),
         ("models", Value::Arr(closed.models.iter().map(|m| Value::Str(m.clone())).collect())),
         ("endpoints", Value::Arr(closed.endpoints.iter().map(|h| Value::Str(text(h))).collect())),
@@ -471,21 +472,19 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Appends the rows of the requests just closed to `.rows` (past what `.resume` named, which a crash may have left longer), then replaces `.resume`.
 pub(super) fn save_resume(files: &Files, r: &mut Resume) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom, Write};
-    let mut closed = std::mem::take(&mut r.closed);
-    let base = closed.rows.len();
+    let base = r.closed.rows.len();
     let mut bytes = Vec::with_capacity(r.leave * ROW);
     for (key, q) in r.tail.iter().take(r.leave) {
-        let model = number(&mut closed.models, q.model.as_ref());
-        let endpoint = number(&mut closed.endpoints, q.endpoint.as_ref());
+        let model = number(&mut r.closed.models, q.model.as_ref());
+        let endpoint = number(&mut r.closed.endpoints, q.endpoint.as_ref());
         let hash = key_hash(key);
         bytes.extend(row_of(hash, q, model, endpoint));
-        closed.rows.push((hash, Req::default())); // counted by `nclosed`; the content is in `bytes`
     }
-    closed.crc = crc32_from(closed.crc, &bytes);
+    r.closed.crc = crc32_from(r.closed.crc, &bytes);
     let mut fh = plain_open(&files.rows, true, true)?;
     fh.seek(SeekFrom::Start((base * ROW) as u64))?;
     fh.write_all(&bytes)?;
     let end = fh.stream_position()?;
     fh.set_len(end)?;
-    replace(&files.resume, dump_resume(r, &closed).as_bytes())
+    replace(&files.resume, dump_resume(r).as_bytes())
 }
