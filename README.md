@@ -67,7 +67,9 @@ Over the first eight waves, that checking took about 8% of the spend (an estimat
 in US dollars and in minutes. It is told how much it has used, asked to finish or hand back once it is
 over, and ordered to hand back at one and a half times its budget. The lead's own session has no
 budget, and neither has any agent on a system that cannot run the plugin's compiled program, such as
-Alpine Linux; the session then starts by saying so. The lead is instructed to predict the cost of each wave, or of each level of the roadmap,
+Alpine Linux; the session then starts by saying so. The dollar limit counts only what has a known
+price: behind an endpoint other than Anthropic's, only the time limit holds until you add a
+`prices.json` (see the plugin's README). The lead is instructed to predict the cost of each wave, or of each level of the roadmap,
 before starting it, and the plugin compares that prediction with the actual spend.
 
 **The work outlives the session.** Your prompts are saved as you typed them, and so is the final report

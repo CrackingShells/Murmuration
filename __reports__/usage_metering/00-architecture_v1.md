@@ -317,10 +317,7 @@ Rust accepts the agent state only with its exact list of keys, so the new state 
 
 A test is kept only if it names a future mistake it would catch. A check that only confirms new code is run once, its result noted, and not committed. Each lasting test must be seen failing on an injected bug. `golden_hooks.py` never rewrites a recorded scenario: a result that changes on purpose gets a new named scenario, listed in the pull request.
 
-Two gaps to close first:
-
-- **CI does not run the golden files.** They are a manual step before a pull request. This refactoring depends on them, so they should run in CI.
-- **The test environment inherits the home folder** (`scripts/golden_hooks.py:497`). A developer's global `prices.json` would change results, so tests need their own configuration folder.
+Two gaps named here at first are closed since release A: CI runs the recorded scenarios, and each scenario has an empty home folder, so a developer's global files change no result.
 
 ## 9. Risks
 
@@ -376,12 +373,21 @@ Read [release A's hand-over note](01-knowledge_transfer_v0.md) first.
 
 ### C. Tokens as data, prices afterwards
 
+Read [release B's hand-over note](02-knowledge_transfer_v0.md) first. Sections 2 and 6 describe the code before release B: `budget.py` is gone, and counting is in `core/rust/src/metering/`.
+
 - **Goal:** store tokens and derive costs from price files.
 - **Scope:** token records with the agent tree and the compaction log; versioned agent state; price lookup and `prices.json`; the global `policy.json` layer; ledger, status and `/lab-status` moved to `murmuration usage`; the six-function boundary with its CI check and conformance set (sections 4, 5 and 7).
+- **Token counts are untested.** Of what `murmuration usage` prints, only the USD is checked. Test the tokens, by kind and by model, before a tool or a record relies on them.
 - **Late last request:** a finished agent's record must include the request that the stop hook missed (see release B). Confirm the cause first.
+- **To settle in the plan:** a cost derived later would silently change when a price changes. Either each price has a start date, or a cost keeps the price it used. The session proposes one to Eliott.
+- **Stored formats:** raise the resume file's format number when the stored counts change; old files are then rebuilt. An agent resumed across the upgrade must not have its spend priced partly at old and partly at new prices.
+- **Without a usable binary** (Alpine, for example), the ledger, status and `/lab-status` cannot read usage. They say so, and show no zero.
+- **After a later update and `/reload-plugins`,** the previous version's binary stays until the next session start, so new Python scripts and hook rows can meet the 0.5.0 binary. Either install the newer binary at the next prompt, or make each caller notice an older one and say so. Test an update from 0.5.0 inside a running session early, on macOS and on Windows, where release B did not run it live.
+- **Scenario prices:** give the recorded scenarios a price file of their own in their temporary home, so that a price change breaks none.
+- **Remove with the second price table:** the price comparison in `lab_status.py --selftest`.
 - **Probe:** does the compaction log give the model and all token counts, for subagents too?
-- **Done when:** a live session with nested agents matches its transcripts, a model without a price shows tokens and an unknown cost, and an agent running through the upgrade keeps its budget.
-- This is the largest release. Its session may split it in two when it plans.
+- **Done when:** a live session with nested agents matches its transcripts, a model without a price shows tokens and an unknown cost, an agent running through the upgrade keeps its budget, and an update from 0.5.0 inside a running session leaves budgets and the git guard on.
+- This is the largest release. It is split in two, C1 and C2: see the [design note](03-design_release_c_v0.md).
 
 ### D. Price refresh and swap trial
 

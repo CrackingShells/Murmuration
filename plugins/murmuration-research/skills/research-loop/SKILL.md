@@ -156,8 +156,8 @@ CITED statements are not given to a verifier: they stand as cited, with their id
 UNVERIFIED. Every factual statement in a note or report carries a source (`[source: path@commit]`)
 or a declared assumption (`[assumption: why]`).
 A spend figure shown to a worker is the whole session's, not its own, so a worker does not report spend or
-budget use. Spend and budget use are quoted only from the `status` tool (spend per agent, as the
-budget hook recorded it) or `/lab-status` (spend from the transcripts). A worker that hands back past
+budget use. Spend and budget use are quoted only from the `status` tool (tokens and cost per agent; a
+null cost is unknown, never zero) or `/lab-status` (spend from the transcripts). A worker that hands back past
 its budget says what it has, what is missing and what more budget would buy; the PI decides whether
 to raise it (`references/briefs.md`, Limits).
 

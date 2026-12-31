@@ -104,10 +104,32 @@ and 93.75% and at every check from 100%. From 100% the worker finishes if one or
 and otherwise hands back and asks the principal investigator, who holds the money, for more; the
 principal investigator decides whether to resume it with a raise. From 150% the worker is ordered to
 hand back. The figures are in `__statera__/harness.jsonl`.
+While some requests have no known price, the note reads `Spent at least X of USD Y (Z%), cost unknown
+for N tokens; ...`, or `Spent N tokens, cost unknown, of USD Y; ...` when none has one.
+A worker's context compactions count as spend from Claude Code 2.1.345 on; earlier versions do not
+record them.
 
 Each worker's final report is also saved verbatim under `__statera__/handbacks/`. That copy is kept
 for you and the principal investigator to recover from; it is never fed back to agents. An explorer
 that hands back without its findings report is asked once to write it.
+
+### Prices
+
+The prices shipped with the plugin hold only for Anthropic's public endpoint (`api.anthropic.com`).
+To price another endpoint or model, or to correct a price, put a `prices.json` in the project at
+`.murmuration/prices.json`, or at `~/.config/murmuration/prices.json` for all projects; the
+project's file wins. Rates are USD per million tokens:
+
+```json
+{"prices": [{"endpoint": "llm.example.org", "model": "example-model", "input": 1.0, "output": 4.0,
+             "cache_read": 0.1, "cache_write_5m": 1.25, "cache_write_1h": 2.0}]}
+```
+
+`endpoint` is the host name of `ANTHROPIC_BASE_URL`, with no scheme, port or path, or `*` for any.
+A request that uses a kind of token with no rate has an unknown cost, not a cost of zero. The USD
+limit acts only on the part of the spend that has a price, so behind another endpoint without a price
+file only the time limit stops an agent. A row that cannot be used is named in the agent's `end`
+record in `harness.jsonl`.
 
 ## Tools by role
 
@@ -139,7 +161,7 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent murmuration-research:re
 
 ## MCP server
 
-The plugin ships an MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration-research`. Its tools: `status` (spend per agent from the budget hook's records, the last prediction against its actuals, the policy keys the project overrides), `policy_show` (the merged policy with sources), `registry_list` (the agents started, with their leaf), `cost_predict` (the cost model's prediction for a topology), and `ledger_predict` and `ledger_close` (record a wave's prediction, then close it on the actual spend). The two ledger tools append to the prediction ledger; the others write nothing, and the hooks stay the only thing that pushes notices. Which tool serves which purpose, and why a few steps are slash commands, is in the `murmuration-guide` skill.
+The plugin ships an MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration-research`. Its tools: `status` (tokens and cost per agent, a cost that is not wholly known being null; the last prediction against its actuals, the policy keys the project overrides), `policy_show` (the merged policy with sources), `registry_list` (the agents started, with their leaf), `cost_predict` (the cost model's prediction for a topology), and `ledger_predict` and `ledger_close` (record a wave's prediction, then close it on the actual tokens and spend). The two ledger tools append to the prediction ledger; the others write nothing, and the hooks stay the only thing that pushes notices. Which tool serves which purpose, and why a few steps are slash commands, is in the `murmuration-guide` skill.
 
 Each host reads its own file, and the two files differ on purpose:
 

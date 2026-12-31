@@ -30,7 +30,7 @@ slash commands. Each loop skill lists its script steps, with the command, in one
 | Know the numbers in force | `policy_show` | nothing |
 | Compare candidate plans for a level | `cost_predict`, once per candidate topology | nothing |
 | Commit to the chosen plan | `ledger_predict`. Keep the id it returns | one `predict` line in the ledger |
-| See who is spending what, at any time | `status` (spend per agent), `registry_list` (who was started, for which leaf) | nothing |
+| See who is spending what, at any time | `status` (tokens and cost per agent), `registry_list` (who was started, for which leaf) | nothing |
 | Score the level once it is merged | `ledger_close` with the id | one `close` line, plus a drift notice when outside |
 | Measure what the model leaves open: restart overhead K, calls per leaf of a child that held several leaves | `ledger_close`, in the same call: `restarts` and `merges` (below) | one `restart` or `merge` line per item |
 | See the last prediction against its actuals | `status` (its `ledger` field) | nothing |
@@ -38,6 +38,12 @@ slash commands. Each loop skill lists its script steps, with the command, in one
 A level is predicted once and closed once. Predict before you dispatch: agents started before the
 prediction are not counted in its actuals. "Level" is the unit a loop skill closes: a wave in the
 research plugin, a roadmap level in the software plugin.
+
+`status` and `ledger_close` take their figures from `murmuration usage`, which lists this plugin's
+agents only: main threads, other plugins' agents and compaction calls that name no agent are not in
+them. A `usd` of null means the cost is not wholly known (a request without a price, say), never zero:
+quote `usd_priced` as "at least". When `status` cannot run the query, its `agents` is null and
+`unavailable` says why, which does not mean that nothing was spent.
 
 ## Predict, then close
 
@@ -55,10 +61,13 @@ Do this once per level, so that the cost model is checked against what the level
 2. Keep the level id and the returned `id` in the level's notes.
 3. After the level is closed, call `ledger_close` with the level id, and with the level's restarts
    and merges (below).
-4. A drift notice means the actual spend left the predicted interval. Handle it as the loop skill
+4. When a matched agent's cost is not wholly known, the close has `actual_usd` null: no verdict and no
+   drift notice. `actual_usd_priced` is the known part and `notes` names the agents. The level is
+   closed all the same. When the query cannot run, the close is refused and the level stays open.
+5. A drift notice means the actual spend left the predicted interval. Handle it as the loop skill
    says. Do not tune numbers: the model, its parameters and the policy values change only through a
    measurement and a source.
-5. A session predicted through an unmeasured proxy (the record's `calibration` says `unmeasured`) is a
+6. A session predicted through an unmeasured proxy (the record's `calibration` says `unmeasured`) is a
    reason to measure that role, not to adjust the prediction.
 
 ```json ledger_predict
@@ -102,8 +111,9 @@ Everything is under the plugin's store folder, `<store>` below the lab root that
 | `handoffs/` | the lead, through `handoff.py` (murmuration-software only) | one hand-off note per fresh lead session |
 | `.harness/` | the budget hook | per-agent state and locks. Internal, git-ignored; do not edit |
 | `.murmuration/policy.json` (project root) | you | the policy override (below) |
+| `.murmuration/prices.json` (project root), `~/.config/murmuration/prices.json` | you | prices of models the hook cannot price itself (format: the plugin's README) |
 
-Nothing here is edited by hand except the override. A wrong record is corrected by a new record, not
+Nothing here is edited by hand except the override and the price file. A wrong record is corrected by a new record, not
 by rewriting a line. A hook denies an agent's write, append, truncation, move or delete of a `.jsonl` here, of
 `handbacks/` and of `.harness/` (a `Bash` command that names one, or a `Write` or `Edit` of one) and logs the deny
 (`guard: "records"`); reading them is allowed. It reads command text and is no sandbox: a program kept in a

@@ -1035,9 +1035,13 @@ def prices_match_the_hook(tmp):
     path = os.path.join(tmp, "prices.jsonl")
     _write(path, "".join(json.dumps({"type": "assistant", "requestId": "p%d" % i, "message": {"id": "p%d" % i, "model": model, "usage": use, "stop_reason": "end_turn"}}) + "\n"
                          for i, (model, use) in enumerate(requests)))
-    done = subprocess.run([exe, "usage", "--transcript", path], capture_output=True, text=True, encoding="utf-8")
+    # the shipped prices: no price file of the user's or of the folder, and the public endpoint
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC", "CLAUDE_CODE_USE_"))}
+    done = subprocess.run([exe, "usage", "--transcript", path], capture_output=True, text=True, encoding="utf-8", env=dict(env, HOME=tmp, USERPROFILE=tmp), cwd=tmp)
     assert done.returncode == 0, ("no usage from", exe, done.stderr)
-    hook = {model: row["usd"] for model, row in json.loads(done.stdout)["models"].items()}
+    answer = json.loads(done.stdout)
+    assert answer["format"] == 2, ("usage answers in another format", answer["format"])
+    hook = {model: row["usd"] for model, row in answer["models"].items()}
     here = collections.Counter()
     for msg in parse_transcript(path, [])[0].values():
         here[msg["model"]] += message_usd(msg["model"], msg["usage"])

@@ -108,8 +108,15 @@ def score(answer, want):
     return [k for k in want if answer.get(k) == want[k]]
 
 
+def isolate(home):
+    """The hooks and tools under test see neither the user's endpoint nor the configuration in their home folder: `home` stands for it."""
+    for name in [k for k in os.environ if k.startswith("ANTHROPIC") or k == "XDG_CONFIG_HOME"]:
+        del os.environ[name]
+    os.environ.update(HOME=home, USERPROFILE=home)
+
+
 def env_for(**extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION")) or k == "MURMURATION_EXE"}
     env.update(CLAUDE_PLUGIN_ROOT=PLUGIN, **extra)
     return env
 
@@ -154,6 +161,8 @@ def main(argv):
     live = "--live" in argv
     failures, tmp = [], tempfile.mkdtemp(prefix="e2e-handoff-")
     try:
+        if not live:   # `--live` runs the user's own `claude`, which needs both
+            isolate(os.path.join(tmp, "home"))
         build(tmp)
         want = truth(tmp)
 
@@ -245,18 +254,19 @@ def main(argv):
         events = sorted({json.loads(x)["event"] for x in before.splitlines()})
         led = run_script("ledger.py", ["--lab", tmp, "restart", "e2e-1", os.path.join(tmp, "main.jsonl"), "--brief-tokens", "160", "--brief-files", "1"], tmp)
         shown = run_script("ledger.py", ["--lab", tmp, "show"], tmp)
-        read = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ledger; r, bad = ledger.read_log(sys.argv[2]); print(len(r), bad)", SCRIPTS, os.path.join(tmp, STORE)],
+        with open(os.path.join(tmp, STORE, "harness.jsonl"), "a", encoding="utf-8", newline="\n") as fh:   # an agent after the hand-off lines: the query must still read on
+            fh.write("".join(json.dumps({"t": "2026-12-31T10:00:00+09:00", "event": e, "agent_id": "after-handoff"}) + "\n" for e in ("start", "end")))
+        read = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ledger; u = ledger.query_usage(sys.argv[2], read_only=True); print([(a['runs'], a['running']) for a in u.get('agents', []) if a['agent_id'] == 'after-handoff'], u.get('skipped_files'), u.get('unavailable'))", SCRIPTS, os.path.join(tmp, STORE)],
                               capture_output=True, text=True, env=env_for())
-        total = len(before.splitlines())
         problems = []
         if "handoff" not in events or "restart" not in events:
             problems.append("the log lacks the hand-off lines: %s" % events)
         if led.returncode or shown.returncode or json.loads(shown.stdout or "{}").get("lines_not_read") != 0:
             problems.append("ledger: %s %s %s" % (led.stderr[-200:], shown.stderr[-200:], shown.stdout[-200:]))
-        if read.stdout.split() != [str(total), "0"]:
-            problems.append("ledger.read_log read %r of %d lines" % (read.stdout, total))
+        if read.stdout.strip() != "[(1, False)] 0 None":
+            problems.append("the usage query on this log: %r %s" % (read.stdout, read.stderr[-200:]))
         failures += problems
-        print("%s ledger reads a harness.jsonl with %s" % ("FAIL" if problems else "PASS", "+".join(events)))
+        print("%s the ledger and the usage query read a harness.jsonl with %s; an agent logged after them is listed" % ("FAIL" if problems else "PASS", "+".join(events)))
     except RuntimeError:
         pass
     finally:

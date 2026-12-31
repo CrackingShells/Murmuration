@@ -475,7 +475,7 @@ jobs:
           later = spawn("UserPromptSubmit install row, damaged binary", prompt_row, prompt)
           if later is None or later.returncode != 0 or later.stdout:
               errors.append("the user is told again at each prompt that budgets are off: %r" % (later and later.stdout))
-          if os.path.exists(dest + ".verified") and open(dest + ".verified", encoding="utf-8").read() != "refused":
+          if os.path.exists(dest + ".verified") and "binary" in json.load(open(dest + ".verified", encoding="utf-8")):   # a stamp may name the refused version, never a verified binary
               errors.append("with a damaged binary the stamp of the good one is still there")
           if os.name == "nt":   # no launcher on Windows: a binary that is no longer vouched for does not stay
               if os.path.exists(dest):
@@ -502,7 +502,7 @@ jobs:
           set -euo pipefail
           for plugin in $(python3 -I .github/scripts/ci_plugins.py | tr -d '\r'); do
             export MURMURATION_EXE="$GITHUB_WORKSPACE/$plugin/bin/$TARGET/murmuration.exe"
-            for s in user_words lab_init lab_status profile handback resume_brief build_manifest; do
+            for s in user_words lab_init lab_status profile handback resume_brief build_manifest ledger mcp_server; do
               # lab_init and lab_status belong to the plugins that have a lab
               [ -f "$plugin/scripts/$s.py" ] || continue
               start=$SECONDS

@@ -203,7 +203,47 @@ def build():
         dt += 20.0
         steps += [step("budget", dict(use, tool_name="SubagentHandback"), dt, grown), step("budget", dict(use, tool_use_id="p%d" % i), dt + 0.1), step("budget", post, dt + 0.2)]   # a hand-back is never blocked
     steps.append(step("budget", dict(evs, hook_event_name="SubagentStop"), dt + 5))
-    out["budget"]["notes_ceiling_halt"] = lab({}, steps)
+    out["budget"]["notes_ceiling_halt_v1"] = lab({}, steps)
+
+    # the token records, which only these scenarios pin: a parent from `.meta.json`, the line format (both cache splits, fast, a time, no time), zero-token synthetic lines, what a stop adds
+    # catches: a request written twice or never, a changed field, an open request written before it closes
+    rec, tx = dict(worker("k1"), hook_event_name="SubagentStart"), TX % "k1"
+    post = dict(worker("k1"), hook_event_name="PostToolUse", tool_name="Bash")
+
+    def asked(rid, at, model="claude-sonnet-5-5", **usage):
+        line = dict(type="assistant", requestId=rid, message={"id": "m" + rid, "model": model, "content": [{"type": "text", "text": "x" * 30}], "usage": usage})
+        if at is not None:
+            line["timestamp"] = iso(T0 + at)
+        return json.dumps(line) + "\n"
+
+    first = rec_user(brief) + asked("t0", 1, input_tokens=2, output_tokens=40, cache_read_input_tokens=500, cache_creation_input_tokens=300,
+                                    cache_creation=dict(ephemeral_5m_input_tokens=100, ephemeral_1h_input_tokens=200))
+    first += asked("t1", None, input_tokens=3, output_tokens=5, cache_creation_input_tokens=70, speed="fast") + asked("s0", 2, "<synthetic>", input_tokens=0, output_tokens=0)
+    more = first + "".join(asked("u%d" % i, 3 + i, input_tokens=2, output_tokens=10 + i) for i in range(10))
+    steps = [step("budget", rec, 0.0, {META % "k1": json.dumps(dict(spawnDepth=2, parentAgentId="k0"))}), step("budget", post, 1.0, {tx: first}), step("budget", post, 20.0, {tx: more}),
+             step("budget", dict(worker("k1"), hook_event_name="SubagentStop"), 30.0), step("budget", dict(worker("k1"), hook_event_name="SubagentStop"), 31.0)]
+    out["budget"]["token_records_v1"] = dict(lab({}, steps), records=True)
+    # the same stopped short of its stop: the last eight requests are not written yet
+    out["budget"]["token_records_running_v1"] = dict(lab({}, steps[:3]), records=True)
+
+    # compaction calls, from the session's log: the agent's own count against its budget and are recorded, the main thread's is not
+    # catches: a compaction call left out of the spend, counted twice, or given to the wrong agent
+    def call(rid, runs):
+        sent = dict(type="attachment", uuid="s" + rid, parentUuid=None, agentId="model-calls", timestamp=iso(T0 + 4),
+                    attachment=dict(type="model_call", source="compact", sent={"model": "claude-opus-5-6", "from": {"runs": runs + [{"agentId": "model-calls"}]}}))
+        prompt = dict(type="user", uuid="p" + rid, parentUuid="s" + rid, agentId="model-calls")
+        came = dict(type="attachment", uuid="c" + rid, parentUuid="p" + rid, agentId="model-calls", timestamp=iso(T0 + 5),
+                    attachment=dict(type="model_call", source="compact", came=dict(requestId=rid, usage=dict(input_tokens=100000, output_tokens=8000, cache_read_input_tokens=0, cache_creation_input_tokens=0))))
+        return "".join(json.dumps(line) + "\n" for line in (sent, prompt, came))
+
+    log = "s/subagents/model-calls/calls.jsonl.record"
+    work = rec_user(brief) + usd_asst("w", 0.1)
+    post = dict(worker("k2"), hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash", tool_use_id="t")])
+    steps = [step("budget", dict(worker("k2"), hook_event_name="SubagentStart"), 0.0),
+             step("budget", post, 1.0, {TX % "k2": work, log: call("m1", [])}),
+             step("budget", post, 9.0, {log: call("m1", []) + call("k1", [{"agentId": "k2"}])}),
+             step("budget", dict(worker("k2"), hook_event_name="SubagentStop"), 10.0)]
+    out["budget"]["token_records_compaction_v1"] = dict(lab({}, steps), records=True)
 
     # defaults per role, an unknown role, other agent types, the main thread
     # catches: an agent of no known plugin given a budget
@@ -215,7 +255,7 @@ def build():
               step("budget", dict(hook_event_name="SubagentStart", transcript_path="{LAB}/s.jsonl", agent_type="murmuration:explorer"), 9.5),
               step("budget", dict(worker("d0", "murmuration:explorer"), hook_event_name="SubagentStart"), 10.0),   # a resumed start: no note
               step("budget", dict(worker("d1", "murmuration:author"), hook_event_name="SubagentStop"), 11.0)]
-    out["budget"]["role_defaults"] = lab({}, steps)
+    out["budget"]["role_defaults_v1"] = lab({}, steps)
 
     # a coordinator raise of the budget and of the time; a brief below the floor; a dispatch answered before the start (bind), by id and by type
     # catches: a raise ignored, or not given whole to an agent over its budget; no warning below the floor; an old dispatch claimed by a later agent
@@ -236,7 +276,7 @@ def build():
     # a dispatch that no agent claimed for over 600 seconds: the next agent of its type has its role's figures
     steps += [step("budget", dict(hook_event_name="PreToolUse", tool_name="Agent", tool_use_id="toolu_8", tool_input=dict(subagent_type="murmuration:author", name="author-w09-3", prompt="Your name is author-w09-3.\nBudget: USD 7\nTime: min 50\n")), 200.0),
               step("budget", dict(worker("b2", "murmuration:author"), hook_event_name="SubagentStart"), 900.0)]
-    out["budget"]["dispatch_raise"] = lab({}, steps)
+    out["budget"]["dispatch_raise_v1"] = lab({}, steps)
 
     # two explorer dispatches in flight, a start that cannot tell them apart, then answers by id
     # catches: an agent given another one's budget (the first record claimed, the name ignored, the answer not bound)
@@ -249,7 +289,7 @@ def build():
              step("budget", dict(ee("x2"), hook_event_name="SubagentStart"), 5.0),
              step("budget", dict(ee("x2"), hook_event_name="SubagentStart"), 700.0),
              step("budget", call("explorer-w09-3", "u3"), 710.0)]
-    out["budget"]["concurrent_dispatch"] = lab({}, steps)
+    out["budget"]["concurrent_dispatch_v1"] = lab({}, steps)
 
     # ---- handback ----
     sess = "{LAB}/s.jsonl"
@@ -346,9 +386,9 @@ def extra():
                         step("handback", dict(ex, hook_event_name="SubagentStop", last_assistant_message="x"), 5.0), step("budget", dict(ex, hook_event_name="PostToolUse", tool_name="Bash"), 6.0)], plugin=plugin)
 
     # catches: a missing file taken for an unreadable one, or the reverse; an error that is not a parse error reaching the agent; a BOM that makes the profile unreadable
-    out["profile_missing"] = states({})
-    out["profile_is_a_folder"] = states({"profile.json/x": ""})
-    out["profile_bom"] = states({"profile.json": "\ufeff" + research})
+    out["profile_missing_v1"] = states({})
+    out["profile_is_a_folder_v1"] = states({"profile.json/x": ""})
+    out["profile_bom_v1"] = states({"profile.json": "\ufeff" + research})
 
     # catches: the research plugin's store, roles or marker used for another plugin
     soft = json.dumps(SOFT)
@@ -362,18 +402,18 @@ def extra():
              step("handback", dict(spre, agent_id="s5", agent_type="murmuration:explorer"), 7.0),
              step("handback", dict(worker("s1", "soft:scribe"), hook_event_name="SubagentStop", last_assistant_message="soft hand-back"), 8.0),
              step("budget", dict(worker("s1", "soft:scribe"), hook_event_name="SubagentStop"), 9.0)]
-    out["profile_other_plugin"] = lab({}, steps, plugin={"profile.json": soft}, marker="__soft__")
+    out["profile_other_plugin_v1"] = lab({}, steps, plugin={"profile.json": soft}, marker="__soft__")
     out["profile_other_plugin_in_a_research_lab"] = lab({}, steps[:4], plugin={"profile.json": soft})   # a `__statera__` folder is not this plugin's marker
 
     # catches: only the first alias read
     old = json.dumps(dict(SOFT, prefix_aliases=["old:", "older:"]))
     osx = lambda aid, kind: dict(worker(aid, kind), hook_event_name="SubagentStart")
-    out["profile_aliases_other_plugin"] = lab({}, [step("budget", osx("o1", "soft:scribe"), 0.0), step("budget", osx("o2", "old:scribe"), 1.0), step("budget", osx("o3", "older:critic"), 2.0),
+    out["profile_aliases_other_plugin_v1"] = lab({}, [step("budget", osx("o1", "soft:scribe"), 0.0), step("budget", osx("o2", "old:scribe"), 1.0), step("budget", osx("o3", "older:critic"), 2.0),
                                                    step("budget", osx("o4", "murmuration:explorer"), 3.0), step("budget", osx("o5", "murmuration-software:implementer"), 4.0),
                                                    step("handback", dict(spre, agent_id="o2", agent_type="old:scribe"), 5.0), step("handback", dict(spre, agent_id="o3", agent_type="older:critic"), 6.0),
                                                    step("handback", dict(spre, agent_id="o4", agent_type="murmuration:explorer"), 7.0)], plugin={"profile.json": old}, marker="__soft__")
 
-    # malformed stdin (the budget hook's steps are part of `unreadable_values`: it has no Python side to be compared with)
+    # malformed stdin (the budget hook's steps are part of `unreadable_values_v1`: it has no Python side to be compared with)
     out["malformed_stdin_handback"] = lab({}, bad_stdin("handback"))
     return out
 
@@ -419,6 +459,68 @@ def unreadable_values():
               # a saved state that cannot be read: the hook stays silent and leaves it, so no limit is reset
               step("budget", ev("u2", "PostToolUse", tool_name="Bash"), 50.0, {TX % "u2": rec_user("Go.\n") + usd_asst("a", 9.0), store + "u2.json": '{"B": "1"}'}),
               step("budget", ev("u2", "SubagentStop"), 51.0)]
+    return lab({}, steps)
+
+
+def update():
+    """{scenario name: scenario}: an agent that runs through an update of the hook, and the point its spend is counted from."""
+    harness = "__statera__/.harness/"
+    old = dict(role="reproducer", B=1.0, T=100.0, base=0.5, base_recorded=0.5, acc=30.0, run_start=T0 - 60, run_open=True, last_seen=T0 - 30, k=0, raises_done=0, stops=0, ceil_req=-1,
+               brief_read=True, warned=True)   # a state as 0.5.0 writes it, keys in its order
+    ev = lambda aid, kind, **more: dict(dict(worker(aid), hook_event_name=kind), **more)
+    log = "s/subagents/model-calls/calls.jsonl.record"
+
+    def call(rid, aid, at):   # an answered compaction call of USD 0.56
+        sent = dict(type="attachment", uuid="s" + rid, parentUuid=None, agentId="model-calls", attachment=dict(type="model_call", source="compact", sent={"model": "claude-opus-5-6", "from": {"runs": [{"agentId": aid}]}}))
+        came = dict(type="attachment", uuid="c" + rid, parentUuid="s" + rid, agentId="model-calls", timestamp=iso(at),
+                    attachment=dict(type="model_call", source="compact", came=dict(requestId=rid, usage=dict(input_tokens=100000, output_tokens=8000, cache_read_input_tokens=0, cache_creation_input_tokens=0))))
+        return json.dumps(sent) + "\n" + json.dumps(came) + "\n"
+
+    # o1 has raised once already; o2 has a newer state beside the one 0.5.0 wrote since; o3 has the shorter list of keys and is resumed
+    brief = rec_user("Budget: USD 1.00\nTime: min 100\nGo.\n")
+    o1 = dict(old, B=1.5, raises_done=1)
+    o1_tx = brief + usd_asst("a", 0.6) + rec_coord("Budget: USD 0.5\nGo on.", T0 - 200) + usd_asst("b", 0.7)
+    o2 = dict({"v": 1}, role="reproducer", B=5.0, T=100.0, start_requests=0, start_time=0.0, offset_usd=0.0, acc=0.0, run_start=T0, run_open=True, last_seen=T0, k=0, raises_done=0,
+              stops=0, ceil_req=-1, brief_read=True, warned=True)
+    o3 = {k: v for k, v in old.items() if k != "base_recorded"}
+    before = call("m1", "o1", T0 - 100)
+    goes_on = [step("budget", ev("o1", "PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 0.0, {TX % "o1": o1_tx, log: before, harness + "o1.json": json.dumps(o1)}),
+               step("budget", ev("o1", "PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 9.0, {log: before + call("m2", "o1", T0 + 5)}),
+               step("budget", ev("o1", "SubagentStop"), 10.0),
+               step("budget", ev("o2", "PostToolUse", tool_name="Bash"), 11.0, {TX % "o2": brief + usd_asst("a", 1.6), harness + "state/o2.json": json.dumps(o2), harness + "o2.json": json.dumps(dict(old, base=0.0))}),
+               step("budget", ev("o3", "SubagentStart"), 12.0, {TX % "o3": brief + usd_asst("a", 2.5), harness + "o3.json": json.dumps(o3)}),
+               step("budget", ev("o3", "PostToolUse", tool_name="Bash"), 13.0)]
+    # a resumed agent whose prices change after its start: what it spent before is out of both ends of the difference
+    dear = json.dumps({"prices": [dict(endpoint="api.anthropic.com", model="claude-sonnet-5-5", input=2, output=20, cache_read=0.1, cache_write_5m=2.5, cache_write_1h=4)]})
+    p1_tx = brief + usd_asst("a", 1.0)
+    point = [step("budget", ev("p1", "SubagentStart"), 0.0, {TX % "p1": p1_tx}),
+             step("budget", ev("p1", "PostToolUse", tool_name="Bash"), 1.0, {TX % "p1": rec_user(brief)}),   # one read finds the transcript short
+             step("budget", ev("p1", "PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 5.0,
+                  {TX % "p1": p1_tx + usd_asst("b", 0.3) + rec_coord("Budget: USD 1\nGo on.", T0 + 2), ".murmuration/prices.json": dear}),
+             step("budget", ev("p1", "SubagentStop"), 6.0)]
+    # catches: an update resets or silences a running agent; the baseline is kept in USD again, or lowered by one short read
+    return {"state_of_0_5_goes_on": lab({}, goes_on), "baseline_is_a_point": lab({}, point), "unknown_is_not_zero": unknown_cost()}
+
+
+def unknown_cost():
+    """An agent on a model without a price, then on one that only the price file in the home prices."""
+    house = json.dumps({"prices": [dict(endpoint="api.anthropic.com", model="house-model", input=1, output=10, cache_read=0.1, cache_write_5m=1.25, cache_write_1h=2)]})
+    ev = lambda aid, kind, **more: dict(dict(worker(aid), hook_event_name=kind), **more)
+    batch = lambda aid: ev(aid, "PostToolBatch", tool_calls=[dict(tool_name="Bash")])
+    unknown = lambda rid: rec_asst(rid, 50000, cr=1000, cw=200, model="claude-next-9")
+    priced = lambda rid, usd: rec_asst(rid, int(round(usd / 10 * 1e6)), model="house-model")
+    first = rec_user("Budget: USD 1.00\nTime: min 100\nGo.\n") + unknown("a")
+    raised = first + rec_coord("Budget: USD 0.5\nGo on.", T0 + 3000)
+    # p2 had spent when its state was made: the start of its count is unknown too
+    steps = [step("budget", ev("p1", "SubagentStart"), 0.0, {"../home/.config/murmuration/prices.json": house}),
+             step("budget", batch("p1"), 3100.0, {TX % "p1": first}),
+             step("budget", batch("p1"), 3100.5, {TX % "p1": raised}),
+             step("budget", batch("p1"), 3101.0, {TX % "p1": raised + priced("b", 1.2)}),
+             step("budget", ev("p1", "PostToolUse", tool_name="Bash"), 3102.0, {TX % "p1": raised + priced("b", 1.2) + priced("c", 1.2)}),
+             step("budget", ev("p1", "SubagentStop"), 3103.0),
+             step("budget", ev("p2", "SubagentStart"), 4000.0, {TX % "p2": first}),
+             step("budget", batch("p2"), 7100.0)]
+    # catches: an unknown cost shown, summed or enforced as zero
     return lab({}, steps)
 
 
@@ -472,7 +574,8 @@ PAYLOADS = build()
 for _hook, _group in PAYLOADS.items():
     if _hook in ("handback", "user_words"):
         _group.update({n + "_renamed": renamed(sc) for n, sc in list(_group.items()) if n != "no_lab"})   # before the family scenarios: only the research ones are doubled
-PAYLOADS["budget"].update(time_budget_crossing=time_budget_crossing(), unreadable_values=unreadable_values())
+PAYLOADS["budget"].update(time_budget_crossing_v1=time_budget_crossing(), unreadable_values_v1=unreadable_values())
+PAYLOADS["budget"].update(update())
 PAYLOADS["git_guard"].update(git_guard_scenarios())
 for _hook, _scenarios in family_scenarios().items():
     PAYLOADS[_hook].update(_scenarios)
@@ -500,19 +603,22 @@ def put(lab_path, files):
             fh.write(fill(content, lab_path).encode("utf-8", "surrogatepass"))
 
 
-def snapshot(lab_path, plug=None):
+def snapshot(lab_path, plug=None, records=False):
+    """Every file of the lab. Token records (`.harness/usage/`) are left out except in the scenarios that test them (`records`); their resume points, which hold inode numbers, always are."""
     found = {}
     for folder, _, names in os.walk(lab_path):
         for n in names:
             p = os.path.join(folder, n)
             rel = os.path.relpath(p, lab_path).replace(os.sep, "/")
+            if "/.harness/usage/" in rel and not (records and rel.endswith(".jsonl")):
+                continue
             found[rel] = open(p, "rb").read().decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>").replace(plug or "\0", "<PLUG>")
     return dict(sorted(found.items()))
 
 
 def child_env(home, extra):
     """The environment of a hook: `home` stands for the user's home folder, so nothing kept there (a `~/.config/murmuration/` file) changes a result."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_")) and k not in ("PYTHONPATH", "PYTHONHOME", "XDG_CONFIG_HOME")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MURMURATION", "GIT_", "ANTHROPIC")) and k not in ("PYTHONPATH", "PYTHONHOME", "XDG_CONFIG_HOME")}
     env.update(HOME=home, USERPROFILE=home, TZ="UTC", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, **extra)
     return env
 
@@ -556,7 +662,7 @@ def run_scenario(runner, scenario, exe):
                 text = event if isinstance(event, str) else json.dumps(fill(dict(cwd="{LAB}", **event) if "cwd" not in event else event, lab_path), ensure_ascii=True)
                 data = text.encode("utf-8")
             steps.append(dict(hook=st["hook"], **fire(runner, st["hook"], lab_path, home, data, T0 + st["dt"], exe, plug)))
-        return dict(steps=steps, files=snapshot(lab_path, plug if plug != "unset" else None))
+        return dict(steps=steps, files=snapshot(lab_path, plug if plug != "unset" else None, scenario.get("records", False)))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

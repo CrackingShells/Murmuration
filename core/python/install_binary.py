@@ -5,14 +5,15 @@ Python standard library only; hooks.json starts it in exec form (`python3 -S -I 
 The binary for this platform (`bin/<target>/<binary name>`: macOS or Linux, arm64/aarch64 or x86_64, or Windows x86_64; the name and the target list come from scripts/build_manifest.py) is installed only when all of these hold:
   (a) its sha256 equals the one in `bin/manifest.json`, and the manifest lists every binary that bin/ holds;
   (b) the sha256 of `scripts/handback.py`, `run_hook.py` and of the Rust sources (computed with scripts/build_manifest.py's rule) equal the manifest's, which binds the binary to the scripts and to the listed Rust sources that are on disk (the hashes do not show how the binary was built: CI building the binary and the manifest from one checkout does);
-  (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), gives the expected decisions and figures, log kinds and hand-back file, within DEADLINE_S.
+  (c) a copy of it, run on six budget and hand-back events in a temporary lab (`hook_selftest`), with a home and an endpoint setting of its own, gives the expected decisions and figures, log kinds and hand-back file, within DEADLINE_S.
 In development, the environment variable MURMURATION_EXE names a local build to install instead; only (c) then applies, since its sources are the ones being changed.
-On any doubt (and where no binary fits the platform) there are no budgets: the budget hook exists only in the binary. It then installs a launcher that answers `budget` with nothing and runs the other hooks through `scripts/run_hook.py`, and tells the session why, in the SessionStart
-answer: `systemMessage`, which the user sees, and `additionalContext`, which the model sees. A previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
+On any doubt (and where no binary fits the platform) the shipped binary is not installed. A binary of an older version that was verified and still starts here then stays in use. Where there is none, there are no budgets: the budget hook exists only in the binary. It then installs a launcher that answers `budget` with nothing and runs the other hooks through `scripts/run_hook.py`, and tells the session why, in the SessionStart
+answer: `systemMessage`, which the user sees, and `additionalContext`, which the model sees. Any other previous install is replaced by the launcher in that case. On Windows there is no launcher (it is a POSIX shell script): a previous install is removed, and every hook that runs the binary fails without blocking until a binary installs.
 The names are `bin/murmuration-hooks.exe` and its stamp `bin/murmuration-hooks.exe.verified`, whatever the OS. Every installed version of the plugin shares one data folder, and older ones own `bin/murmuration.exe` with its stamp (0.2.0: `bin/murmuration` and `bin/.verified`): none of those is read, written or removed, so an older session cannot put back a binary that calls a script a newer one dropped. Copies are atomic (temporary file, then rename), so concurrent
 sessions installing into one data folder never expose a partial file. A stamp file next to the binary records what was verified; while binary, sources and stamp agree and the installed file still starts here, the self-test is not repeated.
-`/reload-plugins` switches a running session to the hook rows of an updated plugin without a SessionStart. So a UserPromptSubmit row runs this with `--if-missing`, which installs only where nothing under these names was
-ever put or refused in the data folder, and otherwise does nothing: an earlier version's file under these names stays until the next SessionStart. In a data folder that cannot be written no refusal is kept, so it is told at each prompt.
+`/reload-plugins` switches a running session to the hook rows of an updated plugin without a SessionStart. So a UserPromptSubmit row runs this with `--if-missing`, which installs where nothing under these names was
+ever put or refused in the data folder, and where the manifest's `version` is newer than the stamp's (installed or refused; a stamp without one is older than any). So an installed binary only moves upwards, each shipped version is tried once, and a session with an older plugin leaves a newer binary alone.
+0.5.0 knows no versions: its session start puts its own binary back, and the next prompt of a newer session repairs that. Without a `version` in the manifest, or with MURMURATION_EXE, the prompt only installs where there is nothing. In a data folder that cannot be written no refusal is kept, so a session with nothing installed is told at each prompt.
 Whatever fails ends in that message and exit 0, also where what was installed before cannot be replaced (a data folder that cannot be written, an exe held open on Windows). Only missing plugin variables exit 1, with a line on stderr.
 """
 import hashlib
@@ -184,7 +185,9 @@ def hook_selftest(root, binary, deadline):
                  ("handback", dict(hook_event_name="PreToolUse", tool_name="SubagentHandback", agent_id="e1", agent_type=prefix + "explorer", tool_input={"message": "m"}), None,
                   "deny" if reports else "silent", [report] if reports else []),
                  ("handback", dict(ev, hook_event_name="SubagentStop", last_assistant_message="self-test hand-back", agent_transcript_path=tx), None, "silent", [])]
-        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=root, LC_ALL="en_US.UTF-8")
+        # its own home and endpoint: an own price file, or a gateway or cloud provider with other prices, must not change the expected figures. HOME is where `~` points, USERPROFILE on Windows
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_"))}
+        env.update(CLAUDE_PLUGIN_ROOT=root, LC_ALL="en_US.UTF-8", HOME=lab, USERPROFILE=lab)
         env.pop("CLAUDE_PROJECT_DIR", None)
         for n, (which, event, transcript, decision, holds) in enumerate(steps, 1):
             if transcript is not None:
@@ -254,26 +257,66 @@ def launcher_body(root):
     return ("#!/bin/sh\n[ \"$1\" = budget ] && exec cat >/dev/null\nexec python3 -S -I '%s' \"$1\"\n" % os.path.join(root, "scripts", "run_hook.py").replace("'", "'\\''")).encode()
 
 
-def put_binary(root, src, dest, stamp):
-    """Put the binary `src`, which nothing doubts, at `dest` if it behaves here; return why not, or None."""
-    sha = digest(src)
-    want_stamp = json.dumps({"binary": sha, "scripts": {n: digest(os.path.join(root, "scripts", n)) for n in SCRIPTS}}, sort_keys=True)
-    deadline = time.monotonic() + DEADLINE_S
-    try:   # the stamp says what was verified, not that this system starts it: hosts with different C libraries can share a data folder
-        if digest(dest) == sha and open(stamp, encoding="utf-8").read() == want_stamp and subprocess.run([dest, "--version"], capture_output=True, timeout=DEADLINE_S).returncode == 0:
-            return None
+def numbers(version):
+    """`version` ("0.10.0") as numbers, so that versions compare as such; () when it is none, which is below every version."""
+    try:
+        return tuple(int(part) for part in version.split("."))
+    except (AttributeError, ValueError):
+        return ()
+
+
+def shipped(root):
+    """The version of the binaries `root` ships, as bin/manifest.json records it, or None (an unreleased build, or no readable manifest)."""
+    try:
+        with open(os.path.join(root, "bin", "manifest.json"), encoding="utf-8") as fh:
+            version = json.load(fh)["version"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+    return version if numbers(version) else None
+
+
+def read_stamp(stamp):
+    """What the stamp records: `binary` and `scripts`, the hashes of what was verified; `version`, the one that binary shipped as; `refused`, a version that was tried and not installed. {} when there is no such record."""
+    try:
+        with open(stamp, encoding="utf-8") as fh:
+            record = json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def write_stamp(stamp, record):
+    atomic_write(stamp, json.dumps(record, sort_keys=True).encode(), 0o644)
+
+
+def verified(dest, record):
+    """Whether `dest` is the binary that `record` of the stamp says was verified, and it starts here: the stamp does not say that, since hosts with different C libraries can share a data folder."""
+    try:
+        return digest(dest) == record.get("binary") and subprocess.run([dest, "--version"], capture_output=True, timeout=DEADLINE_S).returncode == 0
     except (OSError, subprocess.SubprocessError):
-        pass
+        return False
+
+
+def put_binary(root, src, dest, stamp, version=None):
+    """Put the binary `src`, which nothing doubts and which ships as `version`, at `dest` if it behaves here; return why not, or None."""
+    want = {"binary": digest(src), "scripts": {n: digest(os.path.join(root, "scripts", n)) for n in SCRIPTS}}
+    if version:
+        want["version"] = version
+    deadline = time.monotonic() + DEADLINE_S
+    record = read_stamp(stamp)
+    record.pop("refused", None)
+    if record == want and verified(dest, record):
+        return None
     with open(src, "rb") as fh:
         body = fh.read()
     bad = atomic_write(dest, body, 0o755, lambda tmp: hook_selftest(root, tmp, deadline))
     if bad is None:
-        atomic_write(stamp, want_stamp.encode(), 0o644)
+        write_stamp(stamp, want)
     return bad
 
 
-def put_launcher(root, dest, stamp):
-    """Replace what is installed by the launcher; on Windows by nothing but a stamp that says so."""
+def put_launcher(root, dest, stamp, refused=None):
+    """Replace what is installed by the launcher; on Windows by nothing but a stamp that says so. `refused` is the shipped version that was tried."""
     try:
         os.remove(stamp)
     except OSError:
@@ -283,41 +326,65 @@ def put_launcher(root, dest, stamp):
             os.remove(dest)
         except FileNotFoundError:
             pass
-        atomic_write(stamp, b"refused", 0o644)   # after the removal, which must happen even on a full disk; so that `--if-missing` does not try, and tell, at each prompt
+        write_stamp(stamp, {"refused": refused} if refused else {})   # after the removal, which must happen even on a full disk; so that `--if-missing` does not try, and tell, at each prompt
         return
     body = launcher_body(root)
     try:
-        if open(dest, "rb").read() == body:
-            return
+        with open(dest, "rb") as fh:
+            there = fh.read()
     except OSError:
-        pass
-    atomic_write(dest, body, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+        there = None
+    if there != body:
+        atomic_write(dest, body, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+    if refused:
+        write_stamp(stamp, {"refused": refused})
 
 
-def untried(data):
-    """Whether no install was ever put or refused in this data folder, so that the hook rows exec a file that is not there."""
+def untried(data, root=None):
+    """Whether there is an install to try: none was ever put or refused in this data folder, so that the hook rows exec a file that is not there; or the plugin at `root` ships a newer version than any that was.
+    A stamp without a version (0.5.0 writes such) is below every version. Runs at every prompt, so it reads two small files and neither hashes nor starts a binary."""
     dest = os.path.join(data, "bin", "murmuration-hooks.exe")
-    return not os.path.exists(dest) and not os.path.exists(dest + ".verified")
+    stamp = dest + ".verified"
+    if not os.path.exists(dest) and not os.path.exists(stamp):
+        return True
+    version = root and shipped(root)
+    if not version:
+        return False
+    record = read_stamp(stamp)
+    newest = max(numbers(record.get("version")), numbers(record.get("refused")))
+    return newest < numbers(version) and os.access(os.path.dirname(dest), os.W_OK)   # a folder that cannot be written keeps no refusal: not at each prompt (on Windows `os.access` does not see an ACL, so there it is tried, and told, each time)
 
 
 def install(root, data, target, local=None):
-    """Install and return (state, reason). state is 'binary', 'launcher', or, where that could not be put in place, 'kept' (an earlier file stays) or 'nothing'; reason says why not the binary. `local` is a build to install instead of the shipped one.
-    Every failure ends here, so that the session is always told."""
+    """Install and return (state, reason). state is 'binary', 'launcher', 'kept' (an earlier file stays: an older binary that works here, or a file that cannot be replaced) or 'nothing'; reason says why not the shipped binary.
+    `local` is a build to install instead of the shipped one. A binary of a newer version than the shipped one stays. Every failure ends here, so that the session is always told."""
     dest = os.path.join(data, "bin", "murmuration-hooks.exe")
     stamp = dest + ".verified"
+    version = None if local else shipped(root)
+    refused = version
     try:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
+        record = read_stamp(stamp)
+        if version and numbers(record.get("version")) > numbers(version) and verified(dest, record):
+            return "binary", None
         reason = None if local else doubt(root, target)
         if reason is None:
-            reason = put_binary(root, local or os.path.join(root, "bin", target, load_manifest_tool(root).binary_name(target)), dest, stamp)
+            reason = put_binary(root, local or os.path.join(root, "bin", target, load_manifest_tool(root).binary_name(target)), dest, stamp, version)
     except KeyboardInterrupt:
         raise
     except BaseException as exc:
-        reason = "the binary cannot be installed (%s: %s)" % (type(exc).__name__, exc)
+        if isinstance(exc, PermissionError):   # a running .exe on Windows, say: nothing was judged, so the next prompt tries again
+            refused = None
+        reason = "the installation failed (%s: %s)" % (type(exc).__name__, exc)
     if reason is None:
         return "binary", None
     try:
-        put_launcher(root, dest, stamp)
+        record = read_stamp(stamp)
+        if version and numbers(record.get("version")) < numbers(version) and verified(dest, record):   # an older binary that works here is better than none
+            if refused:
+                write_stamp(stamp, dict(record, refused=refused))
+            return "kept", reason
+        put_launcher(root, dest, stamp, refused)
     except OSError:
         return ("kept" if os.path.exists(dest) else "nothing"), reason
     return "launcher", reason
@@ -460,7 +527,7 @@ def selftest():
                  ("stale_old", m_stale_old_manifest, "does not match its hash"),
                  ("stale_new", m_stale_new_manifest, "gives other results than expected on the self-test (step 2, budget: expected note"),
                  ("hang", m_hang, "does not answer in time"),
-                 ("deep", m_deep, "cannot be installed (RecursionError"),
+                 ("deep", m_deep, "installation failed (RecursionError"),
                  ("symlink", m_symlink, "is a symlink"),
                  ("loader_exits", m_loader_exits, "scripts/build_manifest.py cannot be loaded (SystemExit)"),
                  ("build_rs", m_new("rust/build.rs"), "Rust sources changed since the binaries were built (rust/build.rs)"),
@@ -506,8 +573,65 @@ def selftest():
         root = fresh("held")
         os.makedirs(os.path.join(tmp, "held-data", "bin", "murmuration-hooks.exe", "x"))
         state, reason = install(root, os.path.join(tmp, "held-data"), target)
-        assert state == "kept" and "cannot be installed" in reason, (state, reason)
+        assert state == "kept" and "installation failed" in reason, (state, reason)
         assert sorted(os.listdir(os.path.join(tmp, "held-data", "bin"))) == ["murmuration-hooks.exe"], os.listdir(os.path.join(tmp, "held-data", "bin"))
+        # G6: an installed binary only moves upwards, with one attempt per shipped version
+        hook_selftest = lambda root, binary, deadline: "bad binary" if b"bad" in open(binary, "rb").read() else None
+        data = os.path.join(tmp, "versions-data")
+        dest = os.path.join(data, "bin", "murmuration-hooks.exe")
+
+        def release(version, extra=b"", name=None):
+            """A plugin that ships its own stand-in binary as `version`."""
+            root = fresh(name or "v" + str(version))
+            write(os.path.join(root, "bin", target, "murmuration"), stand_in + b"# %s %s\n" % (str(version).encode(), extra))
+            assert load_manifest_tool(root).write_manifest(root, version=version)[0] == 0
+            return root
+
+        def prompt(root):
+            """What the UserPromptSubmit row does: None when there is nothing to try."""
+            return install(root, data, target) if untried(data, root) else None
+
+        def holds(root):
+            return digest(dest) == digest(os.path.join(root, "bin", target, "murmuration"))
+
+        low, high, plain = release("0.9.0"), release("0.10.0"), release(None)
+        assert install(low, data, target) == ("binary", None)
+        assert prompt(high) == ("binary", None) and holds(high), "newer: the next prompt installs it, and 0.10.0 is above 0.9.0"
+        assert prompt(high) is None, "equal"
+        assert prompt(low) is None and install(low, data, target) == ("binary", None) and holds(high), "older: neither a prompt nor a session start puts it back"
+        assert prompt(plain) is None, "no version"
+        shutil.copy(os.path.join(low, "bin", target, "murmuration"), dest)   # what a 0.5.0 session start puts back: its binary, a stamp without a version
+        write_stamp(dest + ".verified", {"binary": digest(dest), "scripts": {}})
+        assert prompt(high) == ("binary", None) and holds(high) and prompt(high) is None
+        bad = release("0.11.0", b"bad")
+        assert prompt(bad) == ("kept", "bad binary") and holds(high), "refused: the older binary that works stays"
+        assert prompt(bad) is None, "a refused version is tried and told once"
+        assert install(low, data, target) == ("binary", None) and holds(high) and prompt(bad) is None
+        assert install(bad, data, target) == ("kept", "bad binary") and holds(high), "a session start tries it again, and keeps the older one again"
+        later = release("0.12.0")
+        assert prompt(later) == ("binary", None) and holds(later), "a later version is tried"
+        data = os.path.join(tmp, "refused-data")   # nothing older to keep
+        dest = os.path.join(data, "bin", "murmuration-hooks.exe")
+        assert prompt(bad) == ("launcher", "bad binary") and prompt(bad) is None
+        worse = release("0.12.0", b"bad", "worse")
+        assert prompt(worse) == ("launcher", "bad binary") and prompt(worse) is None
+        hook_selftest = accept_all
+        # the program under test gets a home and an endpoint of its own (the stand-in records what it was given)
+        seen = os.path.join(tmp, "seen-env")
+        write(os.path.join(tmp, "records-env"), ("#!/bin/sh\nprintf '%%s|%%s|%%s|%%s' \"$HOME\" \"$USERPROFILE\" \"$ANTHROPIC_BASE_URL\" \"$CLAUDE_CODE_USE_BEDROCK\" > '%s'\n" % seen).encode())
+        users = {"HOME": os.path.join(tmp, "user"), "USERPROFILE": os.path.join(tmp, "user"), "ANTHROPIC_BASE_URL": "https://gateway.invalid", "CLAUDE_CODE_USE_BEDROCK": "1"}
+        saved = {k: os.environ.get(k) for k in users}
+        os.environ.update(users)
+        try:
+            real_check(base, os.path.join(tmp, "records-env"), time.monotonic() + DEADLINE_S)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    del os.environ[k]
+                else:
+                    os.environ[k] = v
+        home, profile_home, url, bedrock = open(seen, encoding="utf-8").read().split("|")
+        assert users["HOME"] not in (home, profile_home) and (url, bedrock) == ("", ""), "the self-test's program sees the user's setup: %s" % [home, profile_home, url, bedrock]
         # Windows has no launcher: the doubt branch removes the binary and its stamp (taken on this host by setting WINDOWS), and leaves the older versions' files alone
         was, WINDOWS = WINDOWS, True
         try:
@@ -522,6 +646,9 @@ def selftest():
             assert state == "launcher" and "Rust sources changed" in reason, (state, reason)
             assert untouched(data) == ["murmuration-hooks.exe.verified"] and not untried(data), "a refusal is told once, not at each prompt: %s" % os.listdir(os.path.join(data, "bin"))
             assert install(root, data, target) == ("launcher", reason)   # nothing to remove the second time
+            assert load_manifest_tool(root).write_manifest(root, version="0.9.0")[0] == 0   # a released package, refused: its version is in the stamp
+            m_binary(root)
+            assert untried(data, root) and install(root, data, target)[0] == "launcher" and not untried(data, root)
         finally:
             WINDOWS = was
     hook_selftest = real_check
@@ -548,7 +675,7 @@ def main():
         return 1
     event = "SessionStart"
     if "--if-missing" in sys.argv[1:]:
-        if not untried(data):
+        if not untried(data, None if os.environ.get("MURMURATION_EXE") else root):
             return 0
         event = "UserPromptSubmit"
     state, reason = install(root, data, TARGETS.get((platform.system(), platform.machine())), os.environ.get("MURMURATION_EXE"))
@@ -561,7 +688,7 @@ def main():
     except BaseException:   # handback.py, which reads the profile, can be what is missing or broken
         label = "murmuration"
     if state == "kept":
-        note = "%s: the hook binary could not be installed, because %s. The file installed before cannot be replaced and stays in use until a later session replaces it. Budgets apply only if that file is a binary that runs here; otherwise agents run without limits." % (label, reason)
+        note = "%s: the hook binary could not be installed, because %s. The file installed before stays in use until it can be replaced. Budgets apply only if that file is a binary that runs here; otherwise agents run without limits." % (label, reason)
     else:
         if state == "nothing":
             others = "No file could be installed, so the hooks that run it fail without blocking."

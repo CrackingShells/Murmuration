@@ -63,6 +63,15 @@ if one or two more steps do it; otherwise hand back what you have, what is missi
 budget would buy. At 150% the hook answers the next step with a block that says to hand back. The hand-back call is
 never blocked.
 
+While some requests have no known price, the note reads `Spent at least X of USD Y (Z%), cost unknown
+for N tokens; ...`, or `Spent N tokens, cost unknown, of USD Y; ...` when none has one.
+The USD limit then acts only on the part with a price. The shipped prices hold only for Anthropic's
+public endpoint: behind another one, only the time limit stops a worker until
+`.murmuration/prices.json` in the project, or `~/.config/murmuration/prices.json`, prices its models:
+`{"prices": [{"endpoint": "llm.example.org", "model": "example-model", "input": 1.0, "output": 4.0}]}`
+(USD per million tokens; also `cache_read`, `cache_write_5m` and `cache_write_1h`, without which a
+request that used the cache stays unpriced).
+
 **Reading a hand-back that asks for more.** The PI holds the money and decides. To grant more,
 resume the worker with a message that carries `Budget: USD <x>` and/or `Time: min <t>` on lines of
 their own: the worker gets that much more from that moment, counted on top of what it has used, and
