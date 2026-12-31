@@ -73,6 +73,10 @@ Guard G5, extending `ledger.py --selftest`: unknown becomes a number or a notice
 **Consistency Checks**: `python3 -I plugins/murmuration-research/scripts/ledger.py --selftest` and `python3 -I scripts/vendor_core.py --check` (expected: PASS)
 **Commit**: `feat(ledger): close levels with tokens and unknown costs`
 
+**Notes** (done): the close asks `query_usage` in write mode, so record files are brought up to date; without an answer it is refused and the level stays open. `per_agent` now carries `tokens`, `usd_priced`, the unpriced counts, `cost_from` and `prices`, and `actual` carries `usd_priced`. `unpredicted_usd` is null when one of those agents has an unknown cost. The close's notes count skipped files, untimed requests and price file problems. The 0.5.0 limit does not hold: confirmed with the v0.5.0 scripts on a shared ledger, 0.5.0 counts the close with a null cost as a bad line and closes the level a second time (with a number, and a verdict of its own). 0.5.0 cannot be changed, and a close it could read would need a number where the cost is unknown. What this version does: its reader keeps the first close of a level and counts a later one as a bad line. The self-test step of `guard-binaries.yml` is the Windows one; no other row runs self-tests.
+
+G5, confirm: with `evaluate` reading None as 0.0, the self-test failed (`actual.usd` 0.0 instead of null); restored, it passed.
+
 ## Step 5: Delete format 1
 **Goal**: No reader of the old output is left behind.
 **Implementation Logic**:

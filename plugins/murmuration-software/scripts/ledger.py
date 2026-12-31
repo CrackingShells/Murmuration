@@ -21,7 +21,8 @@ The ledger is `<store>/ledger.jsonl`, one JSON object per line, append-only: not
 The prediction is recorded as the model gave it, with the model's name and a digest of its code and fixtures (`model_version`) and the policy with the source of every entry.
 The interval is never widened, narrowed or tuned here; the v0 interval assumes full correlation and is wide (port report, "The predict interval").
 
-Actuals are USD only (the spend state holds no token flows): per agent, what `used` in `<store>/harness.jsonl` gained during the agent's runs after the prediction (`used` carries over a resume).
+Actuals come from `murmuration usage`, per agent for its runs after the prediction: tokens by kind and USD at list price. A cost that is not wholly known is null, never 0, with the priced part in `usd_priced`:
+such a compared agent makes `actual.usd` null, and the close then has no verdict and no drift notice. A version before this one reads such a close as a bad line.
 Sessions the hooks do not track (the lead's own, `tracked: false`, and role `main`) are left out of the comparison and listed in `excluded` with the reason: the interval compared is the sum of the tracked
 sessions' own bounds (`compared`), and equals the model's interval when every session is tracked. The decision compares only the agents a predicted session matches: an agent matches a session when its role equals the session's role AND the session's label is its leaf (from the registry's
 `agents.jsonl`, joined by agent id; the path or its last component, the slug), its name, its type or the type after the prefix (a session with no label is labelled by its role). A leaf's implementer and reviewer therefore take their own sessions. Spend of an agent no session matches
@@ -69,6 +70,7 @@ TRANSCRIPT_CAP = 1 << 26   # bytes of one transcript read for K
 USAGE_TIMEOUT = 60         # seconds `murmuration usage` may take
 LEVEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 WRITE_TOOLS = ("Write", "Edit", "NotebookEdit", "MultiEdit")   # the tools whose use counts as progress when K is counted
+AGENT_KEYS = ("agent_id", "name", "type", "role", "leaf", "runs", "running", "tokens", "usd", "usd_priced", "unpriced_requests", "unpriced_tokens", "cost_from", "prices")   # what a close keeps of the query's agent
 UNTRACKED_ROLES = ("main",)   # the lead's own session: the spend hooks only see subagents
 
 
@@ -127,11 +129,13 @@ def validate(rec):
         need(interval(rec["compared"].get("interval")) and isinstance(rec["compared"].get("sessions"), list), "compared needs sessions and an interval")
     elif k == "close":
         a = rec.get("actual")
-        need(isinstance(a, dict) and finite(a.get("usd")) and a["usd"] >= 0 and isinstance(a.get("per_agent"), list), "actual needs a finite usd >= 0 and per_agent")
+        need(isinstance(a, dict) and isinstance(a.get("per_agent"), list) and "usd" in a, "actual needs usd and per_agent")
+        cost = a.get("usd_priced") if a["usd"] is None else a["usd"]
+        need(finite(cost) and cost >= 0 and (a["usd"] is not None or (rec.get("inside") is None and rec.get("ratio") is None)), "actual.usd is a finite number >= 0, or null beside usd_priced with no verdict")
         need(rec.get("inside") in (True, False, None) and interval(rec.get("interval")) and (rec.get("ratio") is None or finite(rec["ratio"])), "inside, interval and ratio do not fit")
         need(all(isinstance(rec.get(x), list) for x in ("missing_agents", "unpredicted_agents", "partial_agents", "excluded", "notes")) and isinstance(rec.get("partial"), bool) and rec["partial"] == bool(rec["partial_agents"] or rec["missing_agents"]),
              "missing_agents, unpredicted_agents, partial_agents, excluded, notes and partial are required, partial being whether an agent is missing or still running")
-        need(finite(rec.get("unpredicted_usd")) and isinstance(rec.get("model_version"), str) and rec["model_version"], "unpredicted_usd and model_version are required")
+        need("unpredicted_usd" in rec and (rec["unpredicted_usd"] is None or finite(rec["unpredicted_usd"])) and isinstance(rec.get("model_version"), str) and rec["model_version"], "unpredicted_usd and model_version are required")
         need((rec["inside"] is False) == isinstance(rec.get("drift"), dict), "a close outside the interval carries `drift`, and only then")
     elif k == "restart":
         strs(("session",))
@@ -235,6 +239,9 @@ def read(path, cap=CAP):
             rec = json.loads(raw.decode("utf-8"))
             validate(rec)
         except (ValueError, RecursionError):
+            bad += 1
+            continue
+        if rec["kind"] == "close" and last(recs, "close", rec["level"]):   # an earlier version cannot read a close with an unknown cost and closes the level again
             bad += 1
             continue
         recs.append(rec)
@@ -360,29 +367,6 @@ def predict_level(path, level, topology, policy, prices, at=None):
 
 # ------------------------------------------------------------------ actuals and drift
 
-AT_WORK = ("start", "note", "raise", "stop", "halt", "deny")   # the log's lines that only an agent at work causes; others (`named`, `leaf_report_unchecked`) can follow its `end`
-
-def read_log(store):
-    """The records of `<store>/harness.jsonl` that are JSON objects with a parseable `t`, in file order, plus the count of lines left out. A missing log is empty."""
-    path = os.path.join(store, LOG)
-    if not os.path.lexists(path):
-        return [], 0
-    out, bad = [], 0
-    for raw in profile_mod.read_capped(path, CAP).split(b"\n"):
-        if not raw.strip():
-            continue
-        try:
-            r = json.loads(raw.decode("utf-8"))
-        except ValueError:
-            bad += 1
-            continue
-        if isinstance(r, dict) and when(r.get("t")) is not None:
-            out.append(r)
-        else:
-            bad += 1
-    return out, bad
-
-
 def query_usage(store, since=None, read_only=False):
     """What `murmuration usage` answers for `store`, from the ISO time `since` when given: the one place in the scripts that calls it. {"unavailable": why} when it cannot be had.
     `read_only` keeps the query from writing the store."""
@@ -396,80 +380,6 @@ def query_usage(store, since=None, read_only=False):
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         return {"unavailable": "%s: %s" % (exe, e)}
     return out if isinstance(out, dict) and out.get("format") == 2 else {"unavailable": "%s answered in another format: it does not match these scripts" % exe}
-
-
-def role_of(store, aid):
-    path = os.path.join(store, ".harness", "state", "%s.json" % aid)
-    if not os.path.lexists(path):   # a state of 0.5.0
-        path = os.path.join(store, ".harness", "%s.json" % aid)
-    try:
-        st = json.loads(profile_mod.read_capped(path, 1 << 16).decode("utf-8-sig"))
-    except (ValueError, profile_mod.ProfileError):
-        return None
-    return st.get("role") if isinstance(st, dict) and isinstance(st.get("role"), str) else None
-
-
-def leaves_of(store):
-    """{agent_id: leaf} from `<store>/agents.jsonl`, the registry's file: the last line of an id counts (the registry completes a line by appending it again). {} when the file is missing or unreadable.
-    The spend log carries no leaf; the registry is where the brief's `leaf:` line is kept."""
-    path = os.path.join(store, "agents.jsonl")
-    if not os.path.lexists(path):
-        return {}
-    try:
-        data = profile_mod.read_capped(path, CAP)
-    except profile_mod.ProfileError:
-        return {}
-    out = {}
-    for raw in data.split(b"\n"):
-        try:
-            r = json.loads(raw.decode("utf-8"))
-        except ValueError:
-            continue
-        if isinstance(r, dict) and isinstance(r.get("id"), str):
-            out[r["id"]] = r["leaf"] if isinstance(r.get("leaf"), str) and r["leaf"] else None
-    return out
-
-
-def actuals(store, since, agents=None):
-    """[{agent_id, name, type, role, leaf, usd, runs, running}] for the agents the log shows after `since` (an ISO time). The log's `used` is the agent's spend since its first start, carried over every resume
-    (a `start` with `base_usd` opens a new count), so a run (a `start` begins one) costs what `used` gained during it, and an agent's spend is the sum over its runs that began at or after `since`.
-    `running` is an agent with a sign of work after its last `end` since then: its spend is partial. `agents` limits it to those ids; one with no run after `since` comes back with usd 0 and runs 0.
-    Sorted by first start."""
-    t0 = when(since)
-    recs, _ = read_log(store)
-    runs = {}
-    for r in recs:
-        aid = r.get("agent_id")
-        if not isinstance(aid, str):
-            continue
-        a = runs.setdefault(aid, {"name": None, "type": None, "runs": [], "used": 0.0, "running": False})
-        for k in ("name", "type"):
-            if isinstance(r.get(k), str):
-                a[k] = r[k]
-        event, new = r.get("event"), when(r["t"]) >= t0
-        if event == "start":
-            if "base_usd" in r:
-                a["used"] = 0.0
-            if new:
-                a["runs"].append({"t": r["t"], "usd": 0.0})
-        if finite(r.get("used")):
-            if a["runs"] and new:
-                a["runs"][-1]["usd"] += max(0.0, r["used"] - a["used"])
-            a["used"] = r["used"]
-        if a["runs"] and new and (event == "end" or event in AT_WORK):
-            a["running"] = event != "end"
-    out, leaf = [], leaves_of(store)
-    for aid, a in runs.items():
-        if (agents is not None and aid not in agents) or (agents is None and not a["runs"]):
-            continue
-        out.append({"agent_id": aid, "name": a["name"], "type": a["type"], "role": role_of(store, aid), "leaf": leaf.get(aid), "usd": round(sum(x["usd"] for x in a["runs"]), 6), "runs": len(a["runs"]),
-                    "running": a["running"], "first": a["runs"][0]["t"] if a["runs"] else ""})
-    for aid in sorted((agents or set()) - {x["agent_id"] for x in out}):
-        out.append({"agent_id": aid, "name": None, "type": None, "role": None, "leaf": leaf.get(aid), "usd": 0.0, "runs": 0, "running": False, "first": ""})
-    out.sort(key=lambda x: (x["first"], x["agent_id"]))
-    for x in out:
-        del x["first"]
-    return out
 
 
 def agent_role(agent):
@@ -508,24 +418,27 @@ def match_agents(sessions, agents):
 
 
 def evaluate(pred, agents):
-    """The close's verdict on `pred` (a predict record) for what `agents` spent: {actual_usd, interval, inside, ratio, missing_agents, unpredicted_agents, unpredicted_usd, partial_agents, partial, miss}.
+    """The close's verdict on `pred` (a predict record) for what `agents` spent: {actual_usd, actual_usd_priced, unknown_agents, interval, inside, ratio, missing_agents, unpredicted_agents, unpredicted_usd, unpredicted_usd_priced, partial_agents, partial, miss}.
     The call inside or outside compares the agents a predicted session matches, and only those; spend of an agent no session names is `unpredicted_usd` on its own, never in `actual_usd` and never
     attributed to a parameter. Edges are inclusive. `partial_agents` are matched agents still running, `partial` is any of those or a predicted agent that is missing (the actual is a lower bound). `miss` is None
-    inside or without an interval, else {side: above|below, usd: distance to the nearest edge}."""
+    inside or without an interval, else {side: above|below, usd: distance to the nearest edge}. An agent whose `usd` is None makes its sum None (`usd_priced` holds what is known) and, when matched, leaves no verdict."""
     iv = pred["compared"]["interval"]
     missing, matched, unpredicted = match_agents([(p["role"], p["label"]) for p in pred["prediction"]["per_session"] if p["tracked"]], agents)
-    actual = sum(a["usd"] for a in matched)
-    if not finite(actual) or actual < 0:
-        raise LedgerError("the actual cost must be a finite number >= 0, got %r" % (actual,))
+    unknown = [a["agent_id"] for a in matched if a["usd"] is None]
+    priced = sum(a["usd_priced"] if a["usd"] is None else a["usd"] for a in matched)
+    if not finite(priced) or priced < 0:
+        raise LedgerError("the actual cost must be a finite number >= 0, got %r" % (priced,))
+    actual = None if unknown else priced
+    others = sum(a["usd_priced"] if a["usd"] is None else a["usd"] for a in unpredicted)
     point = sum(p["usd"] for p in pred["prediction"]["per_session"] if p["tracked"])
-    inside = None if iv is None else bool(iv[0] <= actual <= iv[1])
+    inside = None if iv is None or unknown else bool(iv[0] <= actual <= iv[1])
     miss = None
     if inside is False:
         above = actual > iv[1]
         miss = {"side": "above" if above else "below", "usd": round(actual - iv[1] if above else iv[0] - actual, 6)}
     partial_agents = [a["agent_id"] for a in matched if a.get("running")]
-    return {"actual_usd": actual, "interval": iv, "inside": inside, "ratio": (actual / point) if point > 0 else None, "missing_agents": missing, "unpredicted_agents": [a["agent_id"] for a in unpredicted],
-            "unpredicted_usd": sum(a["usd"] for a in unpredicted), "partial_agents": partial_agents, "partial": bool(missing or partial_agents), "miss": miss, "matched": matched}
+    return {"actual_usd": actual, "interval": iv, "inside": inside, "ratio": (actual / point) if point > 0 and not unknown else None, "actual_usd_priced": priced, "unknown_agents": unknown, "missing_agents": missing, "unpredicted_agents": [a["agent_id"] for a in unpredicted],
+            "unpredicted_usd": None if any(a["usd"] is None for a in unpredicted) else others, "unpredicted_usd_priced": others, "partial_agents": partial_agents, "partial": bool(missing or partial_agents), "miss": miss, "matched": matched}
 
 
 def shares_cache_rule_v0(pred, side):
@@ -565,7 +478,8 @@ def coverage_text(ev, excluded):
     if excluded:
         parts.append("Not compared: %s." % "; ".join("%s (%s)" % (x["label"], x["why"]) for x in excluded))
     if ev["unpredicted_agents"]:
-        parts.append("Unpredicted spend, reported apart and not in the actual or the attribution: USD %.2f by %s." % (ev["unpredicted_usd"], ", ".join(ev["unpredicted_agents"])))
+        parts.append("Unpredicted spend, reported apart and not in the actual or the attribution: %sUSD %.2f by %s." % (
+            "at least " if ev["unpredicted_usd"] is None else "", ev["unpredicted_usd_priced"], ", ".join(ev["unpredicted_agents"])))
     if ev["missing_agents"]:
         parts.append("Predicted but absent: %s." % ", ".join(ev["missing_agents"]))
     if ev["partial_agents"]:
@@ -620,7 +534,11 @@ def close_level(path, store, level, profile, agents=None, at=None, root=None):
             others = [r["level"] for r in recs if r["kind"] == "predict" and r["level"] != level and not last(recs, "close", r["level"])]
             if others:
                 raise LedgerError("levels %s are open besides %r: name the agents of this level (`agents`), the log cannot tell whose they are" % (", ".join(map(repr, others)), level))
-        got = actuals(store, pred["at"], None if agents is None else set(agents))
+        usage = query_usage(store, pred["at"])
+        if "unavailable" in usage:
+            raise LedgerError("level %r stays open: there are no actuals (%s)" % (level, usage["unavailable"]))
+        got = [{k: a[k] for k in AGENT_KEYS} for a in usage["agents"] if agents is None or a["agent_id"] in agents]
+        got += [dict(dict.fromkeys(AGENT_KEYS), agent_id=x, usd=0.0, usd_priced=0.0, runs=0, running=False) for x in sorted(set(agents or ()) - {a["agent_id"] for a in got})]
         ev = evaluate(pred, got)
         now_version = model_version(pred["model"])
         excl = excluded_of(pred)
@@ -631,7 +549,13 @@ def close_level(path, store, level, profile, agents=None, at=None, root=None):
             notes.append("main thread excluded: %s" % excl[0]["why"])
         if ev["partial_agents"]:
             notes.append("agents still running at close: %s" % ", ".join(ev["partial_agents"]))
-        rec.update({"id": pred["id"], "model_version": now_version, "actual": {"usd": ev["actual_usd"], "per_agent": [a for a in got]}, "unpredicted_usd": ev["unpredicted_usd"], "excluded": excl,
+        if ev["unknown_agents"]:
+            notes.append("the cost of %s is not wholly known: no verdict and no drift notice" % ", ".join(ev["unknown_agents"]))
+        for n, what in ((usage["skipped_files"], "files of the store were not read"), (usage["totals"]["untimed_requests"], "requests have no time and are in no agent's cost"),
+                        (len(usage["price_problems"]), "problems in the price files: `murmuration usage` names them")):
+            if n:
+                notes.append("%d %s" % (n, what))
+        rec.update({"id": pred["id"], "model_version": now_version, "actual": {"usd": ev["actual_usd"], "usd_priced": ev["actual_usd_priced"], "per_agent": got}, "unpredicted_usd": ev["unpredicted_usd"], "excluded": excl,
                     "ratio": ev["ratio"], "interval": ev["interval"], "inside": ev["inside"], "missing_agents": ev["missing_agents"], "unpredicted_agents": ev["unpredicted_agents"],
                     "partial": ev["partial"], "partial_agents": ev["partial_agents"], "notes": notes, "notice": None})
         if ev["inside"] is False:
@@ -667,9 +591,9 @@ def last_pair(recs):
         return None
     c = last(recs, "close", p["level"])
     out = {"level": p["level"], "model": p["model_version"], "predicted_usd": p["prediction"]["total"]["usd"], "interval": p["compared"]["interval"], "model_interval": p["prediction"]["interval"],
-           "at": p["at"], "closed": bool(c), "actual_usd": None, "ratio": None, "inside": None, "partial": None, "missing_agents": None, "drift": None}
+           "at": p["at"], "closed": bool(c), "actual_usd": None, "actual_usd_priced": None, "ratio": None, "inside": None, "partial": None, "missing_agents": None, "drift": None}
     if c:
-        out.update(actual_usd=c["actual"]["usd"], ratio=c["ratio"], inside=c["inside"], partial=c["partial"], missing_agents=c["missing_agents"], drift=c["drift"]["text"] if c.get("drift") else None)
+        out.update(actual_usd=c["actual"]["usd"], actual_usd_priced=c["actual"].get("usd_priced"), ratio=c["ratio"], inside=c["inside"], partial=c["partial"], missing_agents=c["missing_agents"], drift=c["drift"]["text"] if c.get("drift") else None)
     return out
 
 
@@ -1024,16 +948,6 @@ def selftest():
         assert "Not compared: main" in d["text"] and "lead's own session" in d["text"], "the notice says in one sentence that the main thread is out"
         assert [a["agent_id"] for a in c2["actual"]["per_agent"]] == ["b1"], "L1's agents began before L2's prediction and are not L2's"
         assert brief_notice(path) == d["text"]
-        # `used` runs on over a resume, so a run costs what it added; a start with `base_usd` is a new count (the hook lost its state); bookkeeping lines after an end do not mean running
-        again = os.path.join(tmp, "again")
-        os.makedirs(again)
-        run_agent(again, "r1", "n", "x:implementer", 10, [1.0])
-        run_agent(again, "r1", "n", "x:implementer", 20, [1.25, 1.5], resumed=True)
-        log(again, {"t": iso(30), "event": "leaf_report_unchecked", "agent_id": "r1"}, {"t": iso(31), "event": "named", "agent_id": "r1"})
-        assert [(a["usd"], a["runs"], a["running"]) for a in actuals(again, iso(0))] == [(1.5, 2, False)]
-        assert [(a["usd"], a["runs"]) for a in actuals(again, iso(15))] == [(0.5, 1)], "what was spent before `since` stays before it"
-        run_agent(again, "r1", "n", "x:implementer", 40, [0.25], end=False)
-        assert [(a["usd"], a["running"]) for a in actuals(again, iso(0))] == [(1.75, True)]
         # no provider: the notice stays in the close record
         pred3 = predict_level(path, "L3", topo, policy, prices, at=iso(400))
         c3 = close_level(path, store, "L3", {"name": "t", "resume_brief": "none_such"}, at=iso(500), root=tmp)
@@ -1074,12 +988,21 @@ def selftest():
         assert "Unpredicted spend, reported apart and not in the actual or the attribution: USD 10.00 by h2" in t9 and "still running at close" in t9 and "h1" in t9 and any("still running" in n for n in c9["notes"]), t9
         assert c9["drift"]["parameter"] in ("P0", "L", "delta", "y") and len(Prov.filed) == 2
 
+        # G5. The mistake this stands against: a cost that is not wholly known passes as a number, or earns a verdict or a drift notice.
+        predict_level(path, "U1", topo, policy, prices, at=iso(1750))
+        run_agent(store, "u1", "impl-u", "x:implementer", 1760, [0.5])
+        log(store, {"t": iso(1763), "event": "start", "agent_id": "u1"}, {"t": iso(1764), "event": "end", "agent_id": "u1", "used": 0.5, "unpriced": 1})   # one request of this run has no price
+        run_agent(store, "u2", "scout-u", "Explore", 1770, [0.25])
+        log(store, {"t": iso(1773), "event": "note", "agent_id": "u2", "used": 0.25, "unpriced": 1})
+        u = close_level(path, store, "U1", {"name": "t", "resume_brief": "fake"}, agents=["u1", "u2"], at=iso(1800), root=tmp)
+        assert u["actual"]["usd"] is None and u["actual"]["usd_priced"] == 0.5 and u["unpredicted_usd"] is None and u["inside"] is None and u["ratio"] is None and "drift" not in u and len(Prov.filed) == 2, u
+        assert any("not wholly known" in n for n in u["notes"]) and last_pair(read(path)[0])["actual_usd"] is None and read(path)[1] == 0, u
+
         # the key: the session's role AND (leaf | name | type). The leaf comes from the registry's file by agent id, the last line of an id counting
         with open(os.path.join(store, "agents.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
             for r in ({"id": "k1", "leaf": None}, {"id": "k2", "leaf": "/w/leaf-a"}, {"id": "k3", "leaf": "/w/leaf-a"}, {"id": "k4", "leaf": "/w/leaf-b"}, {"id": "k1", "leaf": "/w/leaf-a"}, {"id": "k5", "leaf": "/w/leaf-b"}):
                 fh.write(json.dumps(r) + "\n")
             fh.write("not json\n")
-        assert leaves_of(store) == {"k1": "/w/leaf-a", "k2": "/w/leaf-a", "k3": "/w/leaf-a", "k4": "/w/leaf-b", "k5": "/w/leaf-b"}, leaves_of(store)
         # a leaf label matches; a leaf shared by an implementer and a reviewer gives each its own session, whatever the order the agents ran in
         predict_level(path, "K1", {"sessions": [{"role": "implementer", "n": 40, "label": "/w/leaf-a"}, {"role": "reviewer", "n": 20, "label": "/w/leaf-a"}]}, policy, prices, at=iso(2000))
         run_agent(store, "k2", "rev-a", "x:reviewer", 2010, [0.5])
@@ -1175,12 +1098,6 @@ def selftest():
         fails(close_level, path, store, "L5", PROFILE, match="open besides")
         c5 = close_level(path, store, "L5", PROFILE, agents=["zzz"], at=iso(900))
         assert c5["actual"]["per_agent"][0]["runs"] == 0 and c5["actual"]["usd"] == 0.0
-        # a resumed agent: runs after the prediction add up
-        run_agent(store, "e1", "impl-6", "x:implementer", 1000, [1.0])
-        run_agent(store, "e1", "impl-6", "x:implementer", 1100, [0.5, 0.75])
-        assert [a for a in actuals(store, iso(990)) if a["agent_id"] == "e1"] == [{"agent_id": "e1", "name": "impl-6", "type": "x:implementer", "role": None, "leaf": None, "usd": 1.75, "runs": 2, "running": False}]
-        run_agent(store, "e2", "impl-7", "x:implementer", 1150, [0.5], end=False)
-        assert [a["running"] for a in actuals(store, iso(1140)) if a["agent_id"] == "e2"] == [True], "no `end` after the last start: still running"
         # all-explicit call lists: no interval, no verdict, no drift
         pe = predict_level(path, "L7", {"sessions": [{"role": "general-purpose", "calls": [{"t": 0, "y": 100, "e": 5000}, {"t": 10, "y": 100, "e": 1000}]}]}, policy, prices, at=iso(1200))
         assert pe["compared"]["interval"] is None
