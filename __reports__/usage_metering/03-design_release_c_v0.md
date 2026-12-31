@@ -36,6 +36,19 @@ Measured read-only on local sessions, Claude Code 2.1.345 to 2.1.358.
 2. **The baseline is a point in the transcript, not an amount.** The state keeps how many requests preceded the start, and when it was. Raises already work this way (`Picked.n`). Compaction calls have no position in the transcript, so they compare by time. Both ends of the subtraction then always use the same prices (architecture 5.6, invariant 4).
 3. **A ledger run is a time window.** The runs that began at or after `since` are all of an agent's work from the first of them on. One start time per agent is enough; the binary does not need to know about runs.
 4. **Prices have a start date.** A `prices.json` row may carry `from`. A request takes the newest row whose `from` is not after its time. A row without `from` applies where no dated row does. No row that applies means an unknown cost. Costs are always recomputed, except in closed ledger records, which keep their USD and gain tokens and the price source.
+   The file format, with every optional key:
+
+   ```json
+   {"prices": [
+     {"endpoint": "gateway.example.org", "model": "claude-sonnet-5-5",
+      "input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write_5m": 3.75, "cache_write_1h": 6.0,
+      "above": {"tokens": 200000, "input": 6.0, "output": 22.5, "cache_read": 0.6, "cache_write_5m": 7.5, "cache_write_1h": 12.0},
+      "from": "2027-01-01", "source": "gateway price list", "date": "2026-12-31"}
+   ]}
+   ```
+
+   `endpoint` and `model` are required. A rate that is left out is unknown: a request that used such tokens has an unknown cost, and `above` gives all its own rates (prompt size = input + cache read + cache write). A fast request costs twice the row's price. A row with an unknown key or a bad value is skipped, so that a mistyped `from` cannot make a dated price an undated one. The nearest file that has a row that applies decides (local, global, shipped), so a file that only holds a later dated row leaves earlier requests to the next one. Within a file, a row for the host comes before a `*` row, and a row for the exact model name before one for the name without its date suffix.
+
 5. **An end record is provisional.** The hook does not wait. `murmuration usage` reads the new end of the transcript when status or the ledger asks.
 6. **Two files per agent, written by the same step.** The record file is durable and append-only; the resume point is disposable. When the transcript must be read from its start, the record file is replaced only after that read has succeeded. If the transcript is gone, the records stand.
 

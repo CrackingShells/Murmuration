@@ -95,7 +95,13 @@ fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> st
 
 fn print_usage(transcript: String) -> ExitCode {
     let file = transcript.clone();
-    let failure = match on_big_stack(move || metering::transcript_usage(&file, &metering::Prices::shipped()).map(|t| usage_json(&t))) {
+    let failure = match on_big_stack(move || {
+        let prices = metering::Prices::read("."); // the local file of the folder it is run in
+        for problem in &prices.problems {
+            eprintln!("murmuration usage: {problem}");
+        }
+        metering::transcript_usage(&file, &prices).map(|t| usage_json(&t))
+    }) {
         Ok(Ok(Ok(out))) => {
             println!("{out}");
             return ExitCode::SUCCESS;

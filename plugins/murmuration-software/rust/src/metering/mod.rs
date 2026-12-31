@@ -22,7 +22,7 @@ pub(crate) use transcript::context_size;
 /// Says of a coordinator message's text what the caller keeps of it, if anything, and whether it holds a value the caller cannot read.
 pub(crate) type Pick = fn(&[u32]) -> (Option<Text>, bool);
 
-/// The kinds of value a transcript held that could not be read: `line`, `tokens`, `content`, `model`, `request_id`, `time`, `raise`.
+/// The kinds of value a call could not read: `line`, `tokens`, `content`, `model`, `request_id`, `time`, `raise`, `price_file`.
 pub(crate) type Skipped = BTreeSet<String>;
 
 /// A coordinator message the caller picked.
@@ -66,7 +66,11 @@ pub(crate) struct Agent<'a> {
 /// The usage of an agent's transcript and compaction calls, or nothing when the transcript cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
 /// At a `stop` the open requests are recorded too.
 pub(crate) fn agent_usage(agent: &Agent, stop: bool, pick: Pick) -> Option<Usage> {
-    scan_agent(agent, stop, pick, endpoint().as_deref())
+    let mut usage = scan_agent(agent, stop, pick, endpoint().as_deref())?;
+    if !agent.prices.problems.is_empty() {
+        usage.skipped.insert("price_file".to_string());
+    }
+    Some(usage)
 }
 
 /// The host name of the model endpoint this environment sends requests to; nothing when it cannot be told (another cloud provider, or a base URL without a plain host name).
