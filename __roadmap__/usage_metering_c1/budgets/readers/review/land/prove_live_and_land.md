@@ -34,6 +34,8 @@ Result 2: pending.
 **Implementation Logic**:
 Confirm, macOS and Windows: an agent started under 0.5.0 keeps limits, raises and spend after the update; budgets and git guard stay on in the running session.
 
+The update takes the path users take. `installer_update` step 3 replaced the package in place; `claude plugin update` puts the new version in a new folder, so a running session may call the hooks of the old one until `/reload-plugins`, with 0.5.0's own hook rows. In a temporary Claude configuration folder (the user's installed plugins stay untouched), install 0.5.0 from a local marketplace, start a session with a budgeted agent, then run the real update command to a C1 package. Check budgets and git guard at three moments: after the update and before `/reload-plugins`; after it; and with a second session still on the old folder while the first uses the new one, prompts of both in turn. Note which version is installed after each. A step that cannot be done headless is named in the result and stays open.
+
 Result 3: pending.
 **Deliverables**: this file, results per system above
 **Consistency Checks**: `! grep -q '^Result 3: pending' __roadmap__/usage_metering_c1/budgets/readers/review/land/prove_live_and_land.md` (expected: PASS)
