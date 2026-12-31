@@ -56,6 +56,26 @@ impl Value {
     }
 }
 
+/// An object of these fields, in this order.
+pub(crate) fn obj<S: AsRef<str>>(fields: Vec<(S, Value)>) -> Value {
+    Value::Obj(fields.into_iter().map(|(k, v)| (text(k.as_ref()), v)).collect())
+}
+
+/// `dump` into a new string.
+pub(crate) fn dumped(v: &Value) -> String {
+    let mut out = String::new();
+    dump(v, &mut out);
+    out
+}
+
+/// The string `v` is, when it is one.
+pub(crate) fn str_of(v: Option<&Value>) -> Option<Text> {
+    match v {
+        Some(Value::Str(t)) => Some(t.clone()),
+        _ => None,
+    }
+}
+
 struct Reader {
     s: Vec<char>,
     i: usize,

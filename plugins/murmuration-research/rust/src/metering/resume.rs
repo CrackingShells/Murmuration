@@ -3,7 +3,7 @@
 
 use super::transcript::{Calls, Req};
 use super::{Picked, Skipped};
-use crate::json::{self, Value};
+use crate::json::{self, dumped, obj, Value};
 use crate::text::{self, text, Text};
 use std::collections::HashSet;
 use std::fs::File;
@@ -171,10 +171,6 @@ fn vs(s: Option<&str>) -> Value {
     s.map_or(Value::Null, |s| Value::Str(text(s)))
 }
 
-fn obj(items: Vec<(&str, Value)>) -> Value {
-    Value::Obj(items.into_iter().map(|(k, v)| (text(k), v)).collect())
-}
-
 /// A request kept whole, as `[key, {..}]`.
 fn entry((k, q): &(Option<Text>, Req)) -> Value {
     let mut blocks: Vec<u64> = q.blocks.iter().copied().collect();
@@ -221,9 +217,7 @@ fn dump_resume(r: &Resume) -> String {
         ("calls", calls),
         ("skipped", Value::Arr(r.skipped.iter().map(|k| Value::Str(text(k))).collect())),
     ]);
-    let mut out = String::new();
-    json::dump(&body, &mut out);
-    out
+    dumped(&body)
 }
 
 fn num_u64(v: Option<&Value>) -> Option<u64> {

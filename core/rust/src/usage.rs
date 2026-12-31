@@ -8,7 +8,7 @@
 
 use crate::budget::{self, Limits};
 use crate::hook::{self, path_text, round, HARNESS, LOG};
-use crate::json::{self, Value};
+use crate::json::{self, dumped, obj, str_of, Value};
 use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum};
 use crate::on_big_stack;
 use crate::text::{self, text, Text};
@@ -73,23 +73,6 @@ fn string(s: &str) -> Value {
 /// An amount of money, to a millionth.
 fn money(usd: f64) -> Value {
     Value::Float(round(usd, 6))
-}
-
-fn obj<S: AsRef<str>>(fields: Vec<(S, Value)>) -> Value {
-    Value::Obj(fields.into_iter().map(|(k, v)| (text(k.as_ref()), v)).collect())
-}
-
-fn dumped(v: &Value) -> String {
-    let mut out = String::new();
-    json::dump(v, &mut out);
-    out
-}
-
-fn str_of(v: Option<&Value>) -> Option<Text> {
-    match v {
-        Some(Value::Str(t)) => Some(t.clone()),
-        _ => None,
-    }
 }
 
 fn number(v: Option<&Value>) -> Option<f64> {

@@ -5,7 +5,7 @@
 use super::resume::{crc32, plain_open, replace, Files, Resume};
 use super::transcript::{estimate, Req};
 use super::Agent;
-use crate::json::{self, Value};
+use crate::json::{self, dumped, obj, str_of, Value};
 use crate::text::{self, text, Text};
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -26,10 +26,7 @@ fn parent(transcript: &str) -> Value {
 }
 
 fn line_of(items: Vec<(&str, Value)>) -> String {
-    let mut out = String::new();
-    json::dump(&Value::Obj(items.into_iter().map(|(k, v)| (text(k), v)).collect()), &mut out);
-    out.push('\n');
-    out
+    dumped(&obj(items)) + "\n"
 }
 
 fn header(agent: &Agent, session: &str) -> String {
@@ -120,10 +117,7 @@ fn latest<'a>(lines: impl Iterator<Item = &'a str>) -> Latest<'a> {
 }
 
 fn host_of(rec: &Value) -> Option<String> {
-    match rec.get("endpoint") {
-        Some(Value::Str(t)) => Some(text::string(t)),
-        _ => None,
-    }
+    str_of(rec.get("endpoint")).map(|t| text::string(&t))
 }
 
 pub(super) type Recorded = (Option<String>, Vec<(Option<Text>, Req)>, Option<String>);
@@ -133,10 +127,7 @@ pub(super) type Recorded = (Option<String>, Vec<(Option<Text>, Req)>, Option<Str
 pub(super) fn read(file: &[u8]) -> Recorded {
     let file = String::from_utf8_lossy(file);
     let mut lines = file.split_inclusive('\n').filter(|l| l.ends_with('\n'));
-    let transcript = lines.next().and_then(|l| json::loads(l).ok()).and_then(|h| match h.get("transcript") {
-        Some(Value::Str(t)) => Some(text::string(t)),
-        _ => None,
-    });
+    let transcript = lines.next().and_then(|l| json::loads(l).ok()).and_then(|h| str_of(h.get("transcript"))).map(|t| text::string(&t));
     let endpoint = file.rsplit('\n').filter_map(|l| json::loads(l).ok()).find_map(|rec| host_of(&rec));
     let (order, mut kept) = latest(lines);
     let requests = order.into_iter().filter_map(|key| {
@@ -145,10 +136,7 @@ pub(super) fn read(file: &[u8]) -> Recorded {
             Some(Value::Int(s)) => s.parse::<i128>().unwrap_or(0),
             _ => 0,
         };
-        let text_of = |k: &str| match rec.get(k) {
-            Some(Value::Str(t)) => Some(t.clone()),
-            _ => None,
-        };
+        let text_of = |k: &str| str_of(rec.get(k));
         let ts = match rec.get("ts") {
             Some(Value::Float(t)) => Some(*t),
             _ => None,
