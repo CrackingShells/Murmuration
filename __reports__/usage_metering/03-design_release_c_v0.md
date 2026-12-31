@@ -50,7 +50,7 @@ Measured read-only on local sessions, Claude Code 2.1.345 to 2.1.358.
    `endpoint` and `model` are required. A rate that is left out is unknown: a request that used such tokens has an unknown cost, and `above` gives all its own rates (prompt size = input + cache read + cache write). A fast request costs twice the row's price. A row with an unknown key or a bad value is skipped, so that a mistyped `from` cannot make a dated price an undated one. The nearest file that has a row that applies decides (local, global, shipped), so a file that only holds a later dated row leaves earlier requests to the next one. Within a file, a row for the host comes before a `*` row, and a row for the exact model name before one for the name without its date suffix.
 
 5. **An end record is provisional.** The hook does not wait. `murmuration usage` reads the new end of the transcript when status or the ledger asks.
-6. **Two files per agent, written by the same step.** The record file is durable and append-only; the resume point is disposable. When the transcript must be read from its start, the record file is replaced only after that read has succeeded. If the transcript is gone, the records stand.
+6. **Two files per agent, written by the same step.** The record file is durable and append-only; the resume point is disposable. When the transcript must be read from its start, the record file is replaced only after that read has succeeded. If the transcript is gone, the records stand, with the open requests and compaction calls of the resume point; without a resume point that fits them, the cost of an agent that did not stop is unknown.
 
 ## 4. Module map
 
@@ -84,7 +84,7 @@ One parser, one price function, one place in Python that calls the binary. A sec
 - **Resumed and cold reads must agree,** compaction calls included, whatever the order in which the two files grew.
 - **Open requests at the end.** The last `SCAN_KEEP` requests stay open. When an agent stops they must reach the record file too, since the transcript may be deleted later.
 - **Locks.** `murmuration usage` writes the same files as the hook, so it takes the same agent lock.
-- **Endpoint.** The transcript does not name it. The hook notes the host name only: never a path, a user part or a key. Unset in the environment means the public endpoint; another cloud provider means unknown. A request whose endpoint is unknown is priced only by a `*` row.
+- **Endpoint.** The transcript does not name it. The hook notes the host name only, on each request and in the record file's first line from the agent's first call: never a path, a user part or a key. A query takes it from there, never from its own process, and writes nothing when the records name none. Unset in the environment means the public endpoint; another cloud provider means unknown. A request whose endpoint is unknown is priced only by a `*` row.
 - **0.5.0 state.** `parse_state` accepts an exact list of keys. A state without a version keeps its limits, raises, timers and USD offset until the agent ends.
 - **0.5.0 put back.** A 0.5.0 session that starts again restores its binary until the next prompt of a newer session, and 0.5.0 is silent about a state it cannot read (probed). So the new state has a file of its own and the old one stays: 0.5.0 then goes on from its own state, or from brief and transcript. The new state wins where both exist.
 - **Agents that ended before the upgrade** have no records. Status and the ledger show the USD that `harness.jsonl` holds, marked as such, with tokens unknown.

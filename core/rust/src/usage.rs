@@ -8,13 +8,12 @@
 
 use crate::budget::{self, Limits};
 use crate::hook::{self, path_text, round, HARNESS, LOG};
-use crate::json::{self, Value};
-use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum};
+use crate::json::{self, dumped, obj, str_of, Value};
+use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum, Whole};
 use crate::on_big_stack;
 use crate::text::{self, text, Text};
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::fs::File;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -73,23 +72,6 @@ fn string(s: &str) -> Value {
 /// An amount of money, to a millionth.
 fn money(usd: f64) -> Value {
     Value::Float(round(usd, 6))
-}
-
-fn obj<S: AsRef<str>>(fields: Vec<(S, Value)>) -> Value {
-    Value::Obj(fields.into_iter().map(|(k, v)| (text(k.as_ref()), v)).collect())
-}
-
-fn dumped(v: &Value) -> String {
-    let mut out = String::new();
-    json::dump(v, &mut out);
-    out
-}
-
-fn str_of(v: Option<&Value>) -> Option<Text> {
-    match v {
-        Some(Value::Str(t)) => Some(t.clone()),
-        _ => None,
-    }
 }
 
 fn number(v: Option<&Value>) -> Option<f64> {
@@ -186,6 +168,8 @@ struct Logged {
     runs: i64,
     first: Option<(i64, Text)>,
     running: bool,
+    /// its last run ended, inside the window or not: a stop records the open requests
+    stopped: bool,
     active_s: Option<f64>,
     last_event: Option<Text>,
     last_t: Option<Text>,
@@ -231,8 +215,11 @@ impl Logged {
             self.figures = true;
             self.unknown = true;
         }
-        if new && (event == "end" || AT_WORK.contains(&event.as_str())) && counted {
-            self.running = event != "end";
+        if event == "end" || AT_WORK.contains(&event.as_str()) {
+            self.stopped = event == "end";
+            if new && counted {
+                self.running = !self.stopped;
+            }
         }
         if let Some(a) = number(rec.get("active_s")) {
             self.active_s = Some(a);
@@ -288,13 +275,15 @@ fn read_states(lab: &Lab, harness: &Path) -> BTreeMap<String, Option<Limits>> {
     states
 }
 
-/// The record files of each agent, by session.
-fn record_files(harness: &Path) -> BTreeMap<String, Vec<String>> {
+/// The record files of each agent, by session. A session folder that is a symlink or no folder is skipped and counted.
+fn record_files(lab: &Lab, harness: &Path) -> BTreeMap<String, Vec<String>> {
     let usage = harness.join("usage");
     let mut files: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for session in names(&usage) {
         let dir = usage.join(&session);
         if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            // a hidden file is the system's, no session
+            lab.skipped.set(lab.skipped.get() + u32::from(!session.starts_with('.')));
             continue;
         }
         for name in names(&dir) {
@@ -307,25 +296,40 @@ fn record_files(harness: &Path) -> BTreeMap<String, Vec<String>> {
 }
 
 /// An agent's requests in every session that records it, each id once over the store (`seen`); whether a record file was read, and whether those requests are all of them.
-fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, bool) {
-    let (mut out, mut any, mut all) = (Vec::new(), false, true);
-    // the hook's lock of this agent, held while its files are brought up to date
-    let lock = write.then(|| File::create(harness.join(format!("{aid}.lock"))).and_then(|f| f.lock().map(|()| f)).ok()).flatten();
+fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, Whole) {
+    let (mut out, mut any, mut all) = (Vec::<Kept>::new(), false, Whole::Yes);
+    let mut at: HashMap<Text, usize> = HashMap::new();
+    // the hook's lock of this agent, held while its files are brought up to date; without it nothing is written
+    let lock = (write && !sessions.is_empty()).then(|| budget::lock_agent(harness, aid).ok()).flatten();
     for session in sessions {
         let records = harness.join("usage").join(session).join(format!("{aid}.jsonl"));
         if !plain_file(&records) {
             lab.skipped.set(lab.skipped.get() + 1);
-            all = false;
+            all = Whole::No;
             continue;
         }
         let Some(data) = lab.read_or_skip(&records, RECORD_CAP) else {
-            all = false;
+            all = Whole::No;
             continue;
         };
         any = true;
         let (kept, whole) = metering::kept_requests(harness, session, aid, &data, prices, budget::pick_raise, lock.is_some());
-        all &= whole;
-        out.extend(kept.into_iter().filter(|k| k.key.clone().is_none_or(|key| seen.insert(key))));
+        all = all.max(whole);
+        for k in kept {
+            // of this agent's copies the better one stays, and an id another agent holds stays with it
+            match k.key.clone() {
+                Some(key) => match at.get(&key) {
+                    // INDEX: `at` holds positions of `out`
+                    Some(&i) if k.rank() > out[i].rank() => out[i] = k,
+                    None if seen.insert(key.clone()) => {
+                        at.insert(key, out.len());
+                        out.push(k);
+                    }
+                    _ => {}
+                },
+                None => out.push(k),
+            }
+        }
     }
     (out, any, all)
 }
@@ -348,14 +352,21 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
     let mut log = read_log(&lab, &dir.join(LOG), since)?;
     let registry = read_registry(&lab, &dir.join("agents.jsonl"));
     let mut states = read_states(&lab, &harness);
-    let mut records = record_files(&harness);
+    let mut records = record_files(&lab, &harness);
 
-    let ids: BTreeSet<&String> = log.keys().chain(states.keys()).chain(records.keys()).collect();
+    let mut ids: BTreeSet<&String> = log.keys().chain(states.keys()).chain(records.keys()).collect();
+    // the registry only names what these list, so no path is made of an id the hook would refuse
+    ids.retain(|a| {
+        let safe = budget::safe_id(a);
+        lab.skipped.set(lab.skipped.get() + u32::from(!safe));
+        safe
+    });
     let mut ids: Vec<(Option<i64>, String)> = ids.into_iter().map(|a| (log.get(a).and_then(|l| l.first.as_ref()).map(|f| f.0), a.clone())).collect();
     ids.retain(|(first, _)| since.is_none() || first.is_some());
     ids.sort();
-    let truncated = ids.len() > MAX_AGENTS;
-    ids.truncate(MAX_AGENTS);
+    // past the cap the latest are listed
+    let cut = ids.len().saturating_sub(MAX_AGENTS);
+    ids.drain(..cut);
 
     let mut seen = HashSet::new();
     let mut agents = Vec::new();
@@ -365,6 +376,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
         let entry = log.remove(&aid).unwrap_or_default();
         let sessions = records.remove(&aid).unwrap_or_default();
         let (requests, recorded, all) = requests_of(&lab, &harness, &aid, &sessions, &prices, write, &mut seen);
+        let all = all == Whole::Yes || (all == Whole::IfStopped && entry.stopped);
         let mut sum = Sum::default();
         let mut lost = 0; // its requests that no window can be said to hold
         for r in &requests {
@@ -437,7 +449,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
         ("not_counted", Value::Arr(["main threads", "other plugins' agents", "compaction calls that name no agent"].map(string).into())),
         ("price_problems", Value::Arr(prices.problems.iter().map(|p| string(p)).collect())),
         ("skipped_files", int(lab.skipped.get().into())),
-        ("truncated", Value::Bool(truncated)),
+        ("truncated", Value::Bool(cut > 0)),
     ])))
 }
 
@@ -464,6 +476,8 @@ mod tests {
             event("e5", "start", 2, r#","base_usd":0.0"#), event("e5", "end", 3, r#","used":1.0"#), event("e5", "start", 15, ""), event("e5", "end", 16, r#","used":1.25"#),
             event("e5", "start", 18, r#","base_usd":0.0"#), event("e5", "end", 19, r#","used":0.5"#), event("e5", "named", 20, ""), event("e5", "leaf_report_unchecked", 20, ""),
             event("f6", "start", 21, ""), event("g7", "start", 22, ""),
+            // an id that is no file name: no agent, and no path is made of it
+            event("../../escape", "start", 23, ""),
         ]);
         let seconds = |min: u32| hook::parse_iso(&at(min)).ok().flatten().unwrap() / 1_000_000;
         let record = |id: &str, min: u32, input: u32| format!(r#"{{"v":1,"request":"{id}","ts":{}.0,"endpoint":"h","model":"m","input":{input},"output":1,"output_estimate":0}}"#, seconds(min) + 1);
@@ -487,9 +501,17 @@ mod tests {
         let (head, transcript) = header("g7");
         put(usage.join("s1").join("g7.jsonl"), &[head]);
         put(transcript, &[]);
+        // a query that writes takes an agent's lock: what stands beside the store, or behind a symlinked lock, stays as it is
+        let victims = [tmp.join("lab").join("escape.lock"), tmp.join("victim")];
+        victims.iter().for_each(|v| put(v.clone(), &["keep".to_string()]));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&victims[1], store.join(HARNESS).join("g7.lock")).unwrap();
 
         let out = json::loads(&of_store(&store.to_string_lossy(), Some(&at(9)), false).unwrap()).unwrap();
+        of_store(&store.to_string_lossy(), Some(&at(9)), true).unwrap();
+        let after = victims.map(|v| std::fs::read_to_string(v).unwrap());
         let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(after, ["keep\n", "keep\n"]);
         let Some(Value::Arr(agents)) = out.get("agents") else { panic!("no agents") };
         let seen: Vec<String> = agents
             .iter()

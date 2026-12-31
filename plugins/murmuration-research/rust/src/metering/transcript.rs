@@ -1,8 +1,7 @@
 //! Reading a transcript: its records, the requests they stream, the coordinator's messages, the main thread's context size, and an agent's calls in the session's compaction log.
 
-use super::price::{cache_write_5m, Prices};
 use super::resume::{crc32, identity, key_hash, Closed, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
-use super::{Pick, Picked, Skipped, Usage};
+use super::{Pick, Picked, Skipped};
 use crate::hook::{self, opt_text, path_text};
 use crate::json::{self, Value};
 use crate::text::{self, text, Text};
@@ -284,12 +283,12 @@ enum Outcome {
     Unreadable,
     /// the resume point does not fit the file
     Cold,
-    Done(Usage, Resume),
+    Done(Resume),
 }
 
 /// Reads a subagent transcript from the resume point `prev`, or from its start. A last line without a newline is still being written and is left for the next read.
 #[allow(clippy::too_many_lines)]
-fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint: Option<&str>, calls: &[(Option<Text>, Req)], prices: &Prices) -> Outcome {
+fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint: Option<&str>) -> Outcome {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut fh) = File::open(path) else {
         return Outcome::Unreadable;
@@ -456,17 +455,6 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
             }
         }
     }
-    let figures = |r| figures_of(r, prices);
-    let turns: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).map(figures).collect();
-    let calls: Vec<_> = calls.iter().map(|(_, r)| (r.ts, figures(r))).collect();
-    let usage = Usage {
-        brief: brief.clone().unwrap_or_default(),
-        requests: turns.iter().chain(calls.iter().map(|c| &c.1)).map(|f| f.2).sum(),
-        turns,
-        calls,
-        picked: picked.clone(),
-        skipped: skipped.clone(),
-    };
     // the oldest leave the open requests
     let leave = tail.len().saturating_sub(keep);
     let mut window = prefix;
@@ -474,47 +462,36 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
     let tailcrc = crc32(&window[window.len().saturating_sub(SCAN_WINDOW)..]);
     let ts = clock.before(&data, used);
     let resume = Resume { off, dev, ino, tailcrc, fresh, ts, brief, closed, tail, leave, picked, skipped, calls: Calls::default(), reclen, read };
-    Outcome::Done(usage, resume)
+    Outcome::Done(resume)
 }
 
 /// `scan` from `prev` when the file still fits it, else from the start; the resume point it ends at (without the compaction log's part, which the caller keeps).
-/// `calls` are the agent's answered compaction calls, counted with its requests.
-pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint: Option<&str>, calls: &[(Option<Text>, Req)], prices: &Prices) -> Option<(Usage, Resume)> {
+pub(super) fn scan_resume(path: &str, prev: Option<Saved>, pick: Pick, endpoint: Option<&str>) -> Option<Resume> {
     let outcome = if prev.is_some() {
-        match scan_from(path, prev, pick, SCAN_KEEP, endpoint, calls, prices) {
-            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP, endpoint, calls, prices),
+        match scan_from(path, prev, pick, SCAN_KEEP, endpoint) {
+            Outcome::Cold | Outcome::Unreadable => scan_from(path, None, pick, SCAN_KEEP, endpoint),
             o => o,
         }
     } else {
-        scan_from(path, None, pick, SCAN_KEEP, endpoint, calls, prices)
+        scan_from(path, None, pick, SCAN_KEEP, endpoint)
     };
     match outcome {
-        Outcome::Done(s, r) => Some((s, r)),
+        Outcome::Done(r) => Some(r),
         _ => None,
     }
 }
 
 /// Every request of a transcript, in the order they appear; nothing when it cannot be read.
 pub(super) fn requests(path: &str, endpoint: Option<&str>) -> Option<Vec<(Option<Text>, Req)>> {
-    match scan_from(path, None, |_| (None, false), usize::MAX, endpoint, &[], &Prices::shipped()) {
-        Outcome::Done(_, r) => Some(r.tail),
+    match scan_from(path, None, |_| (None, false), usize::MAX, endpoint) {
+        Outcome::Done(r) => Some(r.tail),
         _ => None,
     }
 }
 
 /// Reads a subagent transcript once; nothing when it cannot be read.
-pub(super) fn scan(path: &str, pick: Pick, endpoint: Option<&str>, calls: &[(Option<Text>, Req)], prices: &Prices) -> Option<Usage> {
-    scan_resume(path, None, pick, endpoint, calls, prices).map(|(u, _)| u)
-}
-
-/// The figures of a request: cost, recorded cost, live, unpriced, unpriced tokens. A cost that is unknown adds nothing; its request and tokens are counted instead.
-pub(super) fn figures_of(r: &Req, prices: &Prices) -> (f64, f64, i64, i64, i64) {
-    let cost = |out| prices.price(r, out).map(|c| c.usd);
-    let (charged, recorded) = (cost(charged_output(r)), cost(r.out));
-    let live = r.counts();
-    let unpriced = live && charged.is_none();
-    let tokens = if unpriced { r.inp + charged_output(r) + r.cr + cache_write_5m(r) + r.cw1 } else { 0 };
-    (charged.unwrap_or(0.0), recorded.unwrap_or(0.0), i64::from(live), i64::from(unpriced), i64::try_from(tokens).unwrap_or(i64::MAX))
+pub(super) fn scan(path: &str, pick: Pick, endpoint: Option<&str>) -> Option<Resume> {
+    scan_resume(path, None, pick, endpoint)
 }
 
 // ---- the main thread's context ----
@@ -567,7 +544,7 @@ pub(crate) fn context_size(path: &str) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use super::super::resume::{load_resume, Files};
-    use super::super::{scan_agent, Agent, Spend, Start};
+    use super::super::{kept_requests, scan_agent, Agent, Prices, Spend, Start, Usage, Whole};
     use super::*;
 
     #[test]
@@ -612,7 +589,7 @@ mod tests {
     }
 
     fn same(a: &Usage, b: &Usage, label: &str) {
-        let bits = |u: &Usage, s: Spend| (s.usd.f().to_bits(), s.usd_recorded.f().to_bits(), s.unpriced, u.requests);
+        let bits = |u: &Usage, s: Spend| (s.usd.f().to_bits(), s.unpriced, u.requests);
         assert_eq!((bits(a, a.since(Start::default())), &a.brief), (bits(b, b.since(Start::default())), &b.brief), "{label}");
         assert_eq!(a.picked.len(), b.picked.len(), "{label}");
         for (x, y) in a.picked.iter().zip(&b.picked) {
@@ -632,12 +609,39 @@ mod tests {
         let agent = Agent { harness: &root, main: Some(&main), id: "a1", transcript: &fp, prices: &prices };
         let log = dir.join("s").join("subagents").join("model-calls").join("calls.jsonl.record");
         std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        // before an agent's transcript is there, the first line of its record file names the hook's endpoint; where none is known, a query writes nothing a later read of the hook could complete
+        let beside = dir.join("s").join("subagents").join("agent-b2.jsonl").to_str().unwrap().to_string();
+        let other = Agent { harness: &root, main: Some(&main), id: "b2", transcript: &beside, prices: &prices };
+        let file = Files::new(&root, "s", "b2").records;
+        let held = || std::fs::read_to_string(&file).unwrap();
+        for (endpoint, named) in [(Some("first"), true), (None, false)] {
+            let _ = std::fs::remove_file(&file);
+            assert!(scan_agent(&other, false, pick, endpoint).is_none());
+            assert_eq!(held().contains("\"endpoint\": \"first\""), named, "{}", held());
+        }
+        std::fs::write(&beside, asst("q1", 10, 0)).unwrap();
+        let before = held();
+        assert_eq!(kept_requests(&root, "s", "b2", before.as_bytes(), &prices, pick, true).0.len(), 1);
+        assert_eq!(held(), before, "nothing written without an endpoint");
+        // a killed agent has its last requests in the resume point alone: they count when its transcript is gone, and without the point its cost is not wholly known
+        std::fs::write(&beside, (0..10).map(|i| asst(&format!("k{i}"), 10, 0)).collect::<String>()).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(scan_agent(&other, false, pick, Some("first")).is_some());
+        std::fs::remove_file(&beside).unwrap();
+        let found = || {
+            let (kept, whole) = kept_requests(&root, "s", "b2", held().as_bytes(), &prices, pick, false);
+            (kept.len(), whole)
+        };
+        assert_eq!(found(), (10, Whole::Yes));
+        std::fs::remove_file(Files::new(&root, "s", "b2").resume).unwrap();
+        assert_eq!(found(), (2, Whole::IfStopped));
         let compacted = || {
             let mut calls = Calls::default();
             read_calls(&log, "a1", &mut calls, None);
             calls.done
         };
-        let cold = || scan(&fp, pick, None, &compacted(), &prices).unwrap();
+        let priced = |calls| Usage::new(Resume { calls: Calls { done: calls, ..Calls::default() }, ..scan(&fp, pick, None).unwrap() }, &prices);
+        let cold = || priced(compacted());
         let records = || std::fs::read_to_string(&files.records).unwrap_or_default();
         // the last line of each request after the first line, which says whose file it is; a line never appears twice
         let recorded = || {
@@ -683,7 +687,7 @@ mod tests {
         let next = || {
             let prev = load_resume(&files);
             let off = prev.as_ref().map(|p| p.off);
-            let (_, r) = scan_resume(&fp, prev, pick, None, &[], &prices).unwrap();
+            let r = scan_resume(&fp, prev, pick, None).unwrap();
             (r.read, std::fs::metadata(&f).unwrap().len(), off)
         };
         // the first call, before the transcript exists
@@ -752,7 +756,7 @@ mod tests {
             call("a log line");
         }
         let got = call("all calls");
-        let turns = scan(&fp, pick, None, &[], &prices).unwrap();
+        let turns = priced(Vec::new());
         let price = 0.220_105_7;
         let usd = |u: &Usage| u.since(Start::default()).usd.f();
         let raised = |u: &Usage| u.before(Start::default(), &u.picked[0]).usd.f();

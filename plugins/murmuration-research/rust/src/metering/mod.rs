@@ -1,6 +1,8 @@
 //! What a transcript cost: the requests it holds, priced as the hook charges them.
 //!
-//! Nothing here knows of budgets, ledgers or hand-backs. `agent_usage` reads only what an agent's transcript and the session's compaction log gained since the last call, `context_size` the main thread's tail.
+//! Nothing here knows of budgets, ledgers or hand-backs.
+//! `agent_usage` reads what an agent's transcript and the session's compaction log gained since the last call.
+//! `context_size` reads the end of the main thread's transcript.
 
 mod price;
 mod records;
@@ -49,8 +51,6 @@ pub(crate) struct Start {
 /// What a part of an agent's usage cost. With `unpriced` above 0 the figures are a lower bound: those requests are in neither.
 pub(crate) struct Spend {
     pub(crate) usd: Num,
-    /// with the output tokens as the transcript records them
-    pub(crate) usd_recorded: Num,
     pub(crate) unpriced: i64,
     /// the tokens of those requests
     pub(crate) unpriced_tokens: i64,
@@ -63,26 +63,38 @@ impl Spend {
     }
 }
 
-/// The figures of a request (`figures_of`).
-type Figures = (f64, f64, i64, i64, i64);
-
-/// What a transcript says so far.
-pub(crate) struct Usage {
+/// What a transcript says so far. Its requests are priced when a spend is asked.
+pub(crate) struct Usage<'a> {
     /// the first user message
     pub(crate) brief: Text,
-    /// the agent's own requests
-    turns: Vec<Figures>,
-    /// its compaction calls, each with its time
-    calls: Vec<(Option<f64>, Figures)>,
+    /// the agent's own requests: those closed, then the open ones
+    closed: Vec<(u64, Req)>,
+    tail: Vec<(Option<Text>, Req)>,
+    /// its compaction calls
+    calls: Vec<(Option<Text>, Req)>,
+    prices: &'a Prices,
     pub(crate) requests: i64,
     pub(crate) picked: Vec<Picked>,
     pub(crate) skipped: Skipped,
 }
 
-impl Usage {
+impl<'a> Usage<'a> {
+    /// Takes what a read holds, once nothing more is written from it.
+    fn new(read: Resume, prices: &'a Prices) -> Self {
+        let Resume { brief, closed, tail, calls, picked, skipped, .. } = read;
+        let (closed, calls) = (closed.rows, calls.done);
+        let mut usage = Self { brief: brief.unwrap_or_default(), closed, tail, calls, prices, requests: 0, picked, skipped };
+        usage.requests = usage.turns().chain(usage.calls.iter().map(|c| &c.1)).map(|r| i64::from(r.counts())).sum();
+        usage
+    }
+
+    fn turns(&self) -> impl Iterator<Item = &Req> {
+        self.closed.iter().map(|c| &c.1).chain(self.tail.iter().map(|t| &t.1))
+    }
+
     /// The number of the agent's own requests: the `Start` of what comes after them.
     pub(crate) fn len(&self) -> usize {
-        self.turns.len()
+        self.closed.len() + self.tail.len()
     }
 
     /// What was spent since `start`.
@@ -96,15 +108,19 @@ impl Usage {
     }
 
     fn spend(&self, start: Start, requests: usize, time: f64) -> Spend {
-        let to = requests.min(self.turns.len());
-        let turns = self.turns[start.requests.min(to)..to].iter(); // INDEX: both ends are cut to the length
-        let calls = self.calls.iter().filter(|(at, _)| match at {
-            Some(at) => (start.time == 0.0 || *at > start.time) && *at <= time,
+        let to = requests.min(self.len());
+        let from = start.requests.min(to);
+        let calls = self.calls.iter().map(|c| &c.1).filter(|r| match r.ts {
+            Some(at) => (start.time == 0.0 || at > start.time) && at <= time,
             None => start.time == 0.0 && time == f64::INFINITY,
         });
-        let figures: Vec<Figures> = turns.copied().chain(calls.map(|c| c.1)).collect();
-        let usd = |of: fn(&Figures) -> f64| sum(&figures.iter().map(of).collect::<Vec<_>>());
-        Spend { usd: usd(|f| f.0), usd_recorded: usd(|f| f.1), unpriced: figures.iter().map(|f| f.3).sum(), unpriced_tokens: figures.iter().fold(0, |n, f| n.saturating_add(f.4)) }
+        let mut after = self.turns().skip(from).take(to - from).chain(calls).peekable();
+        let none = after.peek().is_none();
+        let mut spent = Sum::default();
+        after.for_each(|r| spent.request(r, self.prices));
+        // the int 0 of an empty sum when there is no request at all
+        let usd = if none { Num::I0 } else { Num::F(spent.usd_priced()) };
+        Spend { usd, unpriced: spent.unpriced, unpriced_tokens: i64::try_from(spent.unpriced_tokens).unwrap_or(i64::MAX) }
     }
 }
 
@@ -120,9 +136,11 @@ pub(crate) struct Agent<'a> {
     pub(crate) prices: &'a Prices,
 }
 
-/// The usage of an agent's transcript and compaction calls, or nothing when the transcript cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
+/// The usage of an agent's transcript and compaction calls; nothing when the transcript cannot be opened.
+///
+/// It keeps the agent's record file and resume point under `usage/<session>/`, so the caller holds the agent's lock.
 /// At a `stop` the open requests are recorded too.
-pub(crate) fn agent_usage(agent: &Agent, stop: bool, pick: Pick) -> Option<Usage> {
+pub(crate) fn agent_usage<'a>(agent: &Agent<'a>, stop: bool, pick: Pick) -> Option<Usage<'a>> {
     let mut usage = scan_agent(agent, stop, pick, endpoint().as_deref())?;
     usage.skipped.extend(agent.prices.problems.iter().map(|p| format!("price_file: {p}")));
     Some(usage)
@@ -233,7 +251,9 @@ impl Sum {
     }
 }
 
-/// The totals of a transcript (without compaction calls), read whole with the reader and the price of `agent_usage`; no resume point. By model name as the transcript writes it (empty when it writes none).
+/// The totals of a transcript, by model name as it writes it (empty when it writes none).
+///
+/// The transcript is read whole, with the reader and the prices of `agent_usage`. No resume point is used or written, and compaction calls are not counted.
 pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<BTreeMap<Text, Sum>> {
     std::fs::File::open(transcript)?;
     let requests = requests(transcript, endpoint().as_deref()).ok_or_else(|| io::Error::other("cannot be read"))?;
@@ -247,10 +267,10 @@ pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<
 
 /// `agent_usage` with the endpoint given. `endpoint` is noted on the requests this call reads first.
 /// A file of the agent that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
-fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
+fn scan_agent<'a>(agent: &Agent<'a>, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage<'a>> {
     let path = agent.transcript;
     let Some((main, session)) = agent.main.and_then(|m| Some((m, Path::new(m).file_stem()?.to_string_lossy()))) else {
-        return scan(path, pick, endpoint, &[], agent.prices);
+        return scan(path, pick, endpoint).map(|read| Usage::new(read, agent.prices));
     };
     let session = session.as_ref();
     let log = PathBuf::from(main.strip_suffix(".jsonl").unwrap_or(main)).join("subagents").join("model-calls").join("calls.jsonl.record");
@@ -258,11 +278,11 @@ fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> 
     if !(plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows)) {
         let mut calls = Calls::default();
         read_calls(&log, agent.id, &mut calls, endpoint);
-        return scan(path, pick, endpoint, &calls.done, agent.prices);
+        return scan(path, pick, endpoint).map(|read| Usage::new(Resume { calls, ..read }, agent.prices));
     }
     // the record file says whose transcript this is from the agent's first call on, before the transcript may exist
     let mut reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
-    if reclen.is_none() && records::create(&files, agent, session).is_ok() {
+    if reclen.is_none() && records::create(&files, agent, session, endpoint).is_ok() {
         reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
     }
     if std::fs::metadata(path).is_err() {
@@ -270,7 +290,7 @@ fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> 
     }
     let mut new = read_new(agent, &log, resume_of(&files, reclen), pick, endpoint)?;
     keep(&files, agent, session, &mut new, stop);
-    Some(new.0)
+    Some(Usage::new(new.0, agent.prices))
 }
 
 /// The resume point, when it fits a record file of `reclen` bytes: another length was written since (a crash between the two), so the transcript is read from the start and merged.
@@ -278,24 +298,23 @@ fn resume_of(files: &Files, reclen: Option<u64>) -> Option<Saved> {
     load_resume(files).filter(|p| Some(p.reclen) == reclen)
 }
 
-/// What a read found: the usage, where it ended, and where the one before it had.
-type New = (Usage, Resume, Option<(u64, u64)>);
+/// What a read found: where it ended, and where the one before it had.
+type New = (Resume, Option<(u64, u64)>);
 
 /// What the transcript and the compaction log gained since `prev`; `endpoint` is noted on the requests seen first. Nothing is written.
 fn read_new(agent: &Agent, log: &Path, mut prev: Option<Saved>, pick: Pick, endpoint: Option<&str>) -> Option<New> {
     let mut calls = prev.as_mut().map(|p| std::mem::take(&mut p.calls)).unwrap_or_default();
     let prev_off = prev.as_ref().map(|p| (p.off, calls.off));
     let skipped = read_calls(log, agent.id, &mut calls, endpoint);
-    let (mut usage, mut resume) = scan_resume(agent.transcript, prev, pick, endpoint, &calls.done, agent.prices)?;
-    usage.skipped.extend(skipped.iter().cloned());
+    let mut resume = scan_resume(agent.transcript, prev, pick, endpoint)?;
     resume.skipped.extend(skipped);
     resume.calls = calls;
-    Some((usage, resume, prev_off))
+    Some((resume, prev_off))
 }
 
 /// Writes what a read found: the records first, so that the resume point moves only past what they hold.
 fn keep(files: &Files, agent: &Agent, session: &str, new: &mut New, stop: bool) {
-    let (_, resume, prev_off) = new;
+    let (resume, prev_off) = new;
     if let Ok(wrote) = records::write(files, agent, session, resume, stop) {
         if wrote || resume.fresh || *prev_off != Some((resume.off, resume.calls.off)) {
             let _ = save_resume(files, resume);
@@ -318,40 +337,70 @@ impl Kept {
     pub(crate) fn counts(&self) -> bool {
         self.req.counts()
     }
+
+    /// Of two copies of a request the greater is the better one: more output charged, then a known endpoint.
+    pub(crate) fn rank(&self) -> (i128, bool) {
+        (charged_output(&self.req), self.req.endpoint.is_some())
+    }
+}
+
+/// Whether the requests found are all of the agent's; the later of two answers is the weaker one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Whole {
+    Yes,
+    /// the transcript is gone and no resume point fits the records: they are all only if the agent stopped, which records its open requests
+    IfStopped,
+    No,
 }
 
 /// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read
 /// them (the last request of a stopped agent, the open ones of a killed one). A request seen first here takes the endpoint last recorded for the agent, never this process's.
-/// With `write` the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
-/// The flag says whether these are all the agent's requests: its transcript was read, or is gone and the records stand.
-pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, bool) {
+/// With `write`, and an endpoint on record, the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
+/// When the transcript is gone, the resume point gives the open requests and the compaction calls the records lack.
+pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, Whole) {
     let (transcript, mut requests, recorded) = records::read(records);
     let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
-    let gone = transcript.as_ref().is_none_or(|t| std::fs::metadata(t).is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
-    let stand = gone && !out.is_empty();
-    // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
-    let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
-        return (out, stand);
-    };
-    let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
-        return (out, stand);
-    };
-    let main = format!("{}.jsonl", folder.display());
-    let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
     let files = Files::new(harness, session, id);
     let plain = plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows);
     let prev = if plain { resume_of(&files, Some(records.len() as u64)) } else { None };
+    if transcript.as_ref().is_none_or(|t| std::fs::metadata(t).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)) {
+        let resumed = prev.is_some();
+        if let Some(p) = prev {
+            lay_over(&mut out, p.tail.into_iter().chain(p.calls.done));
+        }
+        let whole = match (out.is_empty(), resumed) {
+            (true, _) => Whole::No,
+            (false, true) => Whole::Yes,
+            (false, false) => Whole::IfStopped,
+        };
+        return (out, whole);
+    }
+    // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
+    let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
+        return (out, Whole::No);
+    };
+    let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
+        return (out, Whole::No);
+    };
+    let main = format!("{}.jsonl", folder.display());
+    let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
     let last = prev.as_ref().and_then(|p| p.tail.iter().rev().find_map(|(_, r)| r.endpoint.clone())).or(recorded);
     let log = folder.join("subagents").join("model-calls").join("calls.jsonl.record");
     let Some(mut new) = read_new(&agent, &log, prev, pick, last.as_deref()) else {
-        return (out, stand);
+        return (out, Whole::No);
     };
-    if write && plain {
+    // without an endpoint nothing is written: the hook would take a request stored so as read, and it would stay without a price
+    if write && plain && last.is_some() {
         keep(&files, &agent, session, &mut new, true);
     }
+    lay_over(&mut out, new.0.tail.into_iter().chain(new.0.calls.done));
+    (out, Whole::Yes)
+}
+
+/// Lays what a transcript read or a resume point holds over the records' requests.
+fn lay_over(out: &mut Vec<Kept>, newer: impl Iterator<Item = (Option<Text>, Req)>) {
     let mut at: HashMap<Option<Text>, usize> = out.iter().enumerate().map(|(i, k)| (k.key.clone(), i)).collect();
-    let (_, resume, _) = new;
-    for (key, mut req) in resume.tail.into_iter().chain(resume.calls.done) {
+    for (key, mut req) in newer {
         if !req.counts() {
             continue;
         }
@@ -369,5 +418,4 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
             }
         }
     }
-    (out, true)
 }

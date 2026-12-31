@@ -1,11 +1,11 @@
-//! The record file of an agent (`<agent>.jsonl`): one line that says whose it is, then a line per request with its tokens, time, endpoint and model, and no price.
+//! The record file of an agent (`<agent>.jsonl`): one line that says whose it is and where its first call was sent, then a line per request with its tokens, time, endpoint and model, and no price.
 //! It outlives the transcript: a line is only appended, and a read from the start of the transcript replaces the file with one that keeps every request it held.
 //! A request written again (it grew after a stop) has two lines; the last one counts.
 
 use super::resume::{crc32, plain_open, replace, Files, Resume};
 use super::transcript::{estimate, Req};
 use super::Agent;
-use crate::json::{self, Value};
+use crate::json::{self, dumped, obj, str_of, Value};
 use crate::text::{self, text, Text};
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -26,15 +26,12 @@ fn parent(transcript: &str) -> Value {
 }
 
 fn line_of(items: Vec<(&str, Value)>) -> String {
-    let mut out = String::new();
-    json::dump(&Value::Obj(items.into_iter().map(|(k, v)| (text(k), v)).collect()), &mut out);
-    out.push('\n');
-    out
+    dumped(&obj(items)) + "\n"
 }
 
-fn header(agent: &Agent, session: &str) -> String {
+fn header(agent: &Agent, session: &str, endpoint: Option<&str>) -> String {
     let s = |x: &str| Value::Str(text(x));
-    line_of(vec![("v", Value::Int(RECORD_FORMAT.to_string())), ("host", s("claude-code")), ("session", s(session)), ("agent", s(agent.id)), ("parent", parent(agent.transcript)), ("transcript", s(agent.transcript))])
+    line_of(vec![("v", Value::Int(RECORD_FORMAT.to_string())), ("host", s("claude-code")), ("session", s(session)), ("agent", s(agent.id)), ("parent", parent(agent.transcript)), ("transcript", s(agent.transcript)), ("endpoint", endpoint.map_or(Value::Null, s))])
 }
 
 fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
@@ -60,9 +57,9 @@ fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
 }
 
 /// Makes the record file with its first line, when the agent has none yet.
-pub(super) fn create(files: &Files, agent: &Agent, session: &str) -> io::Result<()> {
+pub(super) fn create(files: &Files, agent: &Agent, session: &str, endpoint: Option<&str>) -> io::Result<()> {
     std::fs::create_dir_all(&files.dir)?;
-    replace(&files.records, header(agent, session).as_bytes())
+    replace(&files.records, header(agent, session, endpoint).as_bytes())
 }
 
 /// A request of this read: its key, itself, its kind, and whether it is to be recorded now.
@@ -78,7 +75,8 @@ pub(super) fn write(files: &Files, agent: &Agent, session: &str, r: &mut Resume,
     }
     let mut out = String::new();
     for (key, req, kind, due) in &mut items {
-        if !*due || !req.counts() {
+        // a call that was read again holds no mark: one that does is recorded as it is
+        if !*due || !req.counts() || (*kind == "compaction" && req.written.is_some()) {
             continue;
         }
         let line = record(key, req, kind);
@@ -119,10 +117,7 @@ fn latest<'a>(lines: impl Iterator<Item = &'a str>) -> Latest<'a> {
 }
 
 fn host_of(rec: &Value) -> Option<String> {
-    match rec.get("endpoint") {
-        Some(Value::Str(t)) => Some(text::string(t)),
-        _ => None,
-    }
+    str_of(rec.get("endpoint")).map(|t| text::string(&t))
 }
 
 pub(super) type Recorded = (Option<String>, Vec<(Option<Text>, Req)>, Option<String>);
@@ -132,10 +127,7 @@ pub(super) type Recorded = (Option<String>, Vec<(Option<Text>, Req)>, Option<Str
 pub(super) fn read(file: &[u8]) -> Recorded {
     let file = String::from_utf8_lossy(file);
     let mut lines = file.split_inclusive('\n').filter(|l| l.ends_with('\n'));
-    let transcript = lines.next().and_then(|l| json::loads(l).ok()).and_then(|h| match h.get("transcript") {
-        Some(Value::Str(t)) => Some(text::string(t)),
-        _ => None,
-    });
+    let transcript = lines.next().and_then(|l| json::loads(l).ok()).and_then(|h| str_of(h.get("transcript"))).map(|t| text::string(&t));
     let endpoint = file.rsplit('\n').filter_map(|l| json::loads(l).ok()).find_map(|rec| host_of(&rec));
     let (order, mut kept) = latest(lines);
     let requests = order.into_iter().filter_map(|key| {
@@ -144,10 +136,7 @@ pub(super) fn read(file: &[u8]) -> Recorded {
             Some(Value::Int(s)) => s.parse::<i128>().unwrap_or(0),
             _ => 0,
         };
-        let text_of = |k: &str| match rec.get(k) {
-            Some(Value::Str(t)) => Some(t.clone()),
-            _ => None,
-        };
+        let text_of = |k: &str| str_of(rec.get(k));
         let ts = match rec.get("ts") {
             Some(Value::Float(t)) => Some(*t),
             _ => None,
@@ -167,7 +156,12 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items:
     plain_open(&files.records, false, false)?.read_to_end(&mut old)?;
     let old = String::from_utf8_lossy(&old);
     let mut lines = old.split_inclusive('\n').filter(|l| l.ends_with('\n'));
-    let mut out = lines.next().filter(|l| json::loads(l).is_ok_and(|h| h.get("agent").is_some())).map_or_else(|| header(agent, session), str::to_string);
+    // the first line stays while it names the transcript read: a start only derives the path, and a later event can name another
+    let first = lines.next().and_then(|l| json::loads(l).ok().filter(|h| h.get("agent").is_some()).map(|h| (l, h)));
+    let mut out = match first {
+        Some((line, h)) if str_of(h.get("transcript")).is_some_and(|t| text::eq(&t, agent.transcript)) => line.to_string(),
+        first => header(agent, session, first.and_then(|(_, h)| host_of(&h)).as_deref()),
+    };
     let (order, kept) = latest(lines);
     let at: HashMap<Option<Text>, usize> = items.iter().enumerate().map(|(i, item)| (item.0.clone(), i)).collect();
     let mut done = vec![false; items.len()];

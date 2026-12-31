@@ -480,7 +480,7 @@ def update():
     brief = rec_user("Budget: USD 1.00\nTime: min 100\nGo.\n")
     o1 = dict(old, B=1.5, raises_done=1)
     o1_tx = brief + usd_asst("a", 0.6) + rec_coord("Budget: USD 0.5\nGo on.", T0 - 200) + usd_asst("b", 0.7)
-    o2 = dict({"v": 1}, role="reproducer", B=5.0, T=100.0, start_requests=0, start_time=0.0, offset_usd=0.0, offset_usd_recorded=0.0, acc=0.0, run_start=T0, run_open=True, last_seen=T0, k=0, raises_done=0,
+    o2 = dict({"v": 1}, role="reproducer", B=5.0, T=100.0, start_requests=0, start_time=0.0, offset_usd=0.0, acc=0.0, run_start=T0, run_open=True, last_seen=T0, k=0, raises_done=0,
               stops=0, ceil_req=-1, brief_read=True, warned=True)
     o3 = {k: v for k, v in old.items() if k != "base_recorded"}
     before = call("m1", "o1", T0 - 100)

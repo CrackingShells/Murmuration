@@ -64,7 +64,7 @@ import verdict as verdict_mod  # noqa: E402
 
 LEDGER = "ledger.jsonl"
 KINDS = ("predict", "close", "restart", "review", "merge")
-CAP = 1 << 25              # bytes of the ledger or of the harness log read at once; over it is an error, never a silent cut
+CAP = 1 << 25              # bytes of the ledger read at once, and the size it may reach; over it is an error, never a silent cut
 TRANSCRIPT_CAP = 1 << 26   # bytes of one transcript read for K
 USAGE_TIMEOUT = 60         # seconds `murmuration usage` may take
 LEVEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
@@ -536,6 +536,8 @@ def close_level(path, store, level, profile, agents=None, at=None, root=None):
         usage = query_usage(store, pred["at"])
         if "unavailable" in usage:
             raise LedgerError("level %r stays open: there are no actuals (%s)" % (level, usage["unavailable"]))
+        if usage["truncated"]:
+            raise LedgerError("level %r stays open: the store holds more agents than one query lists and the earliest are left out, so its actuals are not whole" % level)
         got = [{k: a[k] for k in AGENT_KEYS} for a in usage["agents"] if agents is None or a["agent_id"] in agents]
         got += [dict(dict.fromkeys(AGENT_KEYS), agent_id=x, usd=0.0, usd_priced=0.0, runs=0, running=False) for x in sorted(set(agents or ()) - {a["agent_id"] for a in got})]
         ev = evaluate(pred, got)
