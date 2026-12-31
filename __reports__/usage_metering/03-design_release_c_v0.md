@@ -51,8 +51,8 @@ One parser, one price function, one place in Python that calls the binary. A sec
 | `metering/resume.rs` | Safe opens, open-request window, checksums, atomic replacement | Rows hold tokens, time and a model index; raise `SCAN_FORMAT`; write the record file in the same step; store the transcript's path, so `usage` can find it | Cost columns; prices in `scan_sig` |
 | `metering/price.rs` | The shipped table, `price_row`, `cache_write_5m` | `price(tokens, endpoint, time)` returns USD or unknown, with source and date; `LONG_HAIKU` becomes an ordinary `above` row; `prices.json`, local then global | The Opus 5.5 fallback |
 | `budget.rs` | `St`, `parse_state`, `handle_locked`, `fields`, the notice schedule | State carries a version and the baseline of decision 2; notes show tokens and "cost unknown"; the USD limit applies to the priced part | USD baseline, except as the offset of a 0.5.0 state |
-| `main.rs` | `print_usage`, `usage_json` | One query for many agents with a start time each; output format 2 | Format 1, once nothing reads it |
-| `ledger.py`, `mcp_tools/status.py`, `mcp_tools/ledger_close.py` | `read_log` for runs, names and signs of work; `build_manifest.host_binary` | One shared function calls the binary once per tool call; USD may be unknown; totals say what they leave out | The summing of `used` |
+| `main.rs` | `print_usage`, `usage_json`, `parse_state`, `plain_open` | One query of a store with a start time, output format 2: which agents exist, their names, roles, leaves, limits, runs, tokens and cost; a read-only switch for status | Format 1, once nothing reads it |
+| `ledger.py`, `mcp_tools/status.py`, `mcp_tools/ledger_close.py` | `build_manifest.host_binary` | One shared function calls the binary once per tool call; USD may be unknown; totals say what they leave out | `read_log`, `role_of`, `leaves_of`, `actuals` of the ledger; `read_states`, `read_log` of status |
 | `install_binary.py` | `untried`, `put_binary` and its stamp, `--if-missing` | The next prompt also installs when the plugin ships a newer binary | nothing |
 
 ### C2
@@ -93,6 +93,8 @@ One parser, one price function, one place in Python that calls the binary. A sec
 | 5.3: subtotals per model, speed and prompt-size band | Rows priced one by one | Few rows; prices now also depend on the date |
 | 5.6, invariant 4: baseline stored in tokens | Baseline stored as a point in the transcript | Same guarantee, smaller state, and what raises already do |
 | 5.1: `price(tokens, endpoint)` | Also takes the time | Dated prices |
+
+| 11: ledger and status read usage as JSON and keep their own readers of the hook's log and state | The binary also works out agents, names and runs; the Python readers go | Eliott, 2026-12-31: later work removes the Python layers, so C1 moves to Rust what it touches and adds no Python logic. The hook writes these files, so it should read them too |
 
 ## 8. Open for C2
 
