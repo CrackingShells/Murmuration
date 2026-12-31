@@ -51,12 +51,11 @@ pub(super) fn cache_write_5m(r: &Req) -> i128 {
     r.cw5 + 0.max(r.cw - r.cw5 - r.cw1)
 }
 
-/// The figures of an open request: cost, recorded cost, live, unpriced.
+/// The figures of a request: cost, recorded cost, live, unpriced.
 pub(super) fn figures_of(r: &Req) -> (f64, f64, i64, i64) {
     let cost = usd_of(&r.model, r, charged_output(r));
     let recorded = usd_of(&r.model, r, r.out);
-    let synthetic = r.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>"));
-    let live = !synthetic || r.inp + r.out + r.cr + r.cw != 0;
+    let live = r.counts();
     let unpriced = live && row(&price_row(&r.model)).is_none();
     (cost, recorded, i64::from(live), i64::from(unpriced))
 }

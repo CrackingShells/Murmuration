@@ -1,7 +1,7 @@
 //! Reading a transcript: its records, the requests they stream, the coordinator's messages, the main thread's context size.
 
 use super::price::figures_of;
-use super::resume::{crc32, crc32_from, identity, key_hash, Closed, Resume, Saved, ROW, SCAN_KEEP, SCAN_WINDOW};
+use super::resume::{crc32, identity, key_hash, Closed, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
 use super::{Pick, Picked, Skipped, Usage};
 use crate::hook::{self, opt_text, path_text, sum, Num};
 use crate::json::{self, Value};
@@ -28,12 +28,27 @@ pub(super) struct Req {
     pub(super) cw: i128,
     pub(super) cw5: i128,
     pub(super) cw1: i128,
+    /// characters of the content blocks
+    pub(super) chars: usize,
+    /// crc32 of the record line written for it, once one is
+    pub(super) written: Option<u32>,
+}
+
+impl Req {
+    /// Claude Code's own `<synthetic>` records without tokens are not requests.
+    pub(super) fn counts(&self) -> bool {
+        !self.model.as_ref().is_some_and(|m| text::eq(m, "<synthetic>")) || self.inp + self.out + self.cr + self.cw != 0
+    }
+}
+
+/// The output tokens the content amounts to.
+pub(super) fn estimate(r: &Req) -> i128 {
+    (r.chars as f64 / CHARS_PER_TOKEN) as i128
 }
 
 /// The output tokens charged: the recorded count, or the estimate from the content when that is larger (a transcript can record a stream's first count only).
 pub(super) fn charged_output(r: &Req) -> i128 {
-    let chars: usize = r.blocks.iter().map(Vec::len).sum();
-    r.out.max((chars as f64 / CHARS_PER_TOKEN) as i128)
+    r.out.max(estimate(r))
 }
 
 /// A record's time in seconds since the epoch: `Ok(None)` when it has none, `Err` when it cannot be read.
@@ -205,6 +220,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
     let (mut tail, mut brief, mut picked, mut closed) = (Vec::new(), None, Vec::new(), Closed::default());
     let mut skipped = Skipped::new();
     let mut clock = Clock { at: 0, time: None };
+    let mut reclen = 0;
     if let Some(p) = prev {
         off = p.off;
         if meta.len() < off || (dev, ino) != (p.dev, p.ino) {
@@ -218,13 +234,13 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                 return Outcome::Cold;
             }
         }
-        (tail, brief, picked, closed, skipped, clock.time) = (p.tail, p.brief, p.picked, p.closed, p.skipped, p.ts);
+        (tail, brief, picked, closed, skipped, clock.time, reclen) = (p.tail, p.brief, p.picked, p.closed, p.skipped, p.ts, p.reclen);
     }
     if fh.read_to_end(&mut data).is_err() {
         return Outcome::Unreadable;
     }
     let read = data.len() as u64;
-    let shut: HashSet<u64> = closed.hashes.iter().copied().collect();
+    let shut: HashSet<u64> = closed.rows.iter().map(|(hash, _)| *hash).collect();
     let mut index: HashMap<Option<Text>, usize> = HashMap::new();
     for (i, (k, _)) in tail.iter().enumerate() {
         index.insert(k.clone(), i);
@@ -274,7 +290,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                                 skip(&mut skipped, "time");
                                 None
                             });
-                            picked.push(Picked { text, ts, n: closed.hashes.len() + tail.len(), usd_before: Num::I0 });
+                            picked.push(Picked { text, ts, n: closed.rows.len() + tail.len(), usd_before: Num::I0 });
                         }
                     }
                 }
@@ -321,7 +337,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
             let idx = match index.get(&key) {
                 Some(&i) => i,
                 None => {
-                    if !shut.is_empty() && (0..4).any(|f| shut.contains(&(key_hash(&key, 0, 0) | f))) {
+                    if !shut.is_empty() && shut.contains(&key_hash(&key)) {
                         return Outcome::Cold; // a record of a request closed in the saved point: its content is gone
                     }
                     let ts = time_of(&rec).unwrap_or_else(|()| {
@@ -345,7 +361,10 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                 Some(Value::Arr(items)) => {
                     for b in items.iter().filter(|b| matches!(b, Value::Obj(_))) {
                         let t = block_text(b, &mut skipped);
-                        old.blocks.insert(t);
+                        let n = t.len();
+                        if old.blocks.insert(t) {
+                            old.chars += n;
+                        }
                     }
                 }
                 Some(x) if x.truthy() && !matches!(x, Value::Str(_)) => skip(&mut skipped, "content"),
@@ -358,14 +377,9 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
             }
         }
     }
-    let mut figs = Vec::with_capacity(tail.len());
-    for (_, r) in &tail {
-        figs.push(figures_of(r));
-    }
-    let mut costs = closed.costs.clone();
-    costs.extend(figs.iter().map(|f| f.0));
-    let mut recorded = closed.recs.clone();
-    recorded.extend(figs.iter().map(|f| f.1));
+    let figs: Vec<_> = closed.rows.iter().map(|(_, r)| r).chain(tail.iter().map(|(_, r)| r)).map(figures_of).collect();
+    let costs: Vec<f64> = figs.iter().map(|f| f.0).collect();
+    let recorded: Vec<f64> = figs.iter().map(|f| f.1).collect();
     for p in &mut picked {
         p.usd_before = sum(&costs[..p.n]);
     }
@@ -373,29 +387,18 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
         brief: brief.clone().unwrap_or_default(),
         usd: sum(&costs),
         usd_recorded: sum(&recorded),
-        requests: closed.live + figs.iter().map(|f| f.2).sum::<i64>(),
-        unpriced: closed.unpriced + figs.iter().map(|f| f.3).sum::<i64>(),
+        requests: figs.iter().map(|f| f.2).sum(),
+        unpriced: figs.iter().map(|f| f.3).sum(),
         picked: picked.clone(),
         skipped: skipped.clone(),
     };
-    // the oldest leave the open requests: their figures go to the file
+    // the oldest leave the open requests
     let leave = tail.len().saturating_sub(keep);
-    let (mut rows, mut live, mut unpriced) = (Vec::with_capacity(leave * ROW), closed.live, closed.unpriced);
-    for ((k, _), f) in tail.iter().zip(&figs).take(leave) {
-        rows.extend(key_hash(k, f.2, f.3).to_le_bytes());
-        rows.extend(f.0.to_le_bytes());
-        rows.extend(f.1.to_le_bytes());
-        live += f.2;
-        unpriced += f.3;
-    }
-    tail.drain(..leave);
-    let base = closed.hashes.len();
     let mut window = prefix;
     window.extend_from_slice(&data[..used]);
     let tailcrc = crc32(&window[window.len().saturating_sub(SCAN_WINDOW)..]);
-    let bincrc = crc32_from(closed.crc, &rows);
     let ts = clock.before(&data, used);
-    let resume = Resume { off, dev, ino, tailcrc, bincrc, fresh, ts, brief, nclosed: base + leave, live, unpriced, tail, picked, skipped, rows, base, read };
+    let resume = Resume { off, dev, ino, tailcrc, fresh, ts, brief, closed, tail, leave, picked, skipped, reclen, read };
     Outcome::Done(usage, resume)
 }
 
@@ -477,8 +480,8 @@ pub(crate) fn context_size(path: &str) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::resume::{load_resume, scan_path};
-    use super::super::scan_agent;
+    use super::super::resume::{load_resume, Files};
+    use super::super::{scan_agent, Agent};
     use super::*;
 
     #[test]
@@ -511,6 +514,12 @@ mod tests {
         format!("{}{with}{}", &text[..at], &text[end..])
     }
 
+    fn shown(v: Option<&Value>) -> String {
+        let mut s = String::new();
+        v.into_iter().for_each(|v| json::dump(v, &mut s));
+        s
+    }
+
     /// Keeps any message that has a budget line, whole.
     fn pick(t: &[u32]) -> (Option<Text>, bool) {
         (crate::text::string(t).contains("Budget: USD ").then(|| t.to_vec()), false)
@@ -530,22 +539,59 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (root, f) = (dir.clone(), dir.join("t.jsonl"));
         let fp = f.to_str().unwrap().to_string();
-        let aid = "a1";
+        let files = Files::new(&root, "s", "a1");
+        let agent = Agent { harness: &root, session: Some("s"), id: "a1", transcript: &fp };
+        let records = || std::fs::read_to_string(&files.records).unwrap_or_default();
+        // the last line of each request after the first line, which says whose file it is; a line never appears twice
+        let recorded = || {
+            let text = records();
+            let mut lines = text.lines();
+            assert!(lines.next().unwrap().contains("\"agent\": \"a1\""), "the first line names the agent");
+            let mut all = HashMap::new();
+            let mut seen = HashSet::new();
+            for line in lines {
+                assert!(seen.insert(line.to_string()), "a line twice: {line}");
+                let rec = json::loads(line).unwrap();
+                all.insert(shown(rec.get("request")), rec);
+            }
+            all
+        };
+        let id = |key: &Option<Text>| shown(Some(&key.clone().map_or(Value::Null, Value::Str)));
+        // every request a cold read closes, and at a stop every one, is recorded with the cold read's counts
+        let holds = |stop: bool, label: &str| {
+            let cold = requests(&fp).unwrap();
+            let got = recorded();
+            let upto = if stop { cold.len() } else { cold.len().saturating_sub(SCAN_KEEP) };
+            for (key, r) in cold.iter().take(upto) {
+                let rec = got.get(&id(key)).unwrap_or_else(|| panic!("{label}: {} is not recorded", id(key)));
+                for (name, n) in [("input", r.inp), ("output", r.out), ("output_estimate", estimate(r)), ("cache_read", r.cr)] {
+                    assert_eq!(shown(rec.get(name)), n.to_string(), "{label}: {name} of {}", id(key));
+                }
+            }
+        };
         let append = |data: &str| {
             use std::io::Write;
             std::fs::OpenOptions::new().append(true).create(true).open(&f).unwrap().write_all(data.as_bytes()).unwrap();
         };
         let call = |label: &str| {
-            let got = scan_agent(&root, aid, &fp, 0, pick, None).unwrap();
+            let got = scan_agent(&agent, false, pick, Some("first")).unwrap();
             same(&got, &scan(&fp, pick).unwrap(), label);
+            holds(false, label);
             got
         };
+        let stop = |label: &str| {
+            same(&scan_agent(&agent, true, pick, Some("later")).unwrap(), &scan(&fp, pick).unwrap(), label);
+            holds(true, label);
+        };
         let next = || {
-            let prev = load_resume(&root, aid);
+            let prev = load_resume(&files);
             let off = prev.as_ref().map(|p| p.off);
             let (_, r) = scan_resume(&fp, prev, pick, None).unwrap();
             (r.read, std::fs::metadata(&f).unwrap().len(), off)
         };
+        // the first call, before the transcript exists
+        assert!(scan_agent(&agent, false, pick, None).is_none());
+        assert_eq!(recorded().len(), 0, "the first line alone");
         let mut body = String::from("{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Budget: USD 1.00\"}}\n");
         for i in 0..200 {
             body += &asst(&format!("q{i}"), 100, 1000);
@@ -573,13 +619,53 @@ mod tests {
         let (read, size, _) = next();
         assert!(read == one.len() as u64 && size > 100_000, "one appended line: {read} of {size} bytes");
         call("one more line");
+        // at a stop the open requests are recorded too, once
+        stop("stop");
+        let at_stop = records();
+        stop("stop again");
+        assert_eq!(records(), at_stop, "nothing new: nothing written");
+        // resumed: a request recorded at the stop grows and closes, others follow
+        append(&asst("q203", 40, 0));
+        (204..214).for_each(|i| append(&asst(&format!("q{i}"), 4, 0)));
+        call("after a stop");
+        assert!(records().starts_with(&at_stop), "records are only appended");
+        // a crash after the records were written and before the resume point was: nothing lost, nothing twice
+        let saved = [std::fs::read(&files.resume).unwrap(), std::fs::read(&files.rows).unwrap()];
+        (214..218).for_each(|i| append(&asst(&format!("q{i}"), 4, 0)));
+        call("before the crash");
+        std::fs::write(&files.resume, &saved[0]).unwrap();
+        std::fs::write(&files.rows, &saved[1]).unwrap();
+        call("after the crash");
+        assert_eq!(records().lines().count(), recorded().len() + 1, "one line per request");
         append(&asst("q3", 1, 10));
         call("an old request again: a cold read");
         assert_eq!(next().2, Some(next().1));
+        stop("all recorded");
+        let held = recorded();
         // the file shrinks
         std::fs::write(&f, asst("z", 5, 0)).unwrap();
         assert_eq!(next().0, next().1, "shrunk: read whole");
         call("shrunk");
+        assert!(held.keys().all(|k| recorded().contains_key(k)), "a shorter transcript takes nothing back");
+        // the resume point is gone: the records are merged, each request once, at the endpoint first noted
+        stop("shrunk, stopped");
+        let lines = || recorded().iter().map(|(k, v)| (k.clone(), shown(Some(v)))).collect::<HashMap<_, _>>();
+        let kept = lines();
+        std::fs::remove_file(&files.resume).unwrap();
+        stop("no resume point");
+        assert_eq!(records().lines().count(), recorded().len() + 1, "one line per request");
+        assert_eq!(lines(), kept, "merged: the same requests, each at the endpoint first noted");
+        // a transcript that cannot be read, or is gone: the records stand
+        let body = std::fs::read(&f).unwrap();
+        let before = records();
+        std::fs::remove_file(&f).unwrap();
+        std::fs::create_dir(&f).unwrap();
+        assert!(scan_agent(&agent, false, pick, None).is_none());
+        assert_eq!(records(), before, "unreadable");
+        std::fs::remove_dir(&f).unwrap();
+        assert!(scan_agent(&agent, true, pick, None).is_none());
+        assert_eq!(records(), before, "deleted");
+        std::fs::write(&f, body).unwrap();
         // replaced by a longer file
         let new = dir.join("new.jsonl");
         std::fs::write(&new, asst("w", 5, 0).repeat(3) + &asst("v", 5, 0)).unwrap();
@@ -587,18 +673,18 @@ mod tests {
         assert_eq!(next().0, next().1, "replaced: read whole");
         call("replaced");
         // the byte before the point is not a newline
-        let off = load_resume(&root, aid).unwrap().off;
+        let off = load_resume(&files).unwrap().off;
         let mut bytes = std::fs::read(&f).unwrap();
         bytes[usize::try_from(off).unwrap() - 1] = b' ';
         std::fs::write(&f, bytes).unwrap();
         assert_eq!(next().0, next().1, "no newline before the point: read whole");
         call("not a newline");
         // no state, and another format
-        std::fs::remove_file(scan_path(&root, aid, "json")).unwrap();
-        assert!(load_resume(&root, aid).is_none());
+        std::fs::remove_file(&files.resume).unwrap();
+        assert!(load_resume(&files).is_none());
         call("no state");
-        std::fs::write(scan_path(&root, aid, "json"), "{\"v\": 0}").unwrap();
-        assert!(load_resume(&root, aid).is_none());
+        std::fs::write(&files.resume, "{\"v\": 0}").unwrap();
+        assert!(load_resume(&files).is_none());
         call("an older format");
         // rewritten in place: same inode, same size
         std::fs::write(&f, (0..60).map(|i| asst(&format!("k{i}"), 50, 0)).collect::<String>()).unwrap();
@@ -613,7 +699,7 @@ mod tests {
             assert_eq!(next().0, 0, "the cold read is saved");
         }
         // a resume file that is damaged is a cold read: a number out of range, a wrong type, a missing key, a checksum that does not match
-        let good = std::fs::read_to_string(scan_path(&root, aid, "json")).unwrap();
+        let good = std::fs::read_to_string(&files.resume).unwrap();
         let edits: Vec<(&str, String)> = vec![
             ("off", edit(&good, "\"off\": ", "-5")),
             ("brief", edit(&good, "\"brief\": ", "5")),
@@ -623,35 +709,38 @@ mod tests {
         ];
         for (label, text) in edits {
             assert_ne!(text, good, "{label}: the edit changed nothing");
-            std::fs::write(scan_path(&root, aid, "json"), &text).unwrap();
+            std::fs::write(&files.resume, &text).unwrap();
             if label != "tailcrc" {
-                assert!(load_resume(&root, aid).is_none(), "{label}");
+                assert!(load_resume(&files).is_none(), "{label}");
             }
             call(label);
-            assert!(load_resume(&root, aid).is_some(), "{label}: saved again");
+            assert!(load_resume(&files).is_some(), "{label}: saved again");
         }
         // a .bin zeroed at the same length is not trusted
-        let bin = scan_path(&root, aid, "bin");
-        let n = std::fs::metadata(&bin).unwrap().len();
-        std::fs::write(&bin, vec![0u8; usize::try_from(n).unwrap()]).unwrap();
-        assert!(n > 0 && load_resume(&root, aid).is_none());
+        let bin = &files.rows;
+        let n = std::fs::metadata(bin).unwrap().len();
+        std::fs::write(bin, vec![0u8; usize::try_from(n).unwrap()]).unwrap();
+        assert!(n > 0 && load_resume(&files).is_none());
         call("a zeroed .bin");
         // a symlink or a FIFO in place of a resume file is refused: no write through it, no wait (Unix: symlinks and FIFOs need it)
         #[cfg(unix)]
         {
             let target = dir.join("target");
             std::fs::write(&target, "keep").unwrap();
-            for ext in ["bin", "json"] {
-                let path = scan_path(&root, aid, ext);
-                std::fs::remove_file(&path).unwrap();
-                std::os::unix::fs::symlink(&target, &path).unwrap();
+            for (ext, path) in [("rows", &files.rows), ("resume", &files.resume), ("jsonl", &files.records)] {
+                let call = |label: &str| {
+                    let got = scan_agent(&agent, false, pick, None).unwrap();
+                    same(&got, &scan(&fp, pick).unwrap(), label);
+                };
+                std::fs::remove_file(path).unwrap();
+                std::os::unix::fs::symlink(&target, path).unwrap();
                 call(ext);
                 assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep", "{ext}");
-                assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
-                std::fs::remove_file(&path).unwrap();
-                assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+                assert!(std::fs::symlink_metadata(path).unwrap().file_type().is_symlink());
+                std::fs::remove_file(path).unwrap();
+                assert!(std::process::Command::new("mkfifo").arg(path).status().unwrap().success());
                 call(ext);
-                std::fs::remove_file(&path).unwrap();
+                std::fs::remove_file(path).unwrap();
                 call(ext);
             }
         }

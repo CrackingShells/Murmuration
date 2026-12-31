@@ -3,13 +3,14 @@
 //! Nothing here knows of budgets, ledgers or hand-backs. `agent_usage` reads only what an agent's transcript gained since the last call, `context_size` the main thread's tail.
 
 mod price;
+mod records;
 mod resume;
 mod transcript;
 
 use crate::hook::{sum, Num};
 use crate::text::Text;
 use price::{cache_write_5m, figures_of};
-use resume::{load_resume, plain_file, save_resume, scan_path};
+use resume::{load_resume, plain_file, save_resume, Files};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
@@ -49,18 +50,26 @@ pub(crate) struct Usage {
     pub(crate) skipped: Skipped,
 }
 
-/// A transcript under 64 KiB is read whole, and no resume point is kept for it: the read costs less than the file.
-const SCAN_MIN: u64 = 1 << 16;
+/// An agent whose usage is read.
+pub(crate) struct Agent<'a> {
+    /// the store's harness folder
+    pub(crate) harness: &'a Path,
+    /// the file name of the main transcript, without its extension; without one nothing is kept
+    pub(crate) session: Option<&'a str>,
+    pub(crate) id: &'a str,
+    /// the agent's own transcript
+    pub(crate) transcript: &'a str,
+}
 
-/// The usage of an agent's transcript, or nothing when it cannot be opened. `dir` is the store's harness folder, where the resume point is kept; the caller holds the agent's lock.
-/// `endpoint` is noted on the requests this call reads first.
-pub(crate) fn agent_usage(dir: &Path, agent: &str, transcript: &str, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
-    scan_agent(dir, agent, transcript, SCAN_MIN, pick, endpoint)
+/// The usage of an agent's transcript, or nothing when it cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
+/// At a `stop` the open requests are recorded too.
+pub(crate) fn agent_usage(agent: &Agent, stop: bool, pick: Pick) -> Option<Usage> {
+    scan_agent(agent, stop, pick, endpoint().as_deref())
 }
 
 /// The host name of the model endpoint this environment sends requests to; nothing when it cannot be told (another cloud provider, or a base URL without a plain host name).
 /// Nothing else of the URL is kept: no path, no user part, no key.
-pub(crate) fn endpoint() -> Option<String> {
+fn endpoint() -> Option<String> {
     let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let on = |provider: &str| set(&format!("CLAUDE_CODE_USE_{provider}")).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
     if ["BEDROCK", "VERTEX", "FOUNDRY", "MANTLE", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"].iter().any(|p| on(p)) {
@@ -137,23 +146,34 @@ pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
     Ok(totals)
 }
 
-/// `agent_usage` that keeps a resume point from `min` bytes on.
-/// A resume file that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
-fn scan_agent(dir: &Path, aid: &str, path: &str, min: u64, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return None;
+/// `agent_usage` with the endpoint given. `endpoint` is noted on the requests this call reads first.
+/// A file of the agent that is not a regular file (a symlink, a FIFO) is refused: the transcript is read whole and nothing is written.
+fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
+    let path = agent.transcript;
+    let Some(session) = agent.session else {
+        return scan(path, pick);
     };
-    if !(plain_file(&scan_path(dir, aid, "json")) && plain_file(&scan_path(dir, aid, "bin"))) {
+    let files = Files::new(agent.harness, session, agent.id);
+    if !(plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows)) {
         return scan(path, pick);
     }
-    let prev = load_resume(dir, aid);
-    if prev.is_none() && meta.len() < min {
-        return scan(path, pick);
+    // the record file says whose transcript this is from the agent's first call on, before the transcript may exist
+    let mut reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
+    if reclen.is_none() && records::create(&files, agent, session).is_ok() {
+        reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
     }
+    if std::fs::metadata(path).is_err() {
+        return None; // the records stand
+    }
+    // a record file of another length than the resume point left was written since (a crash between the two): read from the start and merge
+    let prev = load_resume(&files).filter(|p| Some(p.reclen) == reclen);
     let prev_off = prev.as_ref().map(|p| p.off);
-    let (usage, resume) = scan_resume(path, prev, pick, endpoint)?;
-    if resume.fresh || prev_off != Some(resume.off) {
-        let _ = save_resume(dir, aid, &resume);
+    let (usage, mut resume) = scan_resume(path, prev, pick, endpoint)?;
+    // records first: the resume point moves only past what they hold
+    if let Ok(wrote) = records::write(&files, agent, session, &mut resume, stop) {
+        if wrote || resume.fresh || prev_off != Some(resume.off) {
+            let _ = save_resume(&files, &mut resume);
+        }
     }
     Some(usage)
 }

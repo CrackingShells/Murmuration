@@ -5,12 +5,12 @@
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
-use crate::metering::{agent_usage, context_size, endpoint};
+use crate::metering::{agent_usage, context_size, Agent};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const SCHEDULE: [f64; 4] = [0.5, 0.75, 0.875, 0.9375];
 const OVER_AT: f64 = 1.0;
@@ -847,8 +847,10 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
     let kind = ev.kind.clone().unwrap_or_default();
     let id = ev.agent_id.as_deref().unwrap_or_default();
     let path = hook::transcript_of(ev.agent_transcript_path.as_ref(), ev.transcript_path.as_ref(), id).map(|p| text::string(&p));
+    // the session is the file name of the main transcript
+    let session = ev.transcript_path.as_ref().map(|t| text::string(t)).and_then(|t| Path::new(&t).file_stem().map(|s| s.to_string_lossy().into_owned()));
     let seen = match &path {
-        Some(p) => agent_usage(&harness_dir(root)?, aid, p, pick_raise, endpoint().as_deref()),
+        Some(p) => agent_usage(&Agent { harness: &harness_dir(root)?, session: session.as_deref(), id: aid, transcript: p }, kind == "SubagentStop", pick_raise),
         None => None,
     };
     let mut name = hook::agent_name(id, ev.agent_type.as_ref(), path.as_deref());

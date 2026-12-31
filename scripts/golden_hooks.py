@@ -205,6 +205,27 @@ def build():
     steps.append(step("budget", dict(evs, hook_event_name="SubagentStop"), dt + 5))
     out["budget"]["notes_ceiling_halt"] = lab({}, steps)
 
+    # the token records, which only these scenarios pin: a parent from `.meta.json`, the line format (both cache splits, fast, a time, no time), zero-token synthetic lines, what a stop adds
+    # catches: a request written twice or never, a changed field, an open request written before it closes
+    rec, tx = dict(worker("k1"), hook_event_name="SubagentStart"), TX % "k1"
+    post = dict(worker("k1"), hook_event_name="PostToolUse", tool_name="Bash")
+
+    def asked(rid, at, model="claude-sonnet-5-5", **usage):
+        line = dict(type="assistant", requestId=rid, message={"id": "m" + rid, "model": model, "content": [{"type": "text", "text": "x" * 30}], "usage": usage})
+        if at is not None:
+            line["timestamp"] = iso(T0 + at)
+        return json.dumps(line) + "\n"
+
+    first = rec_user(brief) + asked("t0", 1, input_tokens=2, output_tokens=40, cache_read_input_tokens=500, cache_creation_input_tokens=300,
+                                    cache_creation=dict(ephemeral_5m_input_tokens=100, ephemeral_1h_input_tokens=200))
+    first += asked("t1", None, input_tokens=3, output_tokens=5, cache_creation_input_tokens=70, speed="fast") + asked("s0", 2, "<synthetic>", input_tokens=0, output_tokens=0)
+    more = first + "".join(asked("u%d" % i, 3 + i, input_tokens=2, output_tokens=10 + i) for i in range(10))
+    steps = [step("budget", rec, 0.0, {META % "k1": json.dumps(dict(spawnDepth=2, parentAgentId="k0"))}), step("budget", post, 1.0, {tx: first}), step("budget", post, 20.0, {tx: more}),
+             step("budget", dict(worker("k1"), hook_event_name="SubagentStop"), 30.0), step("budget", dict(worker("k1"), hook_event_name="SubagentStop"), 31.0)]
+    out["budget"]["token_records"] = dict(lab({}, steps), records=True)
+    # the same stopped short of its stop: the last eight requests are not written yet
+    out["budget"]["token_records_running"] = dict(lab({}, steps[:3]), records=True)
+
     # defaults per role, an unknown role, other agent types, the main thread
     # catches: an agent of no known plugin given a budget
     steps = []
@@ -500,12 +521,15 @@ def put(lab_path, files):
             fh.write(fill(content, lab_path).encode("utf-8", "surrogatepass"))
 
 
-def snapshot(lab_path, plug=None):
+def snapshot(lab_path, plug=None, records=False):
+    """Every file of the lab. Token records (`.harness/usage/`) are left out except in the scenarios that test them (`records`); their resume points, which hold inode numbers, always are."""
     found = {}
     for folder, _, names in os.walk(lab_path):
         for n in names:
             p = os.path.join(folder, n)
             rel = os.path.relpath(p, lab_path).replace(os.sep, "/")
+            if "/.harness/usage/" in rel and not (records and rel.endswith(".jsonl")):
+                continue
             found[rel] = open(p, "rb").read().decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>").replace(plug or "\0", "<PLUG>")
     return dict(sorted(found.items()))
 
@@ -556,7 +580,7 @@ def run_scenario(runner, scenario, exe):
                 text = event if isinstance(event, str) else json.dumps(fill(dict(cwd="{LAB}", **event) if "cwd" not in event else event, lab_path), ensure_ascii=True)
                 data = text.encode("utf-8")
             steps.append(dict(hook=st["hook"], **fire(runner, st["hook"], lab_path, home, data, T0 + st["dt"], exe, plug)))
-        return dict(steps=steps, files=snapshot(lab_path, plug if plug != "unset" else None))
+        return dict(steps=steps, files=snapshot(lab_path, plug if plug != "unset" else None, scenario.get("records", False)))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
