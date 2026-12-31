@@ -39,7 +39,7 @@
   "scripts/leaf.py": "d820afe7b904d6e9d0fabafa461d4767cd1743f8ea4e4768fe5b0a01bd2a2350",
   "scripts/ledger.py": "00f202b1da43215515c19ffb27ba72e1b820fe161a9d0b8275eb4494855d8a3e",
   "scripts/ledger_fixtures/restart_overhead.json": "a0c565156322c122864547fb824619149162617cbc14a894e6dff226c1586058",
-  "scripts/mcp_server.py": "3651c69bd77eafd9b6236b95e4ee86b0e4b40b36c4897cef7fc1d69394a136f5",
+  "scripts/mcp_server.py": "92f72b04bc06b85ae1efe958e0f8f6bf372e3259b37eceff8a6d10e8feefd338",
   "scripts/mcp_tools/__init__.py": "396a4e57687f400b92742e5e6d032c6ad5d8d00aceb01e105a0a937fe45f3f21",
   "scripts/mcp_tools/cost_predict.py": "6aa8397a3abe8cf88a242664af42af1536051a7c7f01d9faa1e10c7f0522dabb",
   "scripts/mcp_tools/ledger_close.py": "d43468039a8d4080546d89625851566bfae694b7bdb56b7d3005518976b7a41f",

@@ -764,22 +764,23 @@ def selftest():
             ok(st["agents"] is None and "outside the lab" in st["unavailable"], "a log whose realpath leaves the lab is not read, and status says it has no figures")
 
         # the project root from the client's roots
-        from urllib.parse import quote
+        import pathlib
+        proj_uri = pathlib.Path(proj).as_uri()   # as a client writes it: file:///C:/... on Windows
 
         def answer(rid, **body):
             return line(dict({"jsonrpc": "2.0", "id": rid}, **body))
         hello_r = req(1, "initialize", protocolVersion="2025-06-18", capabilities={"roots": {"listChanged": True}}, clientInfo={"name": "fake", "version": "0"})
         lit = dict(env, CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR}")   # an unexpanded placeholder counts as unset: the working directory (tmp) has no lab
-        good_root = answer("roots-1", result={"roots": [{"uri": "https://example.com/x"}, {"uri": "file://" + quote(proj), "name": "p"}]})
+        good_root = answer("roots-1", result={"roots": [{"uri": "https://example.com/x"}, {"uri": proj_uri, "name": "p"}]})
         r6, code6, _ = session([hello_r, up, call(2, "status"), good_root, call(3, "status"), req(4, "ping")], env=lit)
         asked = [m for m in r6 if m.get("method") == "roots/list"]
         rb = {m["id"]: m for m in r6 if "method" not in m}
         ok(code6 == 0 and len(asked) == 1 and asked[0]["id"] == "roots-1" and asked[0].get("params", {}) == {}, "after initialized the server asks the client for its roots, once")
         ok(rb[2]["result"]["structuredContent"]["lab_root"] is None and rb[3]["result"]["structuredContent"]["lab_root"] == proj and rb[4]["result"] == {},
            "a request sent before the answer is served without waiting; after it the first file:// root is the project (lab found)")
-        for what, reply in (("an error answer", answer("roots-1", error={"code": -32601, "message": "no"})), ("a remote file URI", answer("roots-1", result={"roots": [{"uri": "file://other-host" + quote(proj)}]})),
+        for what, reply in (("an error answer", answer("roots-1", error={"code": -32601, "message": "no"})), ("a remote file URI", answer("roots-1", result={"roots": [{"uri": proj_uri.replace("file://", "file://other-host")}]})),
                             ("a relative path", answer("roots-1", result={"roots": [{"uri": "file://x/y"}]})), ("a folder that does not exist", answer("roots-1", result={"roots": [{"uri": "file:///no/such/folder"}]})),
-                            ("an answer to another id", answer("roots-9", result={"roots": [{"uri": "file://" + quote(proj)}]})), ("a malformed result", answer("roots-1", result={"roots": 5}))):
+                            ("an answer to another id", answer("roots-9", result={"roots": [{"uri": proj_uri}]})), ("a malformed result", answer("roots-1", result={"roots": 5}))):
             r, code, _ = session([hello_r, up, reply, call(2, "status")], env=lit)
             ok(code == 0 and r[-1]["result"]["structuredContent"]["lab_root"] is None, "roots: %s leaves the root as it was" % what)
         r, _, _ = session([hello, up, call(2, "status")], env=lit)
