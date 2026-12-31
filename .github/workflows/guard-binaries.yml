@@ -475,7 +475,7 @@ jobs:
           later = spawn("UserPromptSubmit install row, damaged binary", prompt_row, prompt)
           if later is None or later.returncode != 0 or later.stdout:
               errors.append("the user is told again at each prompt that budgets are off: %r" % (later and later.stdout))
-          if os.path.exists(dest + ".verified") and open(dest + ".verified", encoding="utf-8").read() != "refused":
+          if os.path.exists(dest + ".verified") and "binary" in json.load(open(dest + ".verified", encoding="utf-8")):   # a stamp may name the refused version, never a verified binary
               errors.append("with a damaged binary the stamp of the good one is still there")
           if os.name == "nt":   # no launcher on Windows: a binary that is no longer vouched for does not stay
               if os.path.exists(dest):
