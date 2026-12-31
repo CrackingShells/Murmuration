@@ -5,10 +5,10 @@
 - [x] Record files hold tokens, model, time and endpoint
 - [x] The runners and the installer's self-test are isolated from the user's endpoint and home
 **Success Gates**:
-- ⬜ `[run]` `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` pass with guards G2, G3 and G4, each seen failing on its injected bugs
-- ⬜ `[static]` One function returns USD or unknown, with source and date; unknown never appears as 0
-- ⬜ `[static]` Limits, raises, timers and spend of a 0.5.0 agent survive the update
-- ⬜ `[static]` Attacked before the merge by an agent that did not write it
+- ✅ `[run]` `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` pass with guards G2, G3 and G4, each seen failing on its injected bugs
+- ✅ `[static]` One function returns USD or unknown, with source and date; unknown never appears as 0
+- ✅ `[static]` Limits, raises, timers and spend of a 0.5.0 agent survive the update
+- ✅ `[static]` Attacked before the merge by an agent that did not write it
 **References**: [R03 §3 decisions 2 and 4; §4 C1; §5](../../../__reports__/usage_metering/03-design_release_c_v0.md) — the contract
 
 ## Step 1: One price function

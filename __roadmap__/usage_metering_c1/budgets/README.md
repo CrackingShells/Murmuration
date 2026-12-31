@@ -12,8 +12,8 @@ Needs the token records and the installer rule. Gives every later reader one pri
 Costs come from dated prices or are unknown, and budgets keep working through an update.
 
 ## Pre-conditions
-- [ ] `token_records.md` and `installer_update.md` are done and integrated
-- [ ] The live update from 0.5.0 works on macOS and Windows
+- [x] `token_records.md` and `installer_update.md` are done and integrated
+- [x] The live update from 0.5.0 works on macOS and Windows
 
 ## Success Gates
 - ✅ `[run]` `python3 -I scripts/golden_hooks.py --check` passes, and no recorded result was edited
@@ -22,8 +22,8 @@ Costs come from dated prices or are unknown, and budgets keep working through an
 ## Status
 ```mermaid
 graph TD
-    budget_and_prices[Dated prices, unknown cost, versioned state]:::inprogress
-    readers[Readers of usage]:::planned
+    budget_and_prices[Dated prices, unknown cost, versioned state]:::done
+    readers[Readers of usage]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -34,8 +34,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `budget_and_prices.md` | 📄 Leaf Task | 🔄 In Progress |
-| `readers/` | 📁 Directory | ⬜ Planned |
+| `budget_and_prices.md` | 📄 Leaf Task | ✅ Done |
+| `readers/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

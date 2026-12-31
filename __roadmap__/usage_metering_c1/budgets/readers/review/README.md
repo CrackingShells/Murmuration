@@ -15,8 +15,8 @@ No open finding on counts, stored formats, duplication or hook work.
 - [ ] All code leaves are done and integrated, and the automated checks of the campaign pass on that tip
 
 ## Success Gates
-- ✅ `[static]` Every finding is fixed or answered with a reason, in the leaf
-- ✅ `[run]` The automated checks pass again after the fixes
+- ⬜ `[static]` Every finding is fixed or answered with a reason, in the leaf
+- ⬜ `[run]` The automated checks pass again after the fixes
 
 ## Gotchas
 - Attack cases are probes: run once, noted, deleted. A real defect strengthens one of G1 to G8; it adds no new test by default.

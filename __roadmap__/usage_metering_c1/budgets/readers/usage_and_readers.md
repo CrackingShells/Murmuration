@@ -2,8 +2,8 @@
 
 **Goal**: One query of the binary lists agents, runs, tokens and cost; status and ledger use it, and their own readers are deleted.
 **Pre-conditions**:
-- [ ] The price function and the record files are integrated
-- [ ] `[run]` `python3 -I scripts/golden_hooks.py --check` passes on the tip
+- [x] The price function and the record files are integrated
+- [x] `[run]` `python3 -I scripts/golden_hooks.py --check` passes on the tip
 **Success Gates**:
 - ⬜ `[run]` `cargo test --manifest-path core/rust/Cargo.toml`, the self-tests of `ledger.py`, `mcp_server.py` and `lab_status.py`, `scripts/e2e_handoff.py` and `scripts/e2e_family.py` pass; guards G5, G7 and G8 were each seen failing on their injected bugs
 - ⬜ `[static]` `read_log`, `role_of`, `leaves_of`, `actuals` in `ledger.py` and `read_states`, `read_log` in `status.py` are gone

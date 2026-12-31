@@ -12,16 +12,16 @@ Needs records, prices and the versioned state. Replaces the Python code that wor
 Status and ledger read usage from `murmuration usage` and nowhere else.
 
 ## Pre-conditions
-- [ ] `budget_and_prices.md` is done and integrated
+- [x] `budget_and_prices.md` is done and integrated
 
 ## Success Gates
-- ✅ `[static]` No Python reads the hook's log or state files for usage
-- ✅ `[run]` The Python line count is below 9677, counted as in the campaign's gate
+- ⬜ `[static]` No Python reads the hook's log or state files for usage
+- ⬜ `[run]` The Python line count is below 9677, counted as in the campaign's gate
 
 ## Status
 ```mermaid
 graph TD
-    usage_and_readers[murmuration usage, status and ledger]:::planned
+    usage_and_readers[murmuration usage, status and ledger]:::inprogress
     review[Reviews]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -33,7 +33,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `usage_and_readers.md` | 📄 Leaf Task | ⬜ Planned |
+| `usage_and_readers.md` | 📄 Leaf Task | 🔄 In Progress |
 | `review/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

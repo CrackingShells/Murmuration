@@ -16,8 +16,8 @@ Each condition of the campaign has evidence or is reported as open.
 - [ ] Test packages for macOS and Windows are built from the reviewed tip
 
 ## Success Gates
-- ✅ `[static]` The evidence table in the leaf covers every campaign gate
-- ✅ `[static]` Nothing is pushed; push, pull request and merge each wait for Eliott
+- ⬜ `[static]` The evidence table in the leaf covers every campaign gate
+- ⬜ `[static]` Nothing is pushed; push, pull request and merge each wait for Eliott
 
 ## Status
 ```mermaid
