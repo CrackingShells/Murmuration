@@ -5,7 +5,7 @@ from mcp_tools import ledger_predict
 
 TOOL = {
     "name": "ledger_close",
-    "title": "Close a level against the spend state",
+    "title": "Close a level on its actual cost",
     "description": "Close a predicted level: tokens and USD per agent from `murmuration usage` (the agents that started after the prediction, or the ids in `agents`), the ratio to the prediction, and whether it lies inside the interval "
                    "(edges inclusive). Outside it raises a drift notice (the model, the parameter with the largest share of the miss, re-measure or swap `policy.cost_model`) filed where the profile says: a puzzle in a research lab, "
                    "the notice in the close record, `status` and the resume brief otherwise. The verdict compares the agents a predicted session matches; spend of other agents is `unpredicted_usd`, reported apart. The lead's own session is not tracked and is listed in `excluded`. Predicted agents that never ran are `missing_agents` and agents still running are `partial_agents`; both make the actual a lower bound. When the cost model changed since the prediction, the verdict stands but nothing is attributed. A level closes once. A matched agent whose cost is not wholly known makes `actual_usd` null (`actual_usd_priced` is the known part): no verdict and no drift notice. Without a usable binary the level stays open. "

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The prediction ledger: what the cost model predicted for a level, what the spend state says it cost, and what the family can measure besides.
+"""The prediction ledger: what the cost model predicted for a level, what `murmuration usage` says it cost, and what the family can measure besides.
 
 Python standard library only.
 
@@ -63,7 +63,6 @@ import profile as profile_mod  # noqa: E402
 import verdict as verdict_mod  # noqa: E402
 
 LEDGER = "ledger.jsonl"
-LOG = "harness.jsonl"
 KINDS = ("predict", "close", "restart", "review", "merge")
 CAP = 1 << 25              # bytes of the ledger or of the harness log read at once; over it is an error, never a silent cut
 TRANSCRIPT_CAP = 1 << 26   # bytes of one transcript read for K
@@ -383,7 +382,7 @@ def query_usage(store, since=None, read_only=False):
 
 
 def agent_role(agent):
-    """The role of an agent record: the spend state's `role`, else the type after the plugin's prefix (`x:implementer` is `implementer`; `Explore` is `Explore`)."""
+    """The role of an agent record: the `role` the budget hook's state gives, else the type after the plugin's prefix (`x:implementer` is `implementer`; `Explore` is `Explore`)."""
     return agent.get("role") or (agent.get("type") or "").split(":")[-1] or None
 
 
@@ -468,7 +467,7 @@ ATTRIBUTION = {"cache_rule_v0": shares_cache_rule_v0}
 
 def excluded_of(pred):
     """[{label, why}] for the sessions the comparison leaves out: the ones the spend hooks cannot see (the lead's own)."""
-    return [{"label": p["label"], "why": "the spend log covers subagents only, so the lead's own session (%s) is not in the actual or in the compared interval" % p["role"]}
+    return [{"label": p["label"], "why": "the actuals cover subagents only, so the lead's own session (%s) is not in the actual or in the compared interval" % p["role"]}
             for p in pred["prediction"]["per_session"] if not p["tracked"]]
 
 
@@ -524,7 +523,7 @@ def provider(profile):
 
 
 def close_level(path, store, level, profile, agents=None, at=None, root=None):
-    """Close `level`: the spend of its agents from the spend state, the verdict on the matched agents against the stored interval, a drift notice when outside, then the `close` record (returned).
+    """Close `level`: the spend of its agents as `murmuration usage` gives it, the verdict on the matched agents against the stored interval, a drift notice when outside, then the `close` record (returned).
     The agents are `agents` (ids) or, when None, the agents that started after the prediction; that is refused while another level is open, because two levels cannot share the log.
     All of it runs under the ledger lock after the level checks, and the notice is filed only after the close is accepted, so racing closes give one close and one notice. When the model's name or digest at
     close differs from the one that predicted, the verdict stands but nothing is attributed or advised, and the notice and `notes` say so."""
@@ -847,7 +846,7 @@ def selftest():
         raise AssertionError("accepted: %s %s" % (args, kw))
 
     def log(store, *recs):
-        with open(os.path.join(store, LOG), "a", encoding="utf-8", newline="\n") as fh:
+        with open(os.path.join(store, "harness.jsonl"), "a", encoding="utf-8", newline="\n") as fh:
             for r in recs:
                 fh.write(json.dumps(r) + "\n")
 
@@ -914,7 +913,7 @@ def selftest():
         fails(evaluate, p, [ag(float("nan"), "x:implementer", "a")], match="finite")
         assert evaluate(p, [])["missing_agents"] == ["implementer", "reviewer"]
 
-        # close inside: planted actuals from the spend state, no notice, no drift
+        # close inside: actuals planted in the hook's log, no notice, no drift
         mid_each = (lo + hi) / 4
         run_agent(store, "a1", "impl-1", "x:implementer", 10, [mid_each / 2, mid_each])
         run_agent(store, "a2", "rev-1", "x:reviewer", 20, [mid_each / 3, mid_each])
