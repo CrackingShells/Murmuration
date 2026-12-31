@@ -16,7 +16,15 @@
 **Implementation Logic**:
 Probe. In a live session on 0.5.0, let an agent stop, and record at the moment of its stop hook whether the last request's line is in the transcript, and when it appears. The design assumes that the host writes the line after the stop hook has read the file. If the cause is another one, correct the design note before step 3.
 
-Result 1: pending.
+Result 1: the design's cause holds on 2.1.316, and newer hosts do not show the loss. The host writes transcript lines after they are created, without waiting for the hooks; the stop hook reads before the last line is on disk.
+
+- Live, `claude -p` 2.1.316, the 0.5.0 plugin and a second hook watching the file: agents ending in text lost their last request at 9 of 9 stops with an end record (6 foreground on defaults, 3 with `CLAUDE_CODE_EAGER_FLUSH=1`); hand-backs under the auto permission mode lost it at 3 of 8 (one background, two foreground).
+- A text line reached the file 57 to 69 ms after the watching hook started, also while that hook held the host for 3 s. From its own time stamp a line took 106 to 135 ms in 20 of 28 cases, 373 to 1,749 ms in the others. A hand-back is lost when the tool call and the hooks before the stop take less than that.
+- The hand-back need not complete first: with its `PreToolUse` hook held for 3 s, the line appeared during the hold, and none of those 3 stops lost it.
+- The reader drops nothing: no partial line was seen, and 27 of 29 end records count the requests in the file as the watcher saw it; in the other 2 the line arrived between the two reads.
+- 2.1.358 `claude -p`: 0 of 9 stops lost it (6 text, 3 hand-back).
+- Local records, read only: the 469 end records and 79 misses of the design are reproduced. All 79 are from 2.1.321 and 2.1.325 (104 records); none of the 365 from 2.1.355 and 2.1.358.
+- Not settled: on 2.1.321 and 2.1.325 the missing hand-back line was stamped 0.7 to 3.2 s before the end record, longer than the delay above, and the stop hook ran before the tool result was stamped. That the host wrote the line only then is inferred; those versions are not installed.
 **Deliverables**: this file, the result above; design note §2 if it differs
 **Consistency Checks**: `! grep -q '^Result 1: pending' __roadmap__/usage_metering_c1/token_records.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c1): note why the last request's line is late`

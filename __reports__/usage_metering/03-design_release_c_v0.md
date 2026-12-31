@@ -27,7 +27,7 @@ Measured read-only on local sessions, Claude Code 2.1.345 to 2.1.358.
 | Size | Median 20 KB, largest 1.2 MB. It also holds large `user` lines, which are not needed |
 | Requests per agent | At most 982 in the five largest transcripts |
 | Request times | In 410 transcripts, all 19,866 requests have a time and none is out of order. For all 282 coordinator messages, "requests before it" is the same by time and by position |
-| Late last request | 79 of 469 end records miss exactly one request; in 74 it is the final `SubagentHandback` call. The host most likely writes the line after the stop hook has read the file. **Inferred: confirm it live before relying on it** |
+| Late last request | 79 of 469 end records miss exactly one request, 74 of them the final `SubagentHandback` call: all under 2.1.321 and 2.1.325, none of 365 under 2.1.355 and 2.1.358. Confirmed live on 2.1.316: the host writes a line about 110 ms after its time stamp and does not wait for the stop hook, which reads first (9 of 9 text endings, 3 of 8 hand-backs). The reader drops nothing. 2.1.358 lost none of 9. Details in the C1 leaf `token_records`, step 1 |
 | Live count against final totals | 1.8% of USD missing over 134 sessions (28 December: 1.6%), median session 0.6%. Four sessions whose total starts over an hour before their transcript are left out, as settled: they cannot be covered, and get no special code |
 
 ## 3. Decisions
