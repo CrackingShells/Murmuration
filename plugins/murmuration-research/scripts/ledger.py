@@ -64,7 +64,7 @@ import verdict as verdict_mod  # noqa: E402
 
 LEDGER = "ledger.jsonl"
 KINDS = ("predict", "close", "restart", "review", "merge")
-CAP = 1 << 25              # bytes of the ledger or of the harness log read at once; over it is an error, never a silent cut
+CAP = 1 << 25              # bytes of the ledger read at once, and the size it may reach; over it is an error, never a silent cut
 TRANSCRIPT_CAP = 1 << 26   # bytes of one transcript read for K
 USAGE_TIMEOUT = 60         # seconds `murmuration usage` may take
 LEVEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")

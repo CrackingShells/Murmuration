@@ -1,6 +1,8 @@
 //! What a transcript cost: the requests it holds, priced as the hook charges them.
 //!
-//! Nothing here knows of budgets, ledgers or hand-backs. `agent_usage` reads only what an agent's transcript and the session's compaction log gained since the last call, `context_size` the main thread's tail.
+//! Nothing here knows of budgets, ledgers or hand-backs.
+//! `agent_usage` reads what an agent's transcript and the session's compaction log gained since the last call.
+//! `context_size` reads the end of the main thread's transcript.
 
 mod price;
 mod records;
@@ -134,7 +136,9 @@ pub(crate) struct Agent<'a> {
     pub(crate) prices: &'a Prices,
 }
 
-/// The usage of an agent's transcript and compaction calls, or nothing when the transcript cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
+/// The usage of an agent's transcript and compaction calls; nothing when the transcript cannot be opened.
+///
+/// It keeps the agent's record file and resume point under `usage/<session>/`, so the caller holds the agent's lock.
 /// At a `stop` the open requests are recorded too.
 pub(crate) fn agent_usage<'a>(agent: &Agent<'a>, stop: bool, pick: Pick) -> Option<Usage<'a>> {
     let mut usage = scan_agent(agent, stop, pick, endpoint().as_deref())?;
@@ -247,7 +251,9 @@ impl Sum {
     }
 }
 
-/// The totals of a transcript (without compaction calls), read whole with the reader and the price of `agent_usage`; no resume point. By model name as the transcript writes it (empty when it writes none).
+/// The totals of a transcript, by model name as it writes it (empty when it writes none).
+///
+/// The transcript is read whole, with the reader and the prices of `agent_usage`. No resume point is used or written, and compaction calls are not counted.
 pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<BTreeMap<Text, Sum>> {
     std::fs::File::open(transcript)?;
     let requests = requests(transcript, endpoint().as_deref()).ok_or_else(|| io::Error::other("cannot be read"))?;

@@ -47,7 +47,6 @@ struct Row {
 }
 
 /// What a request costs, and where the price comes from.
-#[cfg_attr(not(test), allow(dead_code))] // source and date: for `murmuration usage` and the ledger
 pub(super) struct Cost<'a> {
     pub(super) usd: f64,
     pub(super) source: &'a str,
