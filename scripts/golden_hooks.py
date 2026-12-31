@@ -222,7 +222,7 @@ def build():
     more = first + "".join(asked("u%d" % i, 3 + i, input_tokens=2, output_tokens=10 + i) for i in range(10))
     steps = [step("budget", rec, 0.0, {META % "k1": json.dumps(dict(spawnDepth=2, parentAgentId="k0"))}), step("budget", post, 1.0, {tx: first}), step("budget", post, 20.0, {tx: more}),
              step("budget", dict(worker("k1"), hook_event_name="SubagentStop"), 30.0), step("budget", dict(worker("k1"), hook_event_name="SubagentStop"), 31.0)]
-    out["budget"]["token_records"] = dict(lab({}, steps), records=True)
+    out["budget"]["token_records_priced"] = dict(lab({}, steps), records=True)
     # the same stopped short of its stop: the last eight requests are not written yet
     out["budget"]["token_records_running"] = dict(lab({}, steps[:3]), records=True)
 
@@ -413,7 +413,7 @@ def extra():
                                                    step("handback", dict(spre, agent_id="o2", agent_type="old:scribe"), 5.0), step("handback", dict(spre, agent_id="o3", agent_type="older:critic"), 6.0),
                                                    step("handback", dict(spre, agent_id="o4", agent_type="murmuration:explorer"), 7.0)], plugin={"profile.json": old}, marker="__soft__")
 
-    # malformed stdin (the budget hook's steps are part of `unreadable_values`: it has no Python side to be compared with)
+    # malformed stdin (the budget hook's steps are part of `unreadable_values_priced`: it has no Python side to be compared with)
     out["malformed_stdin_handback"] = lab({}, bad_stdin("handback"))
     return out
 
@@ -512,7 +512,7 @@ PAYLOADS = build()
 for _hook, _group in PAYLOADS.items():
     if _hook in ("handback", "user_words"):
         _group.update({n + "_renamed": renamed(sc) for n, sc in list(_group.items()) if n != "no_lab"})   # before the family scenarios: only the research ones are doubled
-PAYLOADS["budget"].update(time_budget_crossing=time_budget_crossing(), unreadable_values=unreadable_values())
+PAYLOADS["budget"].update(time_budget_crossing=time_budget_crossing(), unreadable_values_priced=unreadable_values())
 PAYLOADS["git_guard"].update(git_guard_scenarios())
 for _hook, _scenarios in family_scenarios().items():
     PAYLOADS[_hook].update(_scenarios)

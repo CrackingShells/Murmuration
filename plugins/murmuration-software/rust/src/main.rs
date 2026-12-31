@@ -95,7 +95,7 @@ fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> st
 
 fn print_usage(transcript: String) -> ExitCode {
     let file = transcript.clone();
-    let failure = match on_big_stack(move || metering::transcript_usage(&file).map(|t| usage_json(&t))) {
+    let failure = match on_big_stack(move || metering::transcript_usage(&file, &metering::Prices::shipped()).map(|t| usage_json(&t))) {
         Ok(Ok(Ok(out))) => {
             println!("{out}");
             return ExitCode::SUCCESS;
@@ -120,7 +120,7 @@ fn usage_json(totals: &metering::Totals) -> String {
             ("cache_read", int(m.cache_read)),
             ("cache_write_5m", int(m.cache_write_5m)),
             ("cache_write_1h", int(m.cache_write_1h)),
-            ("usd", Value::Float(m.usd)),
+            ("usd", m.usd.map_or(Value::Null, Value::Float)),
         ];
         (name.clone(), obj(fields))
     });

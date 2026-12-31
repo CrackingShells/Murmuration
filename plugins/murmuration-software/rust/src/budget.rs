@@ -5,7 +5,7 @@
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
-use crate::metering::{agent_usage, context_size, Agent};
+use crate::metering::{agent_usage, context_size, Agent, Prices};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
@@ -849,7 +849,7 @@ fn handle_locked(ev: &Ev, root: &str, role: &str, aid: &str, now: f64) -> io::Re
     let path = hook::transcript_of(ev.agent_transcript_path.as_ref(), ev.transcript_path.as_ref(), id).map(|p| text::string(&p));
     let main = ev.transcript_path.as_ref().map(|t| text::string(t));
     let seen = match &path {
-        Some(p) => agent_usage(&Agent { harness: &harness_dir(root)?, main: main.as_deref(), id: aid, transcript: p }, kind == "SubagentStop", pick_raise),
+        Some(p) => agent_usage(&Agent { harness: &harness_dir(root)?, main: main.as_deref(), id: aid, transcript: p, prices: &Prices::shipped() }, kind == "SubagentStop", pick_raise),
         None => None,
     };
     let mut name = hook::agent_name(id, ev.agent_type.as_ref(), path.as_deref());

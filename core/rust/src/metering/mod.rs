@@ -9,12 +9,13 @@ mod transcript;
 
 use crate::hook::{sum, Num};
 use crate::text::Text;
-use price::{cache_write_5m, figures_of};
+use price::cache_write_5m;
+pub(crate) use price::Prices;
 use resume::{load_resume, plain_file, save_resume, Files};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use transcript::{charged_output, read_calls, requests, scan, scan_resume, Calls};
+use transcript::{charged_output, figures_of, read_calls, requests, scan, scan_resume, Calls};
 
 pub(crate) use transcript::context_size;
 
@@ -44,7 +45,7 @@ pub(crate) struct Usage {
     /// with the output tokens as the transcript records them
     pub(crate) usd_recorded: Num,
     pub(crate) requests: i64,
-    /// requests of a model without a price
+    /// requests without a known price: they are in no USD figure
     pub(crate) unpriced: i64,
     pub(crate) picked: Vec<Picked>,
     pub(crate) skipped: Skipped,
@@ -59,6 +60,7 @@ pub(crate) struct Agent<'a> {
     pub(crate) id: &'a str,
     /// the agent's own transcript
     pub(crate) transcript: &'a str,
+    pub(crate) prices: &'a Prices,
 }
 
 /// The usage of an agent's transcript and compaction calls, or nothing when the transcript cannot be opened. Keeps the agent's record file and resume point under `usage/<session>/`; the caller holds the agent's lock.
@@ -109,27 +111,27 @@ pub(crate) struct ModelTotals {
     /// with the cache writes of unsaid duration
     pub(crate) cache_write_5m: i128,
     pub(crate) cache_write_1h: i128,
-    /// as the hook charges it
-    pub(crate) usd: f64,
+    /// as the hook charges it; nothing when a request has no known price
+    pub(crate) usd: Option<f64>,
 }
 
 /// A whole transcript, by model name as the transcript writes it (empty when it writes none).
 pub(crate) struct Totals {
     pub(crate) models: BTreeMap<Text, ModelTotals>,
-    /// requests of a model without a price, charged at a fallback price
+    /// requests without a known price
     pub(crate) unpriced: i64,
 }
 
 /// The totals of a transcript (without compaction calls), read whole with the reader and the price of `agent_usage`; no resume point.
-pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
+pub(crate) fn transcript_usage(transcript: &str, prices: &Prices) -> io::Result<Totals> {
     std::fs::File::open(transcript)?;
-    let requests = requests(transcript).ok_or_else(|| io::Error::other("cannot be read"))?;
+    let requests = requests(transcript, endpoint().as_deref()).ok_or_else(|| io::Error::other("cannot be read"))?;
     let mut totals = Totals { models: BTreeMap::new(), unpriced: 0 };
     let mut costs: BTreeMap<Text, Vec<f64>> = BTreeMap::new();
     for (_, r) in &requests {
-        let (cost, _, live, unpriced) = figures_of(r);
+        let (cost, _, live, unpriced) = figures_of(r, prices);
         let name = r.model.clone().unwrap_or_default();
-        costs.entry(name.clone()).or_default().push(cost);
+        costs.entry(name.clone()).or_default().extend((unpriced == 0).then_some(cost));
         let m = totals.models.entry(name).or_default();
         m.requests += live;
         m.input += r.inp;
@@ -140,9 +142,11 @@ pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
         totals.unpriced += unpriced;
     }
     for (name, m) in &mut totals.models {
-        m.usd = costs.get(name).map_or(0.0, |c| sum(c).f());
+        // fewer costs than requests: one of them has none
+        let known = costs.get(name).filter(|c| c.len() as i64 >= m.requests);
+        m.usd = known.map(|c| sum(c).f());
     }
-    totals.models.retain(|_, m| m.requests > 0 || m.usd > 0.0); // Claude Code's own `<synthetic>` records hold nothing
+    totals.models.retain(|_, m| m.requests > 0); // Claude Code's own `<synthetic>` records hold nothing
     Ok(totals)
 }
 
@@ -151,15 +155,15 @@ pub(crate) fn transcript_usage(transcript: &str) -> io::Result<Totals> {
 fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> Option<Usage> {
     let path = agent.transcript;
     let Some((main, session)) = agent.main.and_then(|m| Some((m, Path::new(m).file_stem()?.to_string_lossy()))) else {
-        return scan(path, pick, &[]);
+        return scan(path, pick, endpoint, &[], agent.prices);
     };
     let session = session.as_ref();
     let log = PathBuf::from(main.strip_suffix(".jsonl").unwrap_or(main)).join("subagents").join("model-calls").join("calls.jsonl.record");
     let files = Files::new(agent.harness, session, agent.id);
     if !(plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows)) {
         let mut calls = Calls::default();
-        read_calls(&log, agent.id, &mut calls, None);
-        return scan(path, pick, &calls.done);
+        read_calls(&log, agent.id, &mut calls, endpoint);
+        return scan(path, pick, endpoint, &calls.done, agent.prices);
     }
     // the record file says whose transcript this is from the agent's first call on, before the transcript may exist
     let mut reclen = std::fs::metadata(&files.records).map(|m| m.len()).ok();
@@ -174,7 +178,7 @@ fn scan_agent(agent: &Agent, stop: bool, pick: Pick, endpoint: Option<&str>) -> 
     let mut calls = prev.as_mut().map(|p| std::mem::take(&mut p.calls)).unwrap_or_default();
     let prev_off = prev.as_ref().map(|p| (p.off, calls.off));
     let skipped = read_calls(&log, agent.id, &mut calls, endpoint);
-    let (mut usage, mut resume) = scan_resume(path, prev, pick, endpoint, &calls.done)?;
+    let (mut usage, mut resume) = scan_resume(path, prev, pick, endpoint, &calls.done, agent.prices)?;
     usage.skipped.extend(skipped.iter().cloned());
     resume.skipped.extend(skipped);
     resume.calls = calls;
