@@ -2,12 +2,12 @@
 
 **Goal**: After a plugin update inside a running session, the next prompt installs the shipped binary, so budgets and the git guard stay on.
 **Pre-conditions**:
-- [ ] The two measurements of `token_records` are done
-- [ ] A 0.5.0 package and a higher-versioned test package exist for macOS and Windows, made with `build_manifest.py --version`
+- [x] The two measurements of `token_records` are done
+- [x] A 0.5.0 package and a higher-versioned test package exist for macOS and Windows, made with `build_manifest.py --version`
 **Success Gates**:
-- ⬜ `[run]` `python3 -I plugins/murmuration-research/scripts/install_binary.py --selftest` passes with guard G6, which was seen failing on each injected bug
-- ⬜ `[behavioral]` One prompt after the update, the installed binary reports the shipped version, on macOS and on Windows; budgets and git guard work
-- ⬜ `[static]` It never installs an older version, and a refusal is told once
+- ✅ `[run]` `python3 -I plugins/murmuration-research/scripts/install_binary.py --selftest` passes with guard G6, which was seen failing on each injected bug
+- ✅ `[behavioral]` One prompt after the update, the installed binary reports the shipped version, on macOS and on Windows; budgets and git guard work
+- ✅ `[static]` It never installs an older version, and a refusal is told once (a file that is held, or a Windows folder that denies writing, is no refusal: it is tried and told at each prompt)
 **References**: [R03 §4 C1, §5](../../__reports__/usage_metering/03-design_release_c_v0.md) — the contract
 
 ## Step 1: Add the version rule
