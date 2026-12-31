@@ -99,7 +99,7 @@ pub(super) fn write(files: &Files, agent: &Agent, session: &str, r: &mut Resume,
 }
 
 /// After a read from the start: the old file's requests, each as the transcript now gives it when it still holds it (at the endpoint first noted), then the new ones.
-/// A request the transcript no longer holds stays as it was: a shorter or replaced transcript takes nothing back.
+/// A request the transcript no longer holds stays as it was. One it still holds in part (cut in the middle of its lines) is written with what is left, and that line counts.
 fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items: &mut [Item]) -> io::Result<bool> {
     let mut old = Vec::new();
     plain_open(&files.records, false, false)?.read_to_end(&mut old)?;

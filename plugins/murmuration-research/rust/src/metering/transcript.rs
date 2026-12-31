@@ -21,7 +21,8 @@ pub(super) struct Req {
     pub(super) endpoint: Option<String>,
     pub(super) model: Option<Text>,
     pub(super) fast: bool,
-    pub(super) blocks: HashSet<Text>,
+    /// a hash of each content block: the text itself is not kept
+    pub(super) blocks: HashSet<u64>,
     pub(super) inp: i128,
     pub(super) out: i128,
     pub(super) cr: i128,
@@ -64,8 +65,8 @@ pub(super) struct Calls {
 }
 
 /// Reads what the compaction log gained since `calls.off` and keeps the calls of `agent`. A `sent` line names the agent and model, and the `came` line that follows it
-/// (by parent uuid, over the prompt's line) has the request id and usage. A call that names no agent is the main thread's. A missing log leaves `calls` as they are,
-/// a shorter one is read from its start. Returns the kinds of value that could not be read.
+/// (by parent uuid, over the prompt's line) has the request id and usage. A call that names no agent is the main thread's, one that names several is the last one's.
+/// A missing log leaves `calls` as they are, a shorter one is read from its start and the calls already kept stay. Returns the kinds of value that could not be read.
 pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: Option<&str>) -> Skipped {
     use std::io::{Read, Seek, SeekFrom};
     let mut skipped = Skipped::new();
@@ -76,7 +77,8 @@ pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: O
         return skipped;
     }
     if meta.len() < calls.off {
-        *calls = Calls::default();
+        calls.off = 0;
+        calls.open.clear();
     }
     let mut data = Vec::new();
     let read = File::open(log).and_then(|mut f| f.seek(SeekFrom::Start(calls.off)).and_then(|_| f.read_to_end(&mut data)));
@@ -94,7 +96,7 @@ pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: O
         let Some(rec) = parse(&line, &mut skipped) else { continue };
         let call = rec.get("attachment").filter(|a| has_str(a.get("type"), "model_call") && has_str(a.get("source"), "compact"));
         if let Some(sent) = call.and_then(|c| c.get("sent")) {
-            let ours = matches!(sent.get("from").and_then(|f| f.get("runs")), Some(Value::Arr(runs)) if runs.iter().any(|r| has_str(r.get("agentId"), agent)));
+            let ours = matches!(sent.get("from").and_then(|f| f.get("runs")), Some(Value::Arr(runs)) if runs.iter().filter_map(|r| r.get("agentId")).rfind(|&id| !has_str(Some(id), "model-calls")).is_some_and(|id| has_str(Some(id), agent)));
             if let (true, Some(Value::Str(uuid)), Some(Value::Str(model))) = (ours, rec.get("uuid"), sent.get("model")) {
                 calls.open.push((uuid.clone(), model.clone()));
             }
@@ -117,7 +119,7 @@ pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: O
         });
         let req = Req { ts, endpoint: endpoint.map(str::to_string), model: Some(model), ..counts_of(usage, &mut skipped) }; // BORROW: the request owns its host name
         match calls.done.iter_mut().find(|(k, _)| *k == key) {
-            Some(done) => done.1 = req,
+            Some((_, done)) => *done = Req { endpoint: done.endpoint.take(), ..req },
             None => calls.done.push((key, req)),
         }
     }
@@ -439,7 +441,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                     for b in items.iter().filter(|b| matches!(b, Value::Obj(_))) {
                         let t = block_text(b, &mut skipped);
                         let n = t.len();
-                        if old.blocks.insert(t) {
+                        if old.blocks.insert(key_hash(&Some(t))) {
                             old.chars += n;
                         }
                     }
@@ -879,10 +881,15 @@ mod tests {
             + &req("w", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000, \"cache_creation\": {\"ephemeral_1h_input_tokens\": 100000}") // 1-hour writes: 100000 at 4 = 0.4
             + &req("u", "claude-sonnet-5-5", "\"cache_creation_input_tokens\": 100000") // writes of unsaid duration, at the 5-minute price: 100000 at 2.50 = 0.25
             + &req("r", "claude-sonnet-5-5", "\"cache_read_input_tokens\": 100000"); // reads: 100000 at 0.10 = 0.01
-        // a shorter compaction log is read from its start; the calls recorded from the longer one stay
+        // a shorter compaction log is read from its start: the calls it lost still count, and one it still holds keeps the endpoint first noted
+        std::fs::remove_file(&files.records).unwrap();
+        let spent = call("every call read");
+        std::fs::write(&log, sent("s1", ours) + &came("r1", "s1", 10, &answered)).unwrap();
+        same(&scan_agent(&agent, false, pick, Some("later")).unwrap(), &spent, "a shorter log");
+        let done = load_resume(&files).unwrap().calls.done;
+        assert_eq!(done.iter().find(|(k, _)| id(k) == "\"r1\"").and_then(|(_, r)| r.endpoint.as_deref()), Some("first"));
+        std::fs::remove_file(&files.resume).unwrap();
         std::fs::write(&log, "").unwrap();
-        call("an emptied log");
-        assert!(recorded().contains_key("\"r1\""));
         std::fs::write(&f, priced).unwrap();
         let got = call("one request per price rule");
         assert_eq!((got.requests, got.unpriced), (7, 0));

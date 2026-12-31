@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 /// Format of the saved resume point.
 const SCAN_FORMAT: i64 = 4;
-/// The last requests stay open (whole, with their content blocks): a streamed request spans a few records; a later record of a closed one means a cold read.
+/// The last requests stay open (whole, with a hash of each content block): a streamed request spans a few records; a later record of a closed one means a cold read.
 pub(super) const SCAN_KEEP: usize = 8;
 
 /// The bytes before the offset that must be as they were. The host only appends to a transcript; a rewrite in
@@ -178,14 +178,15 @@ fn obj(items: Vec<(&str, Value)>) -> Value {
 
 /// A request kept whole, as `[key, {..}]`.
 fn entry((k, q): &(Option<Text>, Req)) -> Value {
-    let mut blocks: Vec<&Text> = q.blocks.iter().collect();
+    let mut blocks: Vec<u64> = q.blocks.iter().copied().collect();
     blocks.sort();
     let e = obj(vec![
         ("ts", vo(q.ts)),
         ("endpoint", vs(q.endpoint.as_deref())),
         ("model", vt(&q.model)),
         ("fast", Value::Bool(q.fast)),
-        ("blocks", Value::Arr(blocks.into_iter().map(|b| Value::Str(b.clone())).collect())),
+        ("blocks", Value::Arr(blocks.into_iter().map(vi).collect())),
+        ("chars", vi(q.chars)),
         ("in", vi(q.inp)),
         ("out", vi(q.out)),
         ("cr", vi(q.cr)),
@@ -297,14 +298,14 @@ const OPEN_SAFE: i32 = 0o100_000 | 0o4000;
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm"))))))]
 const OPEN_SAFE: i32 = 0;
 
-/// Opens a regular file that is not reached through a symlink and cannot block (a FIFO is refused).
+/// Opens a regular file that is not reached through a symlink and cannot block (a FIFO is refused). A file it creates is the owner's alone, like the host's transcripts.
 pub(super) fn plain_open(path: &Path, write: bool, create: bool) -> std::io::Result<File> {
     let mut o = std::fs::OpenOptions::new();
     o.read(true).write(write).create(create).truncate(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(OPEN_SAFE);
+        o.mode(0o600).custom_flags(OPEN_SAFE);
     }
     let f = o.open(path)?;
     if !f.metadata()?.is_file() {
@@ -404,14 +405,15 @@ fn entries(v: Option<&Value>) -> Option<Vec<(Option<Text>, Req)>> {
         if !seen_keys.insert(key.clone()) {
             return None;
         }
-        let blocks: HashSet<Text> = strings(e.get("blocks"))?.into_iter().collect();
+        let Some(Value::Arr(hashes)) = e.get("blocks") else { return None };
+        let blocks: HashSet<u64> = hashes.iter().map(|h| num_u64(Some(h))).collect::<Option<_>>()?;
         let Some(Value::Bool(fast)) = e.get("fast") else { return None };
         let written = match e.get("written") {
             Some(Value::Null) => None,
             v => Some(u32::try_from(int_in(v, 0, i128::from(u32::MAX))?).ok()?),
         };
         let endpoint = opt_t(e.get("endpoint"))?.map(|h| text::string(&h));
-        let chars = blocks.iter().map(Vec::len).sum();
+        let chars = usize::try_from(num_u64(e.get("chars"))?).ok()?;
         let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)? };
         out.push((key, req));
     }
@@ -451,7 +453,7 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, calls, reclen: num_u64(d.get("reclen"))? })
 }
 
-/// Puts `bytes` at `path` in one step: a reader sees the old file or the new one.
+/// Puts `bytes` at `path` in one step: a reader sees the old file or the new one. The file is the owner's alone.
 pub(super) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
@@ -461,7 +463,7 @@ pub(super) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(OPEN_SAFE & !0x0004 & !0o4000);
+        o.mode(0o600).custom_flags(OPEN_SAFE & !0x0004 & !0o4000);
     }
     o.open(&tmp)?.write_all(bytes)?;
     std::fs::rename(&tmp, path)

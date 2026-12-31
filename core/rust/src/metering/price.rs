@@ -5,7 +5,7 @@ use crate::text::{self, Text};
 
 pub(super) const LONG_HAIKU: [f64; 5] = [0.50, 2.50, 0.05, 0.625, 1.0];
 
-/// USD per million tokens (input, output, cache read, cache write 5 minutes, cache write 1 hour). Sorted by name, the order `scan_sig` writes.
+/// USD per million tokens (input, output, cache read, cache write 5 minutes, cache write 1 hour).
 pub(super) const PRICES: [(&str, [f64; 5]); 7] = [
     ("claude-fable-5-1", [10.0, 50.0, 0.25, 12.5, 20.0]),
     ("claude-fable-5-2", [8.0, 40.0, 0.20, 10.0, 16.0]),

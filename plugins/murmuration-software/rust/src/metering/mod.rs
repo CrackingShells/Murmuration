@@ -84,7 +84,7 @@ fn endpoint() -> Option<String> {
 /// The host name of a URL, in lower case; nothing when it is not plainly one.
 fn host_of(url: &str) -> Option<String> {
     let url = url.trim();
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let (_, rest) = url.split_once("://")?; // without a scheme, anything could stand there, a key too
     let (authority, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
     if path.contains('@') {
         return None; // a `/` inside a password: what stands before it is not the host
