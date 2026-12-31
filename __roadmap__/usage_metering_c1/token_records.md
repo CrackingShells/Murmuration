@@ -98,6 +98,8 @@ Result 4: in `.harness/usage/<session>/`, `<agent>.jsonl` holds the records (`me
 - Probe first: field shapes on real local logs. Result noted here, code deleted.
 
 Guard G1 also covers any growth order of the two files, and `sent` and `came` in different reads. Injected bug: the offset moves past an unanswered `sent` without keeping it.
+Result 5: probe of 86 local logs (617 calls). Every line is stamped `agentId: model-calls`. A `sent` attachment (source `compact`) has `model` and two `from.runs`: the compaction prompt's (`model-calls`) and the conversation's, with an `agentId` for a subagent (257) and without for the main thread (360). The `came` attachment is not the `sent` line's child: a `user` line stands between them in 616 of 617, so they are paired along `parentUuid`; 18 times two calls were open at once. 587 answers have `requestId` and `usage`, the other 30 none. None of their request ids is in a transcript. G1 passes and was seen failing with the open calls dropped at the end of a read (resumed and cold reads differ at `a log line`). Only calls of source `compact` are counted. A missing log leaves what was read, a shorter one is read from its start; recorded calls stay. `token_records_compaction` pins the spend and the records.
+
 **Deliverables**: `core/rust/src/metering/transcript.rs`, `resume.rs`; extended G1
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(metering): count compaction calls against the agent's budget`
