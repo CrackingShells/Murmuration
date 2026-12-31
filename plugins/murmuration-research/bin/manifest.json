@@ -1,36 +1,38 @@
 {
   "binaries": {
-    "aarch64-apple-darwin": "18b303bedc90b78add6da360a4b9d4ae8262952beb3782dfb10995250e03d637",
-    "aarch64-unknown-linux-gnu": "41ec00502599c8ac4b1a1b2c245bf9ab71deb8573cbb89464ffda181a069634b",
-    "x86_64-apple-darwin": "0485f4058fe8536c3f7bfd4afcced48775e160845a06cfd049a66bd071f282b1",
-    "x86_64-pc-windows-msvc": "5e7d83ad84d3a9ebd01e56c4195d9cb9c9cb621723ea9391a3a26d6b7a05101e",
-    "x86_64-unknown-linux-gnu": "05453e2925fd4636b0cfabed89fd3120c9d54f9bd63adb70fe5209f50ba73595"
+    "aarch64-apple-darwin": "8c23cbd31badf09669b69b951b87f5897738635e12b0c995648729ac0e4a1307",
+    "aarch64-unknown-linux-gnu": "790445e5ca937ae4fae7df1dad59a37919c42965ead940b64a61a280aa5910c4",
+    "x86_64-apple-darwin": "f50816edc8985f71c98ada63738758ae74fb318c5ee1828fa8220de02713a207",
+    "x86_64-pc-windows-msvc": "3b1b8da25a13602297468de2938baf5a518bec6e8e57617811224570650214b9",
+    "x86_64-unknown-linux-gnu": "0f6550f2d3607d29a5a2397da1a4bc4f796a028720416d46df08c87da5187a9c"
   },
   "format": 2,
   "rust_sources": {
     "rust/Cargo.lock": "42f6f460e9a1b42775fdb7f05edf0bde26af0563fad7c3899b5e15753b457369",
     "rust/Cargo.toml": "6087d503b93d3c8163f7f1557e0f7ad0098332ac81714f792bf0a8a1f0838103",
     "rust/gen_tables.py": "490f35030b5f698d0a7db763a92f5229e1b4bd0e21cede87f1d9c26053afa481",
-    "rust/src/budget.rs": "726c9dede334be49d6a7d0c5a0aa2511d4c813395fe35316085b4cd7fc3fe8b1",
+    "rust/src/budget.rs": "7ec18f5b2ed56ca6d0854e6d1f45d6331b8c91f56f83828fd8e6d2ee308cc8b2",
     "rust/src/git_guard.rs": "01c835aa2c9b84a1342b8e222905ebfe6391e455f30a0e69734fdd6b3aab3128",
     "rust/src/handback.rs": "2ffede46aa3b4f69ff25f8f39080052a747a6fd067f62878bec2c44f40487f53",
-    "rust/src/hook.rs": "207983c338ca80859b2564b2e7d61f681ef624515dcd5368297c2e7b914a7c5d",
-    "rust/src/json.rs": "7a10e2b51b455a92641ddbee0d38ffdde2ca41a757a128e141dfa06de13970d1",
-    "rust/src/main.rs": "073a5675dd34c2f7c858e86467d29e4617b366e3834afc1abd957013dbac16f4",
-    "rust/src/metering/mod.rs": "4051cca1686bc73b0a062625c6f1684af8bc6cf101bd70d2b62cc7f833d7082f",
-    "rust/src/metering/price.rs": "5135f9a6f9069e8d97d659fc9d7ba1a3a00c65e49974f9af4c637625a31cb7d1",
-    "rust/src/metering/resume.rs": "a926575023da3572148f6c619bd2e1acc078b11425cc0da28ee9b2493a7bc8bd",
-    "rust/src/metering/transcript.rs": "6444b9fba07d30f1ac41854161b1e77234d630cab785858dfc7d032f92ed21c5",
+    "rust/src/hook.rs": "c32a29441232f23c3e301aa5db4d1a4be1e27354c9ea8bb66a8e66d4ab6badc5",
+    "rust/src/json.rs": "8c321880fc48e52021c9e4e4144e771bf5945d10072890151a57caf4c3b2fd45",
+    "rust/src/main.rs": "09c2369325d92e39329f07db7889f717ca4f67479ce33cc208a9dc80c9990ec8",
+    "rust/src/metering/mod.rs": "68fd5ec3d1882b8b5d91e86088104b793ca14544ec9735659b358c77f1df14da",
+    "rust/src/metering/price.rs": "78a7d8f82702143c051a914e625d3519b663434dec4633daf325b93f6aaa155a",
+    "rust/src/metering/records.rs": "13886ace77c460ed582935559fbbac0c91f64d2b2462e4cc42c363cfd0df9bee",
+    "rust/src/metering/resume.rs": "b750733a6f0b4c4781a2730353c8e184c2b4d5c0a84a55fd16e9b1293fcdf5d6",
+    "rust/src/metering/transcript.rs": "5250aa1290de60ea75d283a1b1a2c19298bcba17fb774391fcb1bf5f1f5d258f",
     "rust/src/platform.rs": "38f329f5d004add70a6979aeea0c5d44372249f06084982fe3b518d86588257a",
     "rust/src/profile.rs": "56dd89ebad2ee777ed8e3846ceae5c74e53ebba44fa0a8343f3c1f27a70693b9",
     "rust/src/registry.rs": "1695eba3820cc2df1bff396058dcc5778ae7338d382e6e01186e744ffce0f6cc",
     "rust/src/tables.rs": "18cf858030137929d7c82c74de7a13afff7dc10beb0cdf1d104162874c45893e",
-    "rust/src/text.rs": "ed54324e884b9a35e877e6bcec9a6fe9fc37a9dd23a970a83d62d8df032c6d64"
+    "rust/src/text.rs": "ed54324e884b9a35e877e6bcec9a6fe9fc37a9dd23a970a83d62d8df032c6d64",
+    "rust/src/usage.rs": "bcc194a0102686f9874fcadfe2dececa75db6d8525ae3d318e6ca29eaabb8345"
   },
-  "rust_sources_sha256": "ea97fcdc175e2c560e4b4de1f398a3848775da6fd9d1bd6f735a5c18dfd26a8b",
+  "rust_sources_sha256": "6a091b1517ffedaf0d313411d447f76b96d1176a3902c7ed3ab1397193c1a072",
   "scripts_sha256": {
     "handback.py": "0d7fd9f8d81996860e756e939a8227df08f7262a35b0561d713b24cc932f41e7",
     "run_hook.py": "9563047d0798818655b50a7683a40da8443e7eefaf8e2f76c0ea4db58b183e53"
   },
-  "version": "0.5.0"
+  "version": "0.6.0"
 }
