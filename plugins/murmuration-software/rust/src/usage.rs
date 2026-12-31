@@ -111,20 +111,24 @@ fn of_transcript(file: &str) -> Result<String, String> {
         eprintln!("murmuration usage: {problem}");
     }
     let models = metering::transcript_usage(file, &prices).map_err(|e| e.to_string())?;
-    let unpriced: i64 = models.values().map(|m| m.unpriced).sum();
-    let models = models.iter().map(|(name, m)| {
-        let fields = vec![
-            ("requests", int(m.requests.into())),
-            ("input", int(m.input)),
-            ("output", int(m.output)),
-            ("cache_read", int(m.cache_read)),
-            ("cache_write_5m", int(m.cache_write_5m)),
-            ("cache_write_1h", int(m.cache_write_1h)),
-            ("usd", m.usd().map_or(Value::Null, Value::Float)),
-        ];
-        (text::string(name), obj(fields))
-    });
-    Ok(dumped(&obj(vec![("format", int(1)), ("models", obj(models.collect())), ("unpriced_requests", int(unpriced.into()))])))
+    let mut total = Sum::default();
+    let models: Vec<_> = models.iter().map(|(name, m)| {
+        total.merge(m);
+        (text::string(name), spent(m))
+    }).collect();
+    Ok(dumped(&obj(vec![("format", int(2)), ("models", obj(models)), ("totals", spent(&total))])))
+}
+
+/// The requests, tokens and cost of a sum, unrounded: USD is null when part of it is unknown.
+fn spent(s: &Sum) -> Value {
+    obj(vec![
+        ("requests", int(s.requests.into())),
+        ("tokens", tokens(s)),
+        ("usd", s.usd().map_or(Value::Null, Value::Float)),
+        ("usd_priced", Value::Float(s.usd_priced())),
+        ("unpriced_requests", int(s.unpriced.into())),
+        ("unpriced_tokens", int(s.unpriced_tokens)),
+    ])
 }
 
 // ---- a store ----

@@ -84,3 +84,5 @@ The self-test of `lab_status.py` reads format 2, a change in the test only, in a
 **Deliverables**: `core/rust/src/main.rs` (`usage_json`), `lab_status.py` (`prices_match_the_hook`)
 **Consistency Checks**: `python3 -I plugins/murmuration-research/scripts/lab_status.py --selftest` and `cargo test --manifest-path core/rust/Cargo.toml` (expected: PASS)
 **Commit**: `refactor(metering): remove usage output format 1`
+
+**Notes** (done): `usage_json` had moved to `of_transcript` in `core/rust/src/usage.rs` at step 1; `main.rs` only changes its module doc. `--transcript` stays, in format 2: `format`, `models` and `totals`, each model and the totals with `requests`, `tokens`, `usd`, `usd_priced`, `unpriced_requests` and `unpriced_tokens`, USD unrounded. It reports price file problems on stderr. Confirm: the self-test of `lab_status.py` passed against the release build, and a search found no reader of format 1.
