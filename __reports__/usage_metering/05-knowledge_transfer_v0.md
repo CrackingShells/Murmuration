@@ -1,0 +1,93 @@
+# Release C2, final totals, `/lab-status` and one policy for all projects: knowledge transfer, v0
+
+Date: 2027-01-01. Contract: [design of release C](03-design_release_c_v0.md), sections 4 and 8. For the session that does release D.
+
+## Result
+
+`/lab-status` shows Claude Code's final record of a session where it stands, and a live count elsewhere, each marked. Both come from `murmuration usage --folder`; the script's own parser, prices and cache are gone. A global `~/.config/murmuration/policy.json` applies below the project's, and `policy_show` names the file behind each value. CI fails when code outside `metering/` names a host usage file or a price. The branch is `feat/usage-metering-c2`; nothing is pushed.
+
+| Check | Result |
+|:--|:--|
+| Independent count, 3343 local sessions, before the review fixes | All 2994 final ones equal; of the live ones 24 differ, 23 of them by a fault since fixed |
+| Update from 0.6.0 in a running session, macOS and Windows | Budgets and git guard stay on; a 0.6.0 agent keeps limits and spend |
+| `/lab-status` against 0.6.0, 78 sessions of two projects | 68 equal, 10 explained |
+| `status`, ledger close | No differing field on four stores |
+| Hook time, 0.6.0 and C2 | Agent resumed 16.1 and 15.4 ms; main thread 5.8 and 5.5 ms, measured twice |
+| `/lab-status`, 421 MB of transcripts, 0.6.0 and C2 | First run 1.1 s, 49 MB and 1.6 s, 218 MB; later 0.14 s and 0.29 s |
+| Lines, without vendored copies | `core/rust` +1061 −138, `core/python` +104 −43, `lab_status.py` +149 −637, `scripts` +120 −18 |
+
+The evidence is in the leaves of `__roadmap__/usage_metering_c2/`.
+
+## Where the map was left
+
+The design note is corrected in each case.
+
+| Map | Built | Why |
+|:--|:--|:--|
+| A final record counts for the session it names | It stands only while it covers the session's transcripts | A fork's record holds its parent's cost, so both were added; some records cover only a later run and showed 0.00 USD. 0.6.0 has both faults |
+| The main thread's endpoint is noted once per session | Again when it changes, and read from the stores of all folders | A session can move to another worktree or endpoint |
+| `lab_roots` is reused | Gone | It had one caller left |
+| A live count misses a little (1.8 % of USD) | It can be above or below | 1.8 % was measured on recorded output counts. The released estimate gives 5.7 % too much on the same hosts |
+| The boundary check skips tests | Only the test items themselves | A test-only import at the top had exempted the whole file |
+
+## What release D needs to know
+
+**Interface of `metering/`.** A stub has to give these names, as nothing else is used outside the folder:
+
+| Used by | Names |
+|:--|:--|
+| `budget.rs` | `agent_usage`, `context_size`, `note_main_endpoint`, `Agent`, `Prices`, `Spend`, `Start`, `Usage` |
+| `usage.rs` | `transcript_usage`, `kept_requests`, `record_files`, `Kept`, `Sum`, `Whole` |
+| `usage/sessions.rs` | `thread_requests`, `figure`, `Facts`, `MAIN_THREAD`, and the above |
+
+`Kept` and `Facts` are the widest: `usage.rs` removes repeated request ids itself, per store and per session. Moving that rule behind the interface would narrow it most.
+
+**Prices.** All prices are read in `Prices::read`, in `metering/price.rs`: local, global, shipped. A downloaded file is one more source there, in the `prices.json` format. A new reader in Python would fail the boundary check. `murmuration usage` prints source and date of each price used.
+
+**Boundary check.** `EXEMPT` in `scripts/check_core_generic.py` is empty on purpose. An entry names one function. The price download names prices, so it may be the first.
+
+**Endpoint.** The hook sees `ANTHROPIC_BASE_URL` in its environment; only the host name is kept. Whether a key is visible there was not looked at: that is D's probe.
+
+**Forks.** The parent of a fork is found by the time of its first queued prompt. Newer hosts write a `requestSessionId`, which may be a better sign; it was seen and not studied.
+
+## Open question
+
+The output estimate. A request's output is charged as the larger of the recorded count and characters / 1.3. Against final totals over 2870 sessions:
+
+| Rule | 2.1.347 and later (126 sessions): total, median | Older (2744): total, median |
+|:--|:--|:--|
+| Recorded count only | −1.9 %, −0.2 % | −7.7 %, 0 |
+| Released rule | +5.7 %, +3.8 % | +1.6 %, 0 |
+| Recorded count where `stop_reason` is set, else the released rule | −1.9 %, −0.2 % | −5.8 %, 0 |
+
+It drives budgets: with the third rule, 136 budgeted agents come to 7.4 % less USD, so they would stop later. Left unchanged, for Eliott to decide.
+
+## Limits
+
+- **Older sessions without a final record** show tokens and an unknown cost, unless a `*` row prices them. The release notes must say so.
+- **A fork whose parent's transcript is deleted,** or outside the asked folders, keeps the shared requests.
+- **Sessions of a removed worktree** are not listed.
+- **Compactions after a final record** may be missing from it, and the log exists only from Claude Code 2.1.345 on.
+- **A final session on another endpoint** is priced from its transcripts, so its USD can cover less than its tokens.
+- **The agent table** of `/lab-status` is a live count, so for older sessions its USD column reads `unknown`, also where the session is final.
+- **First run of `/lab-status`:** up to 5 s and 590 MB for 1.1 GB of transcripts. A folder without a store pays this on each run.
+- **Windows paths:** `murmuration usage --folder` by hand finds no session when drive letter or folder names are spelled otherwise than Claude Code spelled them. `/lab-status` passes real paths.
+- **Web search fees** are only in Claude Code's own figure.
+- **`hasUnknownModelCost`** was never seen in a real record.
+
+## Python that remains
+
+The table of the [C1 note](04-knowledge_transfer_v0.md) holds, except `lab_status.py`: it no longer counts or prices, and what blocks its removal is the report itself and its readers of claims and puzzles. `registry_list.py` is still the next candidate.
+
+## Not verified
+
+- CI, including the new boundary check there, and the suite on Linux. On Windows only `cargo test` and the live update ran.
+- A live compaction of a main thread: it needs a sign-in for a separate configuration folder.
+- A real session behind another endpoint; only synthetic ones were used.
+- The public marketplace, the `/plugin` screen, a restarted session, the global policy inside a live session.
+
+## Same way, and differently
+
+- **Keep:** a reviewer who writes a counter before reading the code. The double count of forks is also in 0.6.0 and had passed every test.
+- **Keep:** measuring a new rule on all local sessions, before and after, with the cause of each change. It showed that no threshold was needed.
+- **Change:** ask what a host's record covers before trusting it. The name "final" hid that it can hold less, or more, than the session.

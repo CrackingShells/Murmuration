@@ -16,13 +16,13 @@ Third of the usage-metering releases, second half. 0.6.0 (C1) stores the tokens 
 - [x] C1 is out as 0.6.0 and verified on GitHub (2027-01-01)
 
 ## Success Gates
-- ⬜ `[run]` `cargo test --manifest-path core/rust/Cargo.toml`, `python3 -I scripts/golden_hooks.py --check`, `python3 -I scripts/vendor_core.py --check`, `python3 -I scripts/check_core_generic.py`, the `--selftest` of each changed Python script, `scripts/e2e_handoff.py` and `scripts/e2e_family.py` pass, the last two with `MURMURATION_EXE` set to the local build
-- ⬜ `[behavioral]` `/lab-status` on a real project equals 0.6.0 or each difference is explained, for an ended, a resumed, a copied and an open session and one behind an endpoint without a price
-- ⬜ `[behavioral]` `status` and the ledger show the same figures as 0.6.0
-- ⬜ `[behavioral]` An update from 0.5.0 to the published 0.6.0, and from 0.6.0 to this branch, leaves budgets and the git guard on, the second on macOS and on Windows
-- ⬜ `[run]` The budget hook is not slower than 0.6.0 by more than 20 % and more than 2 ms, on the main thread and on an agent; the times of `/lab-status`, first and later runs, are noted
+- ✅ `[run]` `cargo test --manifest-path core/rust/Cargo.toml`, `python3 -I scripts/golden_hooks.py --check`, `python3 -I scripts/vendor_core.py --check`, `python3 -I scripts/check_core_generic.py`, the `--selftest` of each changed Python script, `scripts/e2e_handoff.py` and `scripts/e2e_family.py` pass, the last two with `MURMURATION_EXE` set to the local build
+- ✅ `[behavioral]` `/lab-status` on a real project equals 0.6.0 or each difference is explained, for an ended, a resumed, a copied and an open session and one behind an endpoint without a price
+- ✅ `[behavioral]` `status` and the ledger show the same figures as 0.6.0
+- ✅ `[behavioral]` An update from 0.5.0 to the published 0.6.0, and from 0.6.0 to this branch, leaves budgets and the git guard on, the second on macOS and on Windows
+- ✅ `[run]` The budget hook is not slower than 0.6.0 by more than 20 % and more than 2 ms, on the main thread and on an agent; the times of `/lab-status`, first and later runs, are noted
 - ✅ `[behavioral]` The boundary check was seen failing on an injected violation in Rust and in Python
-- ⬜ `[static]` Both reviews are closed; the hand-over note for release D and a pull request draft exist. Nothing is pushed
+- ✅ `[static]` Both reviews are closed; the hand-over note for release D and a pull request draft exist. Nothing is pushed
 
 ## Gotchas
 - If the map in R03 is wrong, report the evidence and correct R03. Do not work around it.
@@ -41,7 +41,7 @@ Third of the usage-metering releases, second half. 0.6.0 (C1) stores the tokens 
 graph TD
     final_totals[Final totals and the sessions query]:::done
     policy_layer[Global policy layer]:::done
-    reports[Lab status and boundary]:::inprogress
+    reports[Lab status and boundary]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -54,7 +54,7 @@ graph TD
 |:-----|:-----|:-------|
 | `final_totals.md` | 📄 Leaf Task | ✅ Done |
 | `policy_layer.md` | 📄 Leaf Task | ✅ Done |
-| `reports/` | 📁 Directory | 🔄 In Progress |
+| `reports/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

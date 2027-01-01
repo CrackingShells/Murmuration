@@ -17,7 +17,7 @@ Every finding is fixed or answered with evidence.
 graph TD
     review_totals[Attack the totals]:::done
     review_reuse_and_cost[Read for reuse and cost]:::done
-    land[Land]:::inprogress
+    land[Land]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 |:-----|:-----|:-------|
 | `review_totals.md` | 📄 Leaf Task | ✅ Done |
 | `review_reuse_and_cost.md` | 📄 Leaf Task | ✅ Done |
-| `land/` | 📁 Directory | 🔄 In Progress |
+| `land/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

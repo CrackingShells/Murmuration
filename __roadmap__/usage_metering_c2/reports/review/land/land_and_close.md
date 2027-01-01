@@ -4,9 +4,9 @@
 **Pre-conditions**:
 - [x] Both reviews are closed
 **Success Gates**:
-- ⬜ `[run]` All automated checks of the campaign README pass on the branch's tip
-- ⬜ `[behavioral]` The live checks below have a result, or are named as not done
-- ⬜ `[static]` The hand-over note for release D is in the index; the pull request draft is in the shared notes folder
+- ✅ `[run]` All automated checks of the campaign README pass on the branch's tip
+- ✅ `[behavioral]` The live checks below have a result, or are named as not done
+- ✅ `[static]` The hand-over note for release D is in the index; the pull request draft is in the shared notes folder
 **References**: [R03 §6](../../../../../__reports__/usage_metering/03-design_release_c_v0.md) — the contract; [R04](../../../../../__reports__/usage_metering/04-knowledge_transfer_v0.md) — how C1 tested live
 
 ## Step 1: Update a running session
@@ -107,7 +107,7 @@ A first run takes 1.5 to 1.7 times as long and up to 9 times the memory; a later
 **Implementation Logic**:
 The hand-over note for release D, the index and R03 where it was wrong. The pull request draft tells users about the sessions that now show an unknown cost. No push.
 
-Result 4: pending
+Result 4: done. Hand-over note R05, index and R03 updated; the pull request draft is in the shared notes folder. All automated checks of the campaign README pass on macOS at `2f6fc52`, after which only the roadmap and the reports change: 21 cargo tests, goldens, vendor check, core check, the self-tests of the changed scripts in both plugins, both e2e scripts with the local build, commitizen. Not run: CI, and everything but `cargo test` on Windows. Nothing is pushed.
 **Deliverables**: `__reports__/usage_metering/`, the draft in the shared notes folder
 **Consistency Checks**: `uvx --from commitizen==4.19.2 cz check --rev-range origin/main..HEAD` (expected: PASS)
 **Commit**: `reports(usage_metering): hand over to release D`
