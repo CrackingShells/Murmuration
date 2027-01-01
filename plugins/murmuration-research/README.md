@@ -85,8 +85,8 @@ settings files still wait for your approval.
      `.claude/agents/`, so it does not list plugin agents.
 
    Then ask it to begin, for example: `Frame my question and plan the first wave.`
-3. Run `/lab-status` to see open puzzles, the state of every claim, and spend in USD per agent (a
-   lower bound while a session is open).
+3. Run `/lab-status` to see open puzzles, the state of every claim, and spend in USD per session
+   and per agent. A session shows Claude Code's final figure, or a live count of its transcripts.
 
 Explorers' findings reports go to `__reports__/wave-NN/<agent>/`. The `.ignore` block hides the
 hand-back copies and the `raw/`, `runs/` and `generated/` folders from Grep and colgrep (Glob still
@@ -130,6 +130,10 @@ A request that uses a kind of token with no rate has an unknown cost, not a cost
 limit acts only on the part of the spend that has a price, so behind another endpoint without a price
 file only the time limit stops an agent. A row that cannot be used is named in the agent's `end`
 record in `harness.jsonl`.
+
+`/lab-status` prices with the same files. A session from before this version with no final record of
+Claude Code's has no endpoint on record, so only a row with `"endpoint": "*"` prices it; without one
+its cost is shown as unknown.
 
 ## Tools by role
 

@@ -499,7 +499,7 @@ jobs:
           PY
           echo "::endgroup::"
           done
-      # the scripts' self-tests under a Windows code page, `\` paths, CRLF text mode and no fcntl, which only this row has; the lab_status one also compares its prices with those of the binary assembled above. install_binary's is POSIX-only (its stand-in binary is a shell script)
+      # the scripts' self-tests under a Windows code page, `\` paths, CRLF text mode and no fcntl, which only this row has; lab_status's runs the binary assembled above. install_binary's is POSIX-only (its stand-in binary is a shell script)
       - name: The script self-tests pass (Windows)
         if: ${{ runner.os == 'Windows' }}
         run: |
