@@ -16,8 +16,8 @@ One reader of Claude Code's files is left, and CI keeps it so.
 ## Status
 ```mermaid
 graph TD
-    lab_status_and_boundary[Lab status on the query and the boundary check]:::inprogress
-    review[Reviews]:::planned
+    lab_status_and_boundary[Lab status on the query and the boundary check]:::done
+    review[Reviews]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -28,8 +28,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `lab_status_and_boundary.md` | 📄 Leaf Task | 🔄 In Progress |
-| `review/` | 📁 Directory | ⬜ Planned |
+| `lab_status_and_boundary.md` | 📄 Leaf Task | ✅ Done |
+| `review/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

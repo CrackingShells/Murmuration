@@ -21,7 +21,7 @@ Third of the usage-metering releases, second half. 0.6.0 (C1) stores the tokens 
 - ⬜ `[behavioral]` `status` and the ledger show the same figures as 0.6.0
 - ⬜ `[behavioral]` An update from 0.5.0 to the published 0.6.0, and from 0.6.0 to this branch, leaves budgets and the git guard on, the second on macOS and on Windows
 - ⬜ `[run]` The budget hook is not slower than 0.6.0 by more than 20 % and more than 2 ms, on the main thread and on an agent; the times of `/lab-status`, first and later runs, are noted
-- ⬜ `[behavioral]` The boundary check was seen failing on an injected violation in Rust and in Python
+- ✅ `[behavioral]` The boundary check was seen failing on an injected violation in Rust and in Python
 - ⬜ `[static]` Both reviews are closed; the hand-over note for release D and a pull request draft exist. Nothing is pushed
 
 ## Gotchas

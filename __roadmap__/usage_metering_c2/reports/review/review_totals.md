@@ -2,7 +2,7 @@
 
 **Goal**: An independent count finds the sessions where the new figures are wrong.
 **Pre-conditions**:
-- [ ] `lab_status_and_boundary` is merged
+- [x] `lab_status_and_boundary` is merged
 **Success Gates**:
 - ⬜ `[behavioral]` Final and live totals equal an independent count, or each difference is explained
 - ⬜ `[static]` Every finding is fixed or answered with evidence

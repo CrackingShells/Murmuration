@@ -2,7 +2,7 @@
 
 **Goal**: The branch leaves no duplicate, no leftover and no repeated work.
 **Pre-conditions**:
-- [ ] `lab_status_and_boundary` is merged
+- [x] `lab_status_and_boundary` is merged
 **Success Gates**:
 - ⬜ `[static]` Every finding is fixed or answered with evidence
 **References**: [R03 §4 C2](../../../../__reports__/usage_metering/03-design_release_c_v0.md) — the contract
