@@ -29,7 +29,7 @@ Measured read-only on local sessions, Claude Code 2.1.345 to 2.1.358.
 | Requests per agent | At most 982 in the five largest transcripts |
 | Request times | In 410 transcripts, all 19,866 requests have a time and none is out of order. For all 282 coordinator messages, "requests before it" is the same by time and by position |
 | Late last request | 79 of 469 end records miss exactly one request, 74 of them the final `SubagentHandback` call: all under 2.1.321 and 2.1.325, none of 365 under 2.1.355 and 2.1.358. Confirmed live on 2.1.316: the host writes a line about 110 ms after its time stamp and does not wait for the stop hook, which reads first (9 of 9 text endings, 3 of 8 hand-backs). The reader drops nothing. 2.1.358 lost none of 9. Details in the C1 leaf `token_records`, step 1 |
-| Live count against final totals | 1.8% of USD missing over 134 sessions (28 December: 1.6%), median session 0.6%. Four sessions whose total starts over an hour before their transcript are left out, as settled: they cannot be covered, and get no special code |
+| Live count against final totals | 1.8% of USD missing over 134 sessions (28 December: 1.6%), median session 0.6%. Measured with recorded output counts only, on 2.1.347 and later, compaction log included. The released rule (the larger of the recorded count and characters / 1.3) gives 5.7% too much there, so a live figure is no lower bound; the table is in the C2 leaf `final_totals`, Result 4. Four sessions whose total starts over an hour before their transcript are left out, as settled: they cannot be covered, and get no special code |
 
 ## 3. Decisions
 
@@ -139,7 +139,7 @@ Measured read-only on the 900 latest local sessions, 2027-01-01: 673 have a fina
 
    A final record counts for the session it names, whichever file holds it. No local record has `hasUnknownModelCost` set, so what the host writes there is not known.
 3. **Final totals are never split among agents.** The agent table stays a live count, and the report says so.
-4. **What the boundary check forbids outside `metering/`:** the compaction log, `cost-state`, the host's usage field names, a table of prices. **What it allows:** an agent's `.meta.json` and transcript where they are read for a name, a brief or a number of steps (`handback`, `hook.rs`, `calls_of`), because that is not usage; prices a caller gives to the cost model; tests and recorded data. An exemption names the function, not the file.
+4. **What the boundary check forbids outside `metering/`:** the compaction log, `cost-state`, the host's usage field names, a table of prices. **What it allows:** an agent's `.meta.json` and transcript where they are read for a name, a brief or a number of steps (`handback`, `hook.rs`, `calls_of`), and the `cwd`, `sessionId` and `agent-setting` of a transcript where they find and name a session (`usage/sessions.rs`), because that is not usage; prices a caller gives to the cost model; tests and recorded data. An exemption names the function, not the file.
 5. **Policy order:** profile, global `policy`, global `plugins.<name>.policy`, local `policy`, local `plugins.<name>.policy`. A hook skips a broken file and goes on. A tool names the file and the error.
 
 Traps:
