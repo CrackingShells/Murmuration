@@ -5,7 +5,7 @@ use super::records::noted_endpoints;
 use super::resume::{Facts, Final};
 use super::{Kept, Prices, Sum};
 use crate::text::{self, Text};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// What a session cost.
@@ -23,8 +23,6 @@ pub(crate) struct Figure {
     pub(crate) usd_priced: f64,
     /// `usd` is Claude Code's own figure
     pub(crate) claude: bool,
-    /// the one endpoint on record for the whole session
-    pub(crate) endpoint: Option<String>,
     /// the time of its first request
     pub(crate) start: Option<f64>,
     /// the live count by thread (the index of `threads`) and model
@@ -40,30 +38,42 @@ fn noted_at(notes: &[(f64, Option<String>)], ends: &[f64], at: f64) -> Option<St
     note.and_then(|n| n.1.clone())
 }
 
-/// The figure of `session` from its `threads` (the requests of the main thread and of each agent, each once), what the transcripts say of sessions (`facts`), and the endpoints noted in `harness`.
-/// `whole` says that the threads hold every request of the session.
-pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harness: Option<&Path>, prices: &Prices, whole: bool) -> Figure {
-    let notes = harness.map(|h| noted_endpoints(h, id)).unwrap_or_default();
+/// The figure of `session` from its `threads` (the requests of the main thread and of each agent, each once), what the transcripts say of sessions (`facts`), and the endpoints noted in the `stores`.
+/// `whole` says that the threads hold every request of the session, `shared` that another session counts some that this one holds too.
+///
+/// A final record stands for the session only when it covers what is counted for it: no request of a transcript follows it, another session counts none of its requests, and it holds
+/// at least their input, cache read and cache write tokens. Output is left out, as a transcript gives an estimate of it; so are compaction calls, which only the host's log holds.
+pub(crate) fn figure<'a>(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, stores: impl Iterator<Item = &'a Path>, prices: &Prices, whole: bool, shared: bool) -> Figure {
+    let mut notes: Vec<_> = stores.flat_map(|harness| noted_endpoints(harness, id)).collect();
+    notes.sort_by(|a, b| a.0.total_cmp(&b.0));
     let last: Option<&Final> = facts.finals.iter().find(|f| text::eq(&f.session, id));
     let ends = last.map_or(&[][..], |f| &f.ends);
-    let mut endpoints: BTreeSet<Option<String>> = notes.iter().map(|n| n.1.clone()).collect();
-    let (mut live, mut start) = (Sum::default(), None::<f64>);
+    // an endpoint that cannot be told is taken for the public one
+    let elsewhere = |host: &Option<String>| host.as_ref().is_some_and(|h| h != PUBLIC);
+    let mut public = !notes.iter().any(|n| elsewhere(&n.1));
+    let (mut live, mut start, mut sent) = (Sum::default(), None::<f64>, Sum::default());
     let mut rows: BTreeMap<(usize, Text), Sum> = BTreeMap::new();
-    let mut later = false; // a request of a transcript follows the final record: a compaction call, from the log, says nothing of it
+    let mut later = false;
     for (thread, requests) in threads.iter_mut().enumerate() {
         for kept in requests.iter_mut().filter(|k| k.counts()) {
             if kept.req.endpoint.is_none() {
                 kept.req.endpoint = kept.req.ts.and_then(|t| noted_at(&notes, ends, t));
             }
-            endpoints.insert(kept.req.endpoint.clone());
+            public &= !elsewhere(&kept.req.endpoint);
             start = [start, kept.ts()].into_iter().flatten().reduce(f64::min);
-            later |= !kept.req.call && matches!((ends.last(), kept.ts()), (Some(end), Some(t)) if t > *end);
+            if !kept.req.call {
+                later |= matches!((ends.last(), kept.ts()), (Some(end), Some(t)) if t > *end);
+                sent.add(kept, prices);
+            }
             live.add(kept, prices);
             rows.entry((thread, kept.req.model.clone().unwrap_or_default())).or_default().add(kept, prices);
         }
     }
-    let last = last.filter(|_| !later);
-    let public = endpoints.iter().flatten().all(|host| host == PUBLIC);
+    let covers = |f: &&Final| {
+        let [input, _, cache_read, cache_write_5m, cache_write_1h] = f.tokens;
+        input >= sent.input && cache_read >= sent.cache_read && cache_write_5m + cache_write_1h >= sent.cache_write_5m + sent.cache_write_1h
+    };
+    let last = last.filter(|f| !later && !shared && covers(f));
     let claude = last.filter(|f| public && !f.unknown);
     let tokens = last.map_or_else(|| live.clone(), |f| {
         let [input, output, cache_read, cache_write_5m, cache_write_1h] = f.tokens;
@@ -75,7 +85,6 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
         usd_priced: claude.map_or_else(|| live.usd_priced(), |f| f.usd),
         claude: claude.is_some(),
         usd,
-        endpoint: (endpoints.len() == 1).then(|| endpoints.pop_first().flatten()).flatten(),
         start,
         rows: rows.into_iter().map(|((thread, model), sum)| (thread, model, sum)).collect(),
         tokens,

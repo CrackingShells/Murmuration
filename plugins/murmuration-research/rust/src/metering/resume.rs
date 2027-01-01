@@ -66,6 +66,10 @@ impl Facts {
         self.copied
     }
 
+    pub(crate) fn has_final(&self, session: &str) -> bool {
+        self.finals.iter().any(|f| text::eq(&f.session, session))
+    }
+
     /// Takes in a final record: of two of a session, the later one counts.
     pub(super) fn record(&mut self, mut new: Final) {
         if let Some(i) = self.finals.iter().position(|f| f.session == new.session) {

@@ -75,7 +75,7 @@ Updated on 2027-01-01 from the released 0.6.0 (`5beb988`). Section 8 gives the d
 
 | Part | Reuse | Change | Delete |
 |:--|:--|:--|:--|
-| Endpoint of the main thread | The budget hook, which already runs on the main thread at `PostToolBatch`; `endpoint()`; the first line of a record file (`records::create`) | The hook notes the main thread's endpoint once per session | nothing |
+| Endpoint of the main thread | The budget hook, which already runs on the main thread at `PostToolBatch`; `endpoint()`; the first line of a record file (`records::create`) | The hook notes the main thread's endpoint at the first tool batch of a session, and again when it changes | nothing |
 | Final totals | The host's `cost-state` record; `load_sessions`' rule that a copied record belongs to the session it names | Moves to Rust, with architecture 5.6, invariant 5 | nothing |
 | Main threads and other agents | `transcript.rs`, `resume.rs` and `records.rs` as they are; the once-per-request-id rule of `usage.rs` | `murmuration usage` answers for the sessions of some folders, read incrementally | nothing |
 | `lab_status.py` | Its report layout; `git_worktrees` and `lab_roots` | Reads `murmuration usage` through `ledger.query_usage`, which gains the new question | `PRICES`, `LONG_HAIKU`, `message_usd`, `merge_usage`, `parse_transcript`, `Cache`, `read_transcript`, `load_sessions`, `agent_label`, `prices_match_the_hook`; `find_sessions` and `first_cwd` if Rust finds the sessions |
@@ -127,7 +127,7 @@ Updated on 2027-01-01 from the released 0.6.0 (`5beb988`). Section 8 gives the d
 
 Measured read-only on the 900 latest local sessions, 2027-01-01: 673 have a final total and 227 have none. 230 have several final records, and the total never falls from one to the next. 17 files hold a final record copied from another session. In 10 sessions, requests follow the last final record. No final record names an endpoint.
 
-1. **Endpoint of a main thread: recorded from C2 on, never guessed before.** The hook notes it at the first tool batch of a session. An older session without a final total keeps an unknown endpoint, so it shows its tokens and an unknown cost, unless the user has a `*` row in `prices.json`. Today `/lab-status` prices those sessions at public prices. This visible change follows from "no fallback price" and belongs in the release notes.
+1. **Endpoint of a main thread: recorded from C2 on, never guessed before.** The hook notes it at the first tool batch of a session, and again when it changes, in the store of the folder the session is in then; a query reads the notes of the stores of all its folders. An older session without a final total keeps an unknown endpoint, so it shows its tokens and an unknown cost, unless the user has a `*` row in `prices.json`. Today `/lab-status` prices those sessions at public prices. This visible change follows from "no fallback price" and belongs in the release notes.
 2. **Which figure a session shows.**
 
    | Session | Tokens | USD |
@@ -135,13 +135,15 @@ Measured read-only on the 900 latest local sessions, 2027-01-01: 673 have a fina
    | Final, endpoint public or unknown | Final record | Claude Code's own figure, named as such |
    | Final, another endpoint on record | Final record | Live count at the prices of `prices.json`, else unknown. Claude Code's figure uses public prices there |
    | Final record with `hasUnknownModelCost` | Final record | As the row above: the host says that its figure is incomplete |
-   | No final record, or requests of a transcript after the last one | Live count, marked `live` | Live count, or unknown |
+   | No final record, or one that does not stand for the session | Live count, marked `live` | Live count, or unknown |
 
-   A compaction call alone leaves the final figure standing: only the requests of a transcript are looked at, not those of the compaction log. On the local data 13 sessions, 184 USD together by their final records, have one such call 5 s to 55 min after the record; whether their totals hold it is not known.
+   A final record stands only while it covers the transcript requests counted for its session: none of them is newer than the record, none of the session's requests is counted in another session (the record of a fork holds its parent's cost), and the record has at least their input, cache read and cache write tokens (a record can cover only a later run). A record above the transcript is normal and stands. Output is not compared, as a transcript gives an estimate of it. A compaction call of the log enters none of the three: on the local data 13 sessions, 184 USD together by their final records, have one 5 s to 55 min after the record; whether their totals hold it is not known.
+
+   Of sessions that share requests, the parent counts them: the one whose first prompt was queued first (a fork queues its own after all it copied), then the one with fewer records naming another session, then one with a final record.
 
    A final record counts for the session it names, whichever file holds it. No local record has `hasUnknownModelCost` set, so what the host writes there is not known.
 3. **Final totals are never split among agents.** The agent table stays a live count, and the report says so.
-4. **What the boundary check forbids outside `metering/`:** the compaction log, `cost-state`, the host's usage field names, a table of prices. **What it allows:** an agent's `.meta.json` and transcript where they are read for a name, a brief or a number of steps (`handback`, `hook.rs`, `calls_of`), and the `cwd`, `sessionId` and `agent-setting` of a transcript where they find and name a session (`usage/sessions.rs`), because that is not usage; prices a caller gives to the cost model; tests and recorded data. An exemption names the function, not the file.
+4. **What the boundary check forbids outside `metering/`:** the compaction log, `cost-state`, the host's usage field names, a table of prices. **What it allows:** an agent's `.meta.json` and transcript where they are read for a name, a brief or a number of steps (`handback`, `hook.rs`, `calls_of`), and the `cwd`, `sessionId`, `agent-setting` and time of the first `queue-operation` of a transcript where they find, name and order a session (`usage/sessions.rs`), because that is not usage; prices a caller gives to the cost model; tests and recorded data. An exemption names the function, not the file.
 5. **Policy order:** profile, global `policy`, global `plugins.<name>.policy`, local `policy`, local `plugins.<name>.policy`. A hook skips a broken file and goes on. A tool names the file and the error.
 
 Traps:

@@ -619,14 +619,6 @@ def git_worktrees(root):
     return [line[9:] for line in out.splitlines() if line.startswith("worktree ")]
 
 
-def lab_roots(root, trees=None):
-    """The lab's directory, its real path, and every git worktree of its repository (and their real paths); `trees` is `git_worktrees(root)` when the caller has it."""
-    roots = [os.path.abspath(root), os.path.realpath(root)]
-    for path in git_worktrees(root) if trees is None else trees:
-        roots += [path, os.path.realpath(path)]
-    return list(dict.fromkeys(roots))
-
-
 def table(rows):
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     lines = []
@@ -657,7 +649,8 @@ def report_spend(root):
     import ledger   # here and not at the top: the resume brief imports this module and needs no spend
     trees = git_worktrees(root)   # one call: git is a slow start here
     lab = os.path.abspath(root)
-    answer = ledger.query_usage(os.path.join(lab, "__statera__"), folders=lab_roots(root, trees))
+    roots = [real for path in [root] + trees for real in (os.path.abspath(path), os.path.realpath(path))]
+    answer = ledger.query_usage(os.path.join(lab, "__statera__"), folders=list(dict.fromkeys(roots)))
     out = ["## Spend (USD: Claude Code's own figure for a session's final total, else the transcripts priced)"]
     if "unavailable" in answer:
         return out + ["unavailable, so nothing is counted: the program that counts usage is missing, older than these scripts or does not run on this "
@@ -667,7 +660,7 @@ def report_spend(root):
                    "folder or below it were counted")
     out += ["! " + p for p in answer["price_problems"]]
     if answer["skipped_files"]:
-        out.append("! %d record file(s) of the store could not be read" % answer["skipped_files"])
+        out.append("! %d transcript(s) or record file(s) could not be read" % answer["skipped_files"])
     sessions, totals = answer["sessions"], answer["totals"]
     if not sessions:
         out.append("no transcripts found for %s (looked for sessions whose cwd is the lab or one of its git worktrees, "
@@ -714,7 +707,7 @@ def report_spend(root):
     out.append("")
     out += table(tab)
     out.append("`final`: Claude Code's own record of the session's tokens. It can hold calls that no transcript has, which a live count does not cover, "
-               "and a compaction after that record may be missing from it. `live`: counted from the transcripts; some output counts are estimates, "
+               "and a compaction after that record may be missing from it. It stands only while it covers the session's transcripts. `live`: counted from the transcripts; some output counts are estimates, "
                "so it can be above or below the real figure.")
     used = sorted({(p["source"], p["date"]) for s in sessions for p in s["prices"]})
     if used:
@@ -733,6 +726,7 @@ def report_spend(root):
     out += table(tab)
     if answer["copied_requests"]:
         out.append("{:,} copied request(s) (forked sessions, copied agent files) were counted once.".format(answer["copied_requests"]))
+    out.append("The sessions of a removed worktree are not listed.")
     out.append("Not counted: %s." % "; ".join(answer["not_counted"]))
     return out
 

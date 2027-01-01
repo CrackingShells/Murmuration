@@ -47,7 +47,7 @@ pub(crate) fn run(args: Vec<String>) -> Option<ExitCode> {
         }
     }
     let (what, work): (String, Box<dyn FnOnce() -> Result<String, String> + Send>) = match (transcript, store) {
-        (None, store) if !folders.is_empty() => (folders.join(", "), Box::new(move || sessions::of_folders(&folders, store.as_deref(), since.as_deref(), !read_only))),
+        (None, store) if !folders.is_empty() && since.is_none() => (folders.join(", "), Box::new(move || sessions::of_folders(&folders, store.as_deref(), !read_only))),
         (Some(file), None) if since.is_none() && !read_only && folders.is_empty() => (file.clone(), Box::new(move || of_transcript(&file))),
         (None, Some(dir)) => (dir.clone(), Box::new(move || of_store(&dir, since.as_deref(), !read_only))),
         _ => return None,
