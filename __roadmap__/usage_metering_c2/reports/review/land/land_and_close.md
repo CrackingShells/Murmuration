@@ -20,7 +20,22 @@ Result 1, 0.5.0 to the published 0.6.0: done on macOS, 2027-01-01 (Claude Code 2
 - An agent started under 0.5.0 and continued under 0.6.0 kept its limits and its spend; an independent count of its transcript gives the same input and cache tokens.
 - Not tested: the public marketplace, the `/plugin` screen, a second or restarted session, a stop by USD, a raise, Windows.
 
-Result 1: pending (0.6.0 to this branch)
+Result 1, 0.6.0 to this branch: done on macOS (Claude Code 2.1.316) and Windows (2.1.347), 2027-01-01, headless, haiku, both plugins, own plugin cache folder and local scope. No defect seen. 0.6.0 came from GitHub at tag `v0.6.0`; the branch is not pushed, so its side was a local package of `2f6fc52`, versioned 0.6.99, with a binary built from it on each system.
+
+| Check | macOS | Windows |
+|:--|:--|:--|
+| Budgets and git guard before the update, after it without a reload, after `/reload-plugins` | on | on |
+| Binary, by checksum | 0.6.0 until the first prompt after the reload, then new | the same |
+| Second session on the old folder, prompts in turn | budgets on in both; the old binary did not come back | not tested |
+| Agent started under 0.6.0 and continued | keeps limits and spend; input and cache tokens equal an independent count | the same, with a raise |
+| Endpoint of the main thread | one line per session and store; later batches add none | the same |
+| Global policy below the project's, `policy_show` names the file | yes, by direct calls with an isolated home | the same |
+| `/lab-status` lists the session and its basis | yes | yes |
+| `cargo test` | 21 passed | 21 passed |
+
+- User settings and plugin lists are unchanged by checksum. `~/.claude.json` gained use counters: `skillUsage` for the lab-status skill on macOS, two `pluginUsage` keys of the test marketplace on Windows. They were left there.
+- On Windows `murmuration usage --folder`, called by hand, finds no session when the path is spelled otherwise than Claude Code spelled it (lower-case drive, 8.3 short name, trailing backslash). `/lab-status` passes real paths and found the session in the three spellings tried.
+- Not tested: the public marketplace, a GitHub source for the new version, the `/plugin` screen, a restarted session, a stop by USD, the global policy inside a live session.
 **Deliverables**: this file
 **Consistency Checks**: `! grep -q '^Result 1: pending' __roadmap__/usage_metering_c2/reports/review/land/land_and_close.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c2): record the live updates`
