@@ -55,8 +55,8 @@ def rec_queued(text, t):   # a message to a worker that is still running: an att
     return json.dumps({"type": "attachment", "timestamp": iso(t), "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": "coordinator"}}}) + "\n"
 
 
-def rec_asst(rid, out, cr=0, cw=0, model="claude-sonnet-5-5", inp=2, chars=0):
-    return json.dumps({"type": "assistant", "requestId": rid, "message": {"id": "m" + rid, "model": model, "content": [{"type": "text", "text": "x" * chars}],
+def rec_asst(rid, out, cr=0, cw=0, model="claude-sonnet-5-5", inp=2, chars=0, stop=None):   # `stop`: the reply's `stop_reason`, which a finished one has
+    return json.dumps({"type": "assistant", "requestId": rid, "message": {"id": "m" + rid, "model": model, "content": [{"type": "text", "text": "x" * chars}], **({"stop_reason": stop} if stop else {}),
                                                                            "usage": dict(input_tokens=inp, output_tokens=out, cache_read_input_tokens=cr, cache_creation_input_tokens=cw)}}) + "\n"
 
 
@@ -256,6 +256,18 @@ def build():
               step("budget", dict(worker("d0", "murmuration:explorer"), hook_event_name="SubagentStart"), 10.0),   # a resumed start: no note
               step("budget", dict(worker("d1", "murmuration:author"), hook_event_name="SubagentStop"), 11.0)]
     out["budget"]["role_defaults_v1"] = lab({}, steps)
+
+    # a finished reply (it has a stop reason) is charged its recorded count, an unfinished one the larger of that and its characters / 1.3; output at USD 1000 per million, so that few characters are much money
+    # of USD 1.00: the unfinished reply is 0.55 by its characters (0.01 recorded), the finished one 0.01 recorded (0.50 by its characters): the note at a half, and no more
+    # catches: a finished reply charged by its characters (over budget); an unfinished one charged its count alone (no note); an estimate recorded for a finished reply
+    fa = worker("f1", "murmuration:author")
+    start = rec_user("Your name is author-w09-4.\nBudget: USD 1.00\nTime: min 100\n")
+    dear_out = json.dumps({"prices": [dict(endpoint="api.anthropic.com", model="claude-sonnet-5-5", input=2, output=1000, cache_read=0.2, cache_write_5m=2.5, cache_write_1h=4)]})
+    said = start + rec_asst("u", 10, chars=715) + rec_asst("f", 10, chars=650, stop="end_turn")
+    steps = [step("budget", dict(fa, hook_event_name="SubagentStart"), 0.0, {TX % "f1": start, ".murmuration/prices.json": dear_out}),
+             step("budget", dict(fa, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 1.0, {TX % "f1": said}),
+             step("budget", dict(fa, hook_event_name="SubagentStop"), 2.0)]
+    out["budget"]["finished_reply_at_its_count_v1"] = dict(lab({}, steps), records=True)
 
     # a coordinator raise of the budget and of the time; a brief below the floor; a dispatch answered before the start (bind), by id and by type
     # catches: a raise ignored, or not given whole to an agent over its budget; no warning below the floor; an old dispatch claimed by a later agent

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Format of the saved resume point.
-const SCAN_FORMAT: i64 = 4;
+const SCAN_FORMAT: i64 = 5;
 /// The last requests stay open (whole, with a hash of each content block): a streamed request spans a few records; a later record of a closed one means a cold read.
 pub(super) const SCAN_KEEP: usize = 8;
 
@@ -241,6 +241,7 @@ fn entry((k, q): &(Option<Text>, Req)) -> Value {
         ("fast", Value::Bool(q.fast)),
         ("blocks", Value::Arr(blocks.into_iter().map(vi).collect())),
         ("chars", vi(q.chars)),
+        ("finished", Value::Bool(q.finished)),
         ("in", vi(q.inp)),
         ("out", vi(q.out)),
         ("cr", vi(q.cr)),
@@ -343,8 +344,10 @@ impl Files {
 }
 
 fn row_of(hash: u64, r: &Req, model: u64, endpoint: u64) -> [u8; ROW] {
+    // characters serve the estimate only: a finished request is stored without them, which reads back as charged its count
+    let chars = if r.finished { 0 } else { r.chars };
     // CAST: the counts were read as i64, the numbers of a table are far below 2^31
-    let words = [hash, r.ts.map_or(NO_TIME, f64::to_bits), r.inp as u64, r.out as u64, r.cr as u64, r.cw as u64, r.cw5 as u64, r.cw1 as u64, r.chars as u64, model | endpoint << 32 | u64::from(r.fast) << 63];
+    let words = [hash, r.ts.map_or(NO_TIME, f64::to_bits), r.inp as u64, r.out as u64, r.cr as u64, r.cw as u64, r.cw5 as u64, r.cw1 as u64, chars as u64, model | endpoint << 32 | u64::from(r.fast) << 63];
     let mut row = [0u8; ROW];
     for (to, word) in row.chunks_mut(8).zip(words) {
         to.copy_from_slice(&word.to_le_bytes());
@@ -436,13 +439,14 @@ fn entries(v: Option<&Value>) -> Option<Vec<(Option<Text>, Req)>> {
         let Some(Value::Arr(hashes)) = e.get("blocks") else { return None };
         let blocks: HashSet<u64> = hashes.iter().map(|h| num_u64(Some(h))).collect::<Option<_>>()?;
         let Some(Value::Bool(fast)) = e.get("fast") else { return None };
+        let Some(Value::Bool(finished)) = e.get("finished") else { return None };
         let written = match e.get("written") {
             Some(Value::Null) => None,
             v => Some(u32::try_from(int_in(v, 0, i128::from(u32::MAX))?).ok()?),
         };
         let endpoint = opt_t(e.get("endpoint"))?.map(|h| text::string(&h));
         let chars = usize::try_from(num_u64(e.get("chars"))?).ok()?;
-        let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)?, call: false };
+        let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, finished: *finished, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)?, call: false };
         out.push((key, req));
     }
     Some(out)

@@ -42,7 +42,7 @@ fn noted_at(notes: &[(f64, Option<String>)], ends: &[f64], at: f64) -> Option<St
 /// `whole` says that the threads hold every request of the session, `shared` that another session counts some that this one holds too.
 ///
 /// A final record stands for the session only when it covers what is counted for it: no request of a transcript follows it, another session counts none of its requests, and it holds
-/// at least their input, cache read and cache write tokens. Output is left out, as a transcript gives an estimate of it; so are compaction calls, which only the host's log holds.
+/// at least their input, cache read and cache write tokens. Output is left out, as a transcript may give only an estimate of it; so are compaction calls, which only the host's log holds.
 pub(crate) fn figure<'a>(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, stores: impl Iterator<Item = &'a Path>, prices: &Prices, whole: bool, shared: bool) -> Figure {
     let mut notes: Vec<_> = stores.flat_map(|harness| noted_endpoints(harness, id)).collect();
     notes.sort_by(|a, b| a.0.total_cmp(&b.0));

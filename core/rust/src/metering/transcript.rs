@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 
-/// The output estimate: characters of content per token.
+/// The output estimate of an unfinished reply: characters of content per token.
 pub(super) const CHARS_PER_TOKEN: f64 = 1.3;
 
 #[derive(Default)]
@@ -30,6 +30,8 @@ pub(super) struct Req {
     pub(super) cw1: i128,
     /// characters of the content blocks
     pub(super) chars: usize,
+    /// a record of it says why the reply stopped: its output count is the final one
+    pub(super) finished: bool,
     /// crc32 of the record line written for it, once one is
     pub(super) written: Option<u32>,
     /// a compaction call, known from the log and not from the transcript
@@ -138,14 +140,14 @@ pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: O
     skipped
 }
 
-/// The output tokens the content amounts to.
-pub(super) fn estimate(r: &Req) -> i128 {
-    (r.chars as f64 / CHARS_PER_TOKEN) as i128
+/// The output tokens the content of an unfinished reply amounts to; nothing for a finished one.
+pub(super) fn estimate(r: &Req) -> Option<i128> {
+    (!r.finished).then(|| (r.chars as f64 / CHARS_PER_TOKEN) as i128)
 }
 
-/// The output tokens charged: the recorded count, or the estimate from the content when that is larger (a transcript can record a stream's first count only).
+/// The output tokens charged: the recorded count, or, for an unfinished reply, the estimate when that is larger (a transcript can record a stream's first count only).
 pub(super) fn charged_output(r: &Req) -> i128 {
-    r.out.max(estimate(r))
+    estimate(r).map_or(r.out, |n| r.out.max(n))
 }
 
 /// A record's time in seconds since the epoch: `Ok(None)` when it has none, `Err` when it cannot be read.
@@ -500,6 +502,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                 _ => {}
             }
             old.fast = old.fast || now.fast;
+            old.finished |= matches!(msg.and_then(|m| m.get("stop_reason")), Some(Value::Str(_)));
             let keep = old.model.as_ref().is_some_and(|m| !m.is_empty() && !text::eq(m, "<synthetic>"));
             if !keep {
                 old.model = model;
@@ -722,8 +725,8 @@ mod tests {
             let upto = if stop { turns.len() } else { turns.len().saturating_sub(SCAN_KEEP) };
             for (key, r) in turns.iter().take(upto).chain(&compacted()) {
                 let rec = got.get(&id(key)).unwrap_or_else(|| panic!("{label}: {} is not recorded", id(key)));
-                for (name, n) in [("input", r.inp), ("output", r.out), ("output_estimate", estimate(r)), ("cache_read", r.cr)] {
-                    assert_eq!(shown(rec.get(name)), n.to_string(), "{label}: {name} of {}", id(key));
+                for (name, n) in [("input", Some(r.inp)), ("output", Some(r.out)), ("output_estimate", estimate(r)), ("cache_read", Some(r.cr))] {
+                    assert_eq!(shown(rec.get(name)), n.map_or_else(|| "null".to_string(), |n| n.to_string()), "{label}: {name} of {}", id(key));
                 }
             }
         };
@@ -772,6 +775,20 @@ mod tests {
         append(&coord("Budget: USD 9").replace("\"coordinator\"", "\"task-notification\""));
         let got = call("second half of the request");
         assert_eq!(got.picked.len(), 1);
+        // a finished reply is charged its recorded count, however long it is: one line of it says it is finished, and that outlasts the read that saw it, in the open requests and in `.rows`
+        let charged = || charged_output(&requests(&fp, None).unwrap().iter().find(|(k, _)| id(k) == "\"f\"").unwrap().1);
+        append(&asst("f", 10, 2600));
+        call("a reply still streaming");
+        assert!(charged() > 500, "{}", charged());
+        append(&asst("f", 500, 2600).replace("\"usage\"", "\"stop_reason\": \"end_turn\", \"usage\""));
+        call("the reply finished");
+        call("finished, read again");
+        append(&asst("f", 500, 2600));
+        call("a later line without a stop reason");
+        assert_eq!(charged(), 500);
+        (0..=SCAN_KEEP).for_each(|i| append(&asst(&format!("g{i}"), 4, 0)));
+        call("the finished reply closes");
+        call("closed and read again");
         let one = asst("q203", 3, 0);
         append(&one);
         let (read, size, _) = next();

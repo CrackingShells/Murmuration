@@ -108,7 +108,7 @@ fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
         ("cache_write_1h", int(r.cw1)),
         ("cache_write_unsplit", if unsplit > 0 { int(unsplit) } else { Value::Null }),
         ("output", int(r.out)),
-        ("output_estimate", int(estimate(r))),
+        ("output_estimate", estimate(r).map_or(Value::Null, int)),
         ("speed", opt(r.fast.then(|| text("fast")))),
     ])
 }

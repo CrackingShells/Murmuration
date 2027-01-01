@@ -195,7 +195,7 @@ fn plain_host(host: &str, v6: bool) -> bool {
 pub(crate) struct Sum {
     pub(crate) requests: i64,
     pub(crate) input: i128,
-    /// the output tokens charged, not the recorded count: for each request the larger of that count and the estimate from its content
+    /// the output tokens charged: for a finished reply its recorded count, for any other the larger of that count and the estimate from its content
     pub(crate) output: i128,
     pub(crate) cache_read: i128,
     /// with the cache writes of unsaid duration
