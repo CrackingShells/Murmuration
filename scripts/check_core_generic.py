@@ -104,15 +104,18 @@ def block_end(lines, start):
     return len(lines) - 1
 
 
+def rust_tests(lines):
+    """The (first, last) lines of what is under `#[cfg(test)]`: a module, which ends its file, or the one item that follows."""
+    return [(i + 1, len(lines) if re.match(r"\s*mod\b", lines[i + 1]) else block_end(lines, i + 1) + 1) for i, line in enumerate(lines) if re.match(r"\s*#\[cfg\(test\)\]", line)]
+
+
 def allowed_rust(text):
-    lines, out = text.split("\n"), []
+    lines = text.split("\n")
+    out = rust_tests(lines)
     names = "|".join(re.escape(n) for n in {f for fs in BEHAVIOURS.values() for f in fs})
     for i, line in enumerate(lines):
-        if re.match(r"\s*#\[cfg\(test\)\]", line) or re.match(r"\s*(?:pub(?:\([a-z]+\))? )?(?:const|static) %s\w*\b" % FALLBACK_RS, line) or re.match(r"\s*(?:pub(?:\([a-z]+\))? )?fn (?:%s)\b" % names, line):
-            if re.match(r"\s*#\[cfg\(test\)\]", line):
-                out.append((i + 1, len(lines)))   # the test module ends the file
-            else:
-                out.append((i + 1, block_end(lines, i) + 1))
+        if re.match(r"\s*(?:pub(?:\([a-z]+\))? )?(?:const|static) %s\w*\b" % FALLBACK_RS, line) or re.match(r"\s*(?:pub(?:\([a-z]+\))? )?fn (?:%s)\b" % names, line):
+            out.append((i + 1, block_end(lines, i) + 1))
     return out
 
 
@@ -133,8 +136,7 @@ def boundary_regions(name, text):
     """The (first, last) lines of the tests of a file, which may read usage and hold prices."""
     if name.endswith(".py"):
         return python_functions(text, is_test)
-    lines = text.split("\n")
-    return [(i + 1, len(lines)) for i, line in enumerate(lines) if re.match(r"\s*#\[cfg\(test\)\]", line)]
+    return rust_tests(text.split("\n"))
 
 
 def function_regions(name, text, function):
@@ -228,11 +230,11 @@ def selftest():
         names = research_roles(tmp)
         assert "explorer2" in names and "scout" not in names, names
     # the metering boundary: a violation in Rust and one in Python, tests and the module left alone, an exemption by function that may not go stale
-    rs = ('fn read(v: &Value) -> u64 {\n    v.get("input_tokens")\n}\n#[cfg(test)]\nmod tests {\n    const S: &str = "cost-state";\n}\n')
+    rs = ('#[cfg(test)]\nuse std::path::Path;\nfn read(v: &Value) -> u64 {\n    v.get("input_tokens")\n}\n#[cfg(test)]\nmod tests {\n    const S: &str = "cost-state";\n}\n')
     py = ('PRICES = {"claude-sonnet-5-5": (2.0, 10.0)}\ndef selftest():\n    a = "cost-state"\ndef named():\n    return "model-calls"\n')
-    sources = {"core/rust/src/a.rs": rs, "core/rust/src/metering/a.rs": rs.split("#")[0], "core/python/a.py": py}
+    sources = {"core/rust/src/a.rs": rs, "core/rust/src/metering/a.rs": rs, "core/python/a.py": py}
     got = [(n, line, k) for n, line, k, _ in boundary(sources, {})]
-    assert got == [("core/python/a.py", 1, "table of prices"), ("core/python/a.py", 5, "compaction log"), ("core/rust/src/a.rs", 2, "usage field of the host")], got
+    assert got == [("core/python/a.py", 1, "table of prices"), ("core/python/a.py", 5, "compaction log"), ("core/rust/src/a.rs", 4, "usage field of the host")], got
     got = [(n, line, k) for n, line, k, _ in boundary(sources, {("core/python/a.py", "named"): "", ("core/rust/src/a.rs", "read"): ""})]
     assert got == [("core/python/a.py", 1, "table of prices")], got
     got = [(n, line, k) for n, line, k, _ in boundary({"core/python/a.py": "def named():\n    return 1\n"}, {("core/python/a.py", "named"): "", ("core/python/gone.py", "f"): ""})]
