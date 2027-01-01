@@ -88,8 +88,8 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.py" review leaf-alpha __opifici
 
 ## Hand-off
 
-`lead.continuity` selects hand-off or compaction; the project may override it, and `lead.handoff_at`,
-in `.murmuration/policy.json`. In `compact` mode the host compacts the session, and the SessionStart
+`lead.continuity` selects hand-off or compaction; the project's `.murmuration/policy.json`, or the user's
+`~/.config/murmuration/policy.json` below it, may override it and `lead.handoff_at`. In `compact` mode the host compacts the session, and the SessionStart
 `compact` brief reloads the open leaves, open reviews, the registry and the pointers of the latest hand-off note. In `handoff` mode, when the budget
 hook's notice arrives, read `references/handoff.md` and follow it: it writes the note, prints the start
 command and stops your dispatching.

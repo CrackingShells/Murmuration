@@ -1,6 +1,6 @@
 ---
 name: murmuration-guide
-description: Explains how a Murmuration plugin's parts work together: which steps go through an MCP tool and which few are scripts, which MCP tools to combine for a purpose (check the numbers in force, compare plans, predict a level, see who spent what, score a level), what each file in the plugin's store records, how to read a cost drift notice, and how to override a policy value for one project. Use it when a person or an agent asks what a Murmuration file or notice means, how much a level cost or will cost, why a budget note or a hand-off notice appeared, or how to change λ, the hand-off point, the reviewer rule or the cost model, even if they do not say "Murmuration".
+description: Explains how a Murmuration plugin's parts work together: which steps go through an MCP tool and which few are scripts, which MCP tools to combine for a purpose (check the numbers in force, compare plans, predict a level, see who spent what, score a level), what each file in the plugin's store records, how to read a cost drift notice, and how to override a policy value. Use it when a person or an agent asks what a Murmuration file or notice means, how much a level cost or will cost, why a budget note or a hand-off notice appeared, or how to change λ, the hand-off point, the reviewer rule or the cost model, even if they do not say "Murmuration".
 ---
 
 # Murmuration guide
@@ -99,7 +99,7 @@ item under `filed` or `errors`.
 
 ## The records
 
-Everything is under the plugin's store folder, `<store>` below the lab root that `status` returns (`lab_root`), except the override.
+Everything is under the plugin's store folder, `<store>` below the lab root that `status` returns (`lab_root`), except the policy and price files.
 
 | File | Written by | One line or file is |
 |---|---|---|
@@ -110,10 +110,10 @@ Everything is under the plugin's store folder, `<store>` below the lab root that
 | `leaves.jsonl` | `/leaf` (murmuration-software only) | a leaf's worktree, branch and target dir when created (`new`) and removed (`done`) |
 | `handoffs/` | the lead, through `handoff.py` (murmuration-software only) | one hand-off note per fresh lead session |
 | `.harness/` | the budget hook | per-agent state and locks. Internal, git-ignored; do not edit |
-| `.murmuration/policy.json` (project root) | you | the policy override (below) |
+| `.murmuration/policy.json` (project root), `~/.config/murmuration/policy.json` | you | policy overrides (below) |
 | `.murmuration/prices.json` (project root), `~/.config/murmuration/prices.json` | you | prices of models the hook cannot price itself (format: the plugin's README) |
 
-Nothing here is edited by hand except the override and the price file. A wrong record is corrected by a new record, not
+Nothing here is edited by hand except the policy and price files. A wrong record is corrected by a new record, not
 by rewriting a line. A hook denies an agent's write, append, truncation, move or delete of a `.jsonl` here, of
 `handbacks/` and of `.harness/` (a `Bash` command that names one, or a `Write` or `Edit` of one) and logs the deny
 (`guard: "records"`); reading them is allowed. It reads command text and is no sandbox: a program kept in a
@@ -138,7 +138,8 @@ with no attribution.
 
 ## Overriding a policy value
 
-Create `.murmuration/policy.json` at the project root. An entry replaces the plugin's whole entry and
+Create `.murmuration/policy.json` at the project root for one project, or `~/.config/murmuration/policy.json`
+(below `%USERPROFILE%` on Windows) for all your projects; both have the same format. An entry replaces the plugin's whole entry and
 must carry a `source`: a citation: where the value comes from, with a date.
 
 ```json
@@ -152,9 +153,11 @@ must carry a `source`: a citation: where the value comes from, with a date.
 }
 ```
 
-The order is: the plugin's profile, then the top-level `policy`, then `plugins.<name>.policy`. Call
-`policy_show` afterwards: it lists every value with its source and marks the overridden ones. A
-malformed file is an error, not a silent fallback.
+The order is: the plugin's profile, then your user file, then the project's, and in each file the top-level
+`policy`, then `plugins.<name>.policy`; a later entry wins, and `calibrated_as` is merged role by role. Call
+`policy_show` afterwards: it lists every value with its source and the file that set it, and marks the
+overridden ones. To a tool a malformed file is an error that names it; a hook skips that file and applies
+the others.
 
 Keys: `lambda`, `reviewers.per_leaf`, `reviewers.on_tie`, `lead.continuity` (`handoff` or `compact`),
 `lead.handoff_at`, `worker.turn_limit`, `restart_overhead_K`, `compaction_floor`, `price_ratios`,

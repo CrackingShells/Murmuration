@@ -38,9 +38,10 @@ In the project's root folder:
    own words; it reads the `build-loop` skill, designs, writes the roadmap and dispatches.
 3. Records go to `__opificium__/`: `agents.jsonl` (every agent started), `leaves.jsonl` (worktrees),
    `harness.jsonl` (budget notes, hand-offs, restarts), `handoffs/` (the lead's notes) and the prediction ledger.
-4. To change a policy value (λ, the hand-off size, `lead.continuity`, a role's calibration) for this
-   project only, put it in `.murmuration/policy.json`; the `policy_show` MCP tool lists every value, its
-   source and whether the project overrides it.
+4. To change a policy value (λ, the hand-off size, `lead.continuity`, a role's calibration), put it in
+   `.murmuration/policy.json` for this project, or in `~/.config/murmuration/policy.json` for all your
+   projects (the project's wins); the `policy_show` MCP tool lists every value, its source, the file that
+   set it and whether a policy file overrides it.
 
 ## Roles
 
@@ -128,7 +129,7 @@ prompt-cache model. It was fitted on the recorded sessions of two multi-agent ca
 software and one research. On held-out sessions its cache reads match within 0.2%. The break-evens
 behind λ come from a simulated model, not from live runs. The restart overhead K has not been measured:
 `profile.json` holds a bracket from a probe. Every value can be overridden for a project in
-`.murmuration/policy.json`, and the ledger reports a drift notice when a level's actual spend leaves its
+`.murmuration/policy.json`, or for all projects in `~/.config/murmuration/policy.json`, and the ledger reports a drift notice when a level's actual spend leaves its
 predicted interval.
 
 Licence: AGPL-3.0-only.

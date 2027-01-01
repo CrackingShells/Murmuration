@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://murmuration.local/profile.schema.json",
   "title": "Murmuration plugin profile",
-  "description": "What differs between plugins of the family: names, roles and a sourced policy block. A project override (.murmuration/policy.json) is the Override def.",
+  "description": "What differs between plugins of the family: names, roles and a sourced policy block. A policy file (~/.config/murmuration/policy.json, or a project's .murmuration/policy.json) is the Override def.",
   "type": "object",
   "required": ["name", "prefix", "marker", "store", "scratch", "roles", "other_role", "resume_brief", "policy"],
   "additionalProperties": false,
@@ -63,7 +63,7 @@
     },
     "SourcedRoleMap": {
       "type": "object",
-      "description": "Which calibration role (a calibration agent type in the cost model) predicts each plugin role, labelled measured or unmeasured, with a source per role. A project override merges role by role.",
+      "description": "Which calibration role (a calibration agent type in the cost model) predicts each plugin role, labelled measured or unmeasured, with a source per role. A policy file merges role by role.",
       "required": ["value", "source"],
       "additionalProperties": false,
       "properties": {

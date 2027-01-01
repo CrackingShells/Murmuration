@@ -48,7 +48,7 @@
   "scripts/mcp_tools/registry_list.py": "bcf7c4a6c308aba2d1e39085e4e69a4a942886d3e25274026c3d32a9b1fb9c88",
   "scripts/mcp_tools/status.py": "593fb9dfccae179bfb8e07e5d9f3c2cca1a995c0f590209c4957059183d3d903",
   "scripts/profile.py": "fa3dc1e618cdc1b50e902da0a381c55937271f94654884cfa520571d44a2b534",
-  "scripts/profile.schema.json": "29271257732e666dc7c89c3fe1e56641ab453a3d32cde39d50a9ab9572513ff0",
+  "scripts/profile.schema.json": "9cad407609d3a7d142f24bb2b9feeb5dea86c7f8461a3b41a15400095aed532d",
   "scripts/record_guard.py": "bc1905f27aed8d4c878d74755f017f1f63df9b0eee8f447454aae369fa317b34",
   "scripts/registry.py": "49e4f1fc913a62ece0923a2eda4aa5f3111dc72eca4c259177b5e7025711c892",
   "scripts/report_check.py": "a85a9d9e3d4a86d2ad8e5268c143353b62a739584f3d1c95c20636b11543ba13",
@@ -57,6 +57,6 @@
   "scripts/user_words.py": "285c62cba4c2778b824ba77f9d8446c070ac5ed70cc3dab1df3cf4369f4ae28c",
   "scripts/verdict.py": "dc598767263b9a26db085c18fb57d8760a6e832c66f3ce5c589f623eea51ba20",
   "skills/brief-contract/SKILL.md": "9724f96b996e110628be87bf26665fb01b95a6d73c8a22756a5d2f626043be01",
-  "skills/murmuration-guide/SKILL.md": "8676000b9f59d58c91e67fb6761e3590d065b0f042d5d7e3c40711dfbd6b9fcb"
+  "skills/murmuration-guide/SKILL.md": "e2fe3d6326d87088890dd8905511f9c9573a364725a2b940a389e1a60c39f00d"
  }
 }

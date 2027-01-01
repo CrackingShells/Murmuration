@@ -161,7 +161,7 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent murmuration-research:re
 
 ## MCP server
 
-The plugin ships an MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration-research`. Its tools: `status` (tokens and cost per agent, a cost that is not wholly known being null; the last prediction against its actuals, the policy keys the project overrides), `policy_show` (the merged policy with sources), `registry_list` (the agents started, with their leaf), `cost_predict` (the cost model's prediction for a topology), and `ledger_predict` and `ledger_close` (record a wave's prediction, then close it on the actual tokens and spend). The two ledger tools append to the prediction ledger; the others write nothing, and the hooks stay the only thing that pushes notices. Which tool serves which purpose, and why a few steps are slash commands, is in the `murmuration-guide` skill.
+The plugin ships an MCP server (`scripts/mcp_server.py`, Python standard library, stdio) named `murmuration-research`. Its tools: `status` (tokens and cost per agent, a cost that is not wholly known being null; the last prediction against its actuals, the policy keys a policy file overrides), `policy_show` (the merged policy, with the source and the file of each value), `registry_list` (the agents started, with their leaf), `cost_predict` (the cost model's prediction for a topology), and `ledger_predict` and `ledger_close` (record a wave's prediction, then close it on the actual tokens and spend). The two ledger tools append to the prediction ledger; the others write nothing, and the hooks stay the only thing that pushes notices. Which tool serves which purpose, and why a few steps are slash commands, is in the `murmuration-guide` skill.
 
 Each host reads its own file, and the two files differ on purpose:
 
@@ -180,7 +180,7 @@ prompt-cache model. It was fitted on the recorded sessions of two multi-agent ca
 software and one research. On held-out sessions its cache reads match within 0.2%. The break-evens
 behind λ come from a simulated model, not from live runs. The restart overhead K has not been measured:
 `profile.json` holds a bracket from a probe. Every value can be overridden for a project in
-`.murmuration/policy.json`, and the ledger reports a drift notice when a level's actual spend leaves its
+`.murmuration/policy.json`, or for all projects in `~/.config/murmuration/policy.json`, and the ledger reports a drift notice when a level's actual spend leaves its
 predicted interval.
 
 ## Update
