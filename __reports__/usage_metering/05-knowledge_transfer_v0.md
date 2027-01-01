@@ -50,6 +50,12 @@ The design note is corrected in each case.
 
 **Forks.** The parent of a fork is found by the time of its first queued prompt. Newer hosts write a `requestSessionId`, which may be a better sign; it was seen and not studied.
 
+**Endpoint not on record: assume public prices** (Eliott, 2027-01-01). Today only a `*` row prices such a request. On 3343 local sessions, 380 have an unknown cost for this reason or for a model without a price. At public prices they come to about 2,600 USD, 18 % of the total that can be priced, and every USD cell of the agent table is `unknown`. Release D does this together with the price download:
+
+- A request whose endpoint was never recorded takes the public price, and the report marks it as assumed. This replaces "past sessions stay unknown" in section 5.2 of the [architecture](00-architecture_v1.md) and decision 1 in section 8 of the [C2 design](03-design_release_c_v0.md).
+- The download does not do this by itself: in the lookup order of section 4, public prices hold for known public endpoints only.
+- Unchanged: a request on record at another endpoint, without a price for it, has an unknown cost. So has a model without a public price. Of the 380 sessions, 318 use at least one model that the shipped table lacks, mostly older ones, which the downloaded price file may cover.
+
 ## Open question: how to count the output tokens of a reply
 
 For each reply, Claude Code writes the number of output tokens in the transcript. That number can be too low, because Claude Code sometimes saves it while the reply is still being written. So the hook also makes its own estimate from the length of the text, one token per 1.3 characters, and charges the larger of the two numbers.
