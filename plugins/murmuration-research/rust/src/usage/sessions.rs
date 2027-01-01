@@ -425,6 +425,8 @@ mod tests {
         let log = |sid: &str| project.join(sid).join("subagents").join("model-calls").join("calls.jsonl.record");
         put(log("ended"), &[call("ended", "k", "model-calls", 100), call("ended", "l", "x1", 1000)].concat());
         put(log("fork"), &call("ended", "k", "model-calls", 100));
+        // and one logged after the total of its session, which stands
+        put(log("ended"), &call("ended", "late", "model-calls", 2).map(|l| l.replace("10:02", "10:09")));
         // another worktree, and a lab below one: each session's endpoint and budgeted agents are on record in the store the hook wrote for it
         let trees = [("away", tree.clone(), tree.clone(), 11, 60), ("nested", tree.join("sub").join("deeper"), tree.join("sub"), 12, 70)];
         for (sid, cwd, home, min, input) in &trees {
@@ -465,12 +467,17 @@ mod tests {
             "away final usd=67.0 prices input=61 writes=7/4/3",
             "nested final usd=70.0 prices input=71 writes=7/4/3",
         ]);
-        assert_eq!(first.1, ["main thread 391", "subagent x1 1005", "subagent y 4", "subagent z1 7"]);
+        assert_eq!(first.1, ["main thread 393", "subagent x1 1005", "subagent y 4", "subagent z1 7"]);
         assert_eq!((first.2.as_str(), first.3.as_str()), ("3", "28/null/null"));
         // a second query reads on from where the first stopped, and the totals it read stand
         assert_eq!(summary(), first);
+        // the main thread's calls gone from the log, and its resume point: the records alone still say which requests are calls
+        std::fs::remove_file(log("ended")).unwrap();
+        put(log("ended"), &call("ended", "l", "x1", 1000));
+        std::fs::remove_file(store.join(HARNESS).join("usage").join("ended").join("unlisted").join("main.resume")).unwrap();
+        assert_eq!(summary(), first);
         put(main("ended"), &[line("ended", "i", 10, 2)]);
-        assert_eq!(summary().0[0], "ended live usd=1127.0 prices input=1127 writes=0/0/0");
+        assert_eq!(summary().0[0], "ended live usd=1129.0 prices input=1129 writes=0/0/0");
         // the store's agents are those the hook records, and x1 has its one record file
         let usage = store.join(HARNESS).join("usage");
         assert_eq!(metering::record_files(&store.join(HARNESS)).0.into_keys().collect::<Vec<_>>(), ["x1"]);

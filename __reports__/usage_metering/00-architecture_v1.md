@@ -222,7 +222,7 @@ Locations: `~/.config/murmuration/prices.json` and `.murmuration/prices.json`. L
 2. Changing a price never changes a token record.
 3. An agent's usage can only grow.
 4. An agent's budget baseline is stored in tokens, so both ends of the subtraction use the same prices.
-5. A session total is final only if no request follows its last final record.
+5. A session total is final only if no request of a transcript follows its last final record. A call of the compaction log alone does not unseat it (13 local sessions, 184 USD together, have one 5 s to 55 min after the record).
 6. A credential is sent only to the endpoint it belongs to, and never written.
 7. Budget hooks make no network call.
 8. Code outside metering never opens a host usage file or names a price.

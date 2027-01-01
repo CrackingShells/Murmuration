@@ -49,7 +49,7 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
     let mut endpoints: BTreeSet<Option<String>> = notes.iter().map(|n| n.1.clone()).collect();
     let (mut live, mut start) = (Sum::default(), None::<f64>);
     let mut rows: BTreeMap<(usize, Text), Sum> = BTreeMap::new();
-    let mut later = false; // a request follows the final record
+    let mut later = false; // a request of a transcript follows the final record: a compaction call, from the log, says nothing of it
     for (thread, requests) in threads.iter_mut().enumerate() {
         for kept in requests.iter_mut().filter(|k| k.counts()) {
             if kept.req.endpoint.is_none() {
@@ -57,7 +57,7 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
             }
             endpoints.insert(kept.req.endpoint.clone());
             start = [start, kept.ts()].into_iter().flatten().reduce(f64::min);
-            later |= matches!((ends.last(), kept.ts()), (Some(end), Some(t)) if t > *end);
+            later |= !kept.req.call && matches!((ends.last(), kept.ts()), (Some(end), Some(t)) if t > *end);
             live.add(kept, prices);
             rows.entry((thread, kept.req.model.clone().unwrap_or_default())).or_default().add(kept, prices);
         }

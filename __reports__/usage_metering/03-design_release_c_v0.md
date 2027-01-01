@@ -135,7 +135,9 @@ Measured read-only on the 900 latest local sessions, 2027-01-01: 673 have a fina
    | Final, endpoint public or unknown | Final record | Claude Code's own figure, named as such |
    | Final, another endpoint on record | Final record | Live count at the prices of `prices.json`, else unknown. Claude Code's figure uses public prices there |
    | Final record with `hasUnknownModelCost` | Final record | As the row above: the host says that its figure is incomplete |
-   | No final record, or requests after the last one | Live count, marked `live` | Live count, or unknown |
+   | No final record, or requests of a transcript after the last one | Live count, marked `live` | Live count, or unknown |
+
+   A compaction call alone leaves the final figure standing: only the requests of a transcript are looked at, not those of the compaction log. On the local data 13 sessions, 184 USD together by their final records, have one such call 5 s to 55 min after the record; whether their totals hold it is not known.
 
    A final record counts for the session it names, whichever file holds it. No local record has `hasUnknownModelCost` set, so what the host writes there is not known.
 3. **Final totals are never split among agents.** The agent table stays a live count, and the report says so.

@@ -438,7 +438,7 @@ fn entries(v: Option<&Value>) -> Option<Vec<(Option<Text>, Req)>> {
         };
         let endpoint = opt_t(e.get("endpoint"))?.map(|h| text::string(&h));
         let chars = usize::try_from(num_u64(e.get("chars"))?).ok()?;
-        let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)? };
+        let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)?, call: false };
         out.push((key, req));
     }
     Some(out)
@@ -476,7 +476,7 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
         [link, model] => Some((link.clone(), model.clone())),
         _ => None,
     });
-    let calls = Calls { off: num_u64(calls.get("off"))?, open: open.collect::<Option<_>>()?, done: entries(calls.get("done"))? };
+    let calls = Calls { off: num_u64(calls.get("off"))?, open: open.collect::<Option<_>>()?, done: entries(calls.get("done"))?.into_iter().map(|(key, req)| (key, Req { call: true, ..req })).collect() };
     let Some(Value::Arr(ps)) = d.get("picked") else { return None };
     let mut picked = Vec::with_capacity(ps.len());
     for p in ps {

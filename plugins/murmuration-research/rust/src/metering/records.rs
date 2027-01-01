@@ -200,7 +200,7 @@ pub(super) fn read(file: &[u8]) -> Recorded {
         };
         let (cw5, cw1) = (n("cache_write_5m"), n("cache_write_1h"));
         let req = Req { ts, endpoint: host_of(&rec), model: text_of("model"), fast: text_of("speed").is_some_and(|s| text::eq(&s, "fast")), inp: n("input"), out: n("output").max(n("output_estimate")),
-                        cr: n("cache_read"), cw: cw5 + cw1 + n("cache_write_unsplit"), cw5, cw1, ..Req::default() };
+                        cr: n("cache_read"), cw: cw5 + cw1 + n("cache_write_unsplit"), cw5, cw1, call: text_of("kind").is_some_and(|s| text::eq(&s, "compaction")), ..Req::default() };
         Some((key, req))
     });
     (transcript, requests.collect(), endpoint)

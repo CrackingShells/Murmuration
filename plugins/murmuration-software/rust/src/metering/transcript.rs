@@ -32,6 +32,8 @@ pub(super) struct Req {
     pub(super) chars: usize,
     /// crc32 of the record line written for it, once one is
     pub(super) written: Option<u32>,
+    /// a compaction call, known from the log and not from the transcript
+    pub(super) call: bool,
 }
 
 impl Req {
@@ -127,7 +129,7 @@ pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: O
             skip(&mut skipped, "time");
             None
         });
-        let req = Req { ts, endpoint: endpoint.map(str::to_string), model: Some(model), ..counts_of(usage, &mut skipped) }; // BORROW: the request owns its host name
+        let req = Req { ts, endpoint: endpoint.map(str::to_string), model: Some(model), call: true, ..counts_of(usage, &mut skipped) }; // BORROW: the request owns its host name
         match calls.done.iter_mut().find(|(k, _)| *k == key) {
             Some((_, done)) => *done = Req { endpoint: done.endpoint.take(), ..req },
             None => calls.done.push((key, req)),
