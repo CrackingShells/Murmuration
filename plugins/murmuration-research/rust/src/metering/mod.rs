@@ -14,6 +14,7 @@ use crate::hook::{sum, Num};
 use crate::platform::plain_file;
 use crate::text::Text;
 pub(crate) use figure::figure;
+pub(crate) use transcript::MAIN_THREAD;
 use price::cache_write_5m;
 pub(crate) use price::Prices;
 pub(crate) use records::record_files;

@@ -2,13 +2,14 @@
 //!
 //! A session is listed when the first `cwd` of its transcript is one of the folders or below one. Its figure is Claude Code's final record where that stands for it, else a live count,
 //! and `basis` says which; the agent rows are always the live count, as a final total cannot be split. The first folder is the lab: its `.murmuration/prices.json` counts, and the store,
-//! when it exists, is where the records of the threads the hook keeps none of are brought up to date. Not priced: web search fees, which Claude Code's own figure includes.
+//! when it exists, is where the records of the threads the hook keeps none of are brought up to date. A session's endpoint notes and budgeted records are read from the store the hook
+//! wrote for it, which another worktree has its own of. Not priced: web search fees, which Claude Code's own figure includes.
 
 use super::{int, money, prices_of, requests_of, spent, string, tokens, Lab};
 use crate::budget;
 use crate::hook::{self, iso_local, make_harness, HARNESS};
 use crate::json::{self, dumped, obj, str_of, Value};
-use crate::metering::{self, Facts, Kept, Prices, Sum, Whole};
+use crate::metering::{self, Facts, Kept, Prices, Sum, Whole, MAIN_THREAD};
 use crate::platform::{self, names};
 use crate::text::{self, text};
 use std::cell::Cell;
@@ -133,15 +134,30 @@ struct Agent {
     copy: bool,
 }
 
-/// What the query reads from and writes to.
-struct Query<'a> {
+/// A store whose records the query reads. What holds it is the lab its files are read within.
+struct Store {
     lab: Lab,
-    /// the store's harness folder, when there is one to read
-    harness: Option<PathBuf>,
-    prices: &'a Prices,
-    write: bool,
     /// the sessions that record each agent the hook keeps records of
     recorded: BTreeMap<String, Vec<String>>,
+}
+
+impl Store {
+    fn open(root: PathBuf, harness: &Path) -> Self {
+        let (recorded, skipped) = metering::record_files(harness);
+        Self { lab: Lab { root, skipped: Cell::new(skipped) }, recorded }
+    }
+}
+
+/// What the query reads from and writes to.
+struct Query<'a> {
+    /// the harness folder of `--store`, when there is one: the only one written
+    own: Option<PathBuf>,
+    /// where `--store` lies in the first folder, and so where another folder keeps its own
+    place: Option<PathBuf>,
+    /// the stores read, by harness folder
+    stores: BTreeMap<PathBuf, Store>,
+    prices: &'a Prices,
+    write: bool,
     seen: HashSet<text::Text>,
     copied: u64,
 }
@@ -154,30 +170,43 @@ impl Query<'_> {
         self.copied += (before - requests.len()) as u64;
     }
 
-    /// The session's agents, and how many of them have requests that cannot all be known.
-    fn agents(&self, session: &Found) -> (Vec<Agent>, usize) {
+    /// The harness folder that speaks of a session: in the store the hook wrote for it, the nearest from its `cwd` up to its folder (as `hook::lab_root` finds it), else in `--store`.
+    fn harness_of(&mut self, session: &Found) -> Option<PathBuf> {
+        let top = comparable(&session.folder);
+        let nearest = self.place.as_deref().and_then(|place| {
+            let up = Path::new(&session.cwd).ancestors().take_while(|at| comparable(&at.to_string_lossy()).starts_with(&top));
+            up.filter_map(|at| Some((at.canonicalize().ok()?, at.join(place).canonicalize().ok()?))).find(|(root, store)| store.is_dir() && store.starts_with(root))
+        });
+        let Some((root, store)) = nearest else { return self.own.clone() };
+        let harness = store.join(HARNESS);
+        self.stores.entry(harness.clone()).or_insert_with(|| Store::open(root, &harness));
+        Some(harness)
+    }
+
+    /// The session's agents, and how many of them have requests that cannot all be known. `harness` is the session's.
+    fn agents(&self, session: &Found, harness: Option<&Path>) -> (Vec<Agent>, usize) {
+        let store = harness.and_then(|h| Some((h, self.stores.get(h)?)));
+        let recorded = |id: &str| store.and_then(|(_, s)| s.recorded.get(id)).is_some_and(|s| s.contains(&session.id));
         let mut agents = BTreeMap::new();
         let folder = session.transcript.with_extension("");
         agent_files(&folder.join("subagents"), &mut agents);
         // an agent whose files Claude Code removed is still known by its records
-        for (id, sessions) in &self.recorded {
-            if sessions.contains(&session.id) {
-                agents.entry(id.clone()).or_insert_with(|| (None, PathBuf::new()));
-            }
+        for id in store.into_iter().flat_map(|(_, s)| s.recorded.keys()).filter(|id| recorded(id)) {
+            agents.entry(id.clone()).or_insert_with(|| (None, PathBuf::new()));
         }
         let (mut out, mut missing) = (Vec::new(), 0);
         let main = session.transcript.to_string_lossy();
         for (id, (transcript, meta)) in agents {
-            let budgeted = self.recorded.get(&id).is_some_and(|s| s.contains(&session.id));
+            let budgeted = store.filter(|_| recorded(&id));
             let copy = transcript.as_deref().and_then(named_session).is_some_and(|s| s != session.id);
-            let (whole, requests) = match (&self.harness, transcript) {
-                (Some(harness), _) if budgeted => {
-                    let sessions = std::slice::from_ref(&session.id);
-                    let (kept, any, whole) = requests_of(&self.lab, harness, &id, sessions, self.prices, self.write, &mut HashSet::new());
+            let (whole, requests) = match (budgeted, transcript) {
+                (Some((harness, store)), _) => {
+                    let (sessions, write) = (std::slice::from_ref(&session.id), self.write && self.own.as_deref() == Some(harness));
+                    let (kept, any, whole) = requests_of(&store.lab, harness, &id, sessions, self.prices, write, &mut HashSet::new());
                     (any && whole == Whole::Yes, kept)
                 }
-                (harness, Some(path)) => {
-                    let read = metering::thread_requests(harness.as_deref(), &session.id, &id, &path.to_string_lossy(), &main, self.prices, self.write);
+                (None, Some(path)) => {
+                    let read = metering::thread_requests(self.own.as_deref(), &session.id, &id, &path.to_string_lossy(), &main, self.prices, self.write);
                     read.map_or((false, Vec::new()), |(kept, _)| (true, kept))
                 }
                 (_, None) => (false, Vec::new()),
@@ -206,6 +235,7 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
     let dir = store.and_then(|s| Path::new(s).canonicalize().ok()).filter(|d| d.is_dir());
     let root = store.and_then(|s| Path::new(s).parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p }));
     let root = root.and_then(|p| p.canonicalize().ok()).unwrap_or_default();
+    let place = store.and_then(|s| std::path::absolute(s).ok()?.strip_prefix(lab_root).ok().map(Path::to_path_buf));
     let write = write && dir.as_ref().is_some_and(|d| d.starts_with(&root));
     let harness = match &dir {
         Some(d) if write => Some(make_harness(d).map_err(|e| e.to_string())?),
@@ -213,16 +243,15 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
         None => None,
     };
     let lock = harness.as_deref().filter(|_| write).and_then(|h| budget::lock_agent(h, "usage-query").ok());
-    let (recorded, skipped) = harness.as_deref().map(metering::record_files).unwrap_or_default();
-    let lab = Lab { root, skipped: Cell::new(skipped) };
-    let mut query = Query { lab, harness, prices: &prices, write: lock.is_some(), recorded, seen: HashSet::new(), copied: 0 };
+    let stores = harness.iter().map(|h| (h.clone(), Store::open(root.clone(), h))).collect();
+    let mut query = Query { own: harness, place, stores, prices: &prices, write: lock.is_some(), seen: HashSet::new(), copied: 0 };
 
     // every main thread first: a final record counts for the session it names, whichever transcript holds it
     let mut facts = Facts::default();
     let mut read = Vec::new();
     for session in find(projects, &folders) {
         let path = session.transcript.to_string_lossy().into_owned();
-        let main = metering::thread_requests(query.harness.as_deref(), &session.id, "main", &path, &path, &prices, query.write);
+        let main = metering::thread_requests(query.own.as_deref(), &session.id, MAIN_THREAD, &path, &path, &prices, query.write);
         let (copied, requests, whole) = main.map_or_else(
             || (0, Vec::new(), false),
             |(requests, own)| {
@@ -241,19 +270,20 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
     let mut sessions = Vec::new();
     for (_, _, session, mut main, whole) in read {
         query.once(&mut main);
-        let (mut agents, missing) = query.agents(&session);
+        let harness = query.harness_of(&session);
+        let (mut agents, missing) = query.agents(&session, harness.as_deref());
         agents.iter_mut().filter(|a| !a.copy).for_each(|a| query.once(&mut a.requests));
-        sessions.push((session, main, agents, whole, missing));
+        sessions.push((session, harness, main, agents, whole, missing));
     }
     let mut listed = Vec::new();
-    for (session, main, mut agents, whole, missing) in sessions {
+    for (session, harness, main, mut agents, whole, missing) in sessions {
         agents.iter_mut().filter(|a| a.copy).for_each(|a| query.once(&mut a.requests));
         let (count, mut labels, mut threads) = (agents.len(), vec![session.main.clone()], vec![main]);
         for agent in agents {
             labels.push(agent.label);
             threads.push(agent.requests);
         }
-        let figure = metering::figure(&session.id, threads, &facts, query.harness.as_deref(), &prices, whole && missing == 0);
+        let figure = metering::figure(&session.id, threads, &facts, harness.as_deref(), &prices, whole && missing == 0);
         listed.push((figure, labels, session, count, missing));
     }
     listed.retain(|(figure, ..)| since.is_none_or(|s| figure.start.is_some_and(|t| t * 1e6 >= s as f64))); // CAST: microseconds of this era are exact
@@ -317,9 +347,9 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
         ("by_agent", Value::Arr(by_agent.collect())),
         ("totals", totals),
         ("copied_requests", int(query.copied.into())),
-        ("not_counted", Value::Arr(["web search fees outside Claude Code's own figure", "compaction calls of main threads", "compaction calls that name no agent"].map(string).into())),
+        ("not_counted", Value::Arr(["web search fees outside Claude Code's own figure", "compaction calls the host kept no log of (Claude Code before 2.1.345 practically never writes one)"].map(string).into())),
         ("price_problems", Value::Arr(prices.problems.iter().map(|p| string(p)).collect())),
-        ("skipped_files", int(query.lab.skipped.get().into())),
+        ("skipped_files", int(query.stores.values().map(|s| i128::from(s.lab.skipped.get())).sum())),
     ])))
 }
 
@@ -335,7 +365,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         let lab = tmp.join("lab");
         let lab_name = lab.to_string_lossy().into_owned();
-        let project = tmp.join("projects").join(lab_name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>());
+        let project_of = |cwd: &Path| tmp.join("projects").join(cwd.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>());
+        let project = project_of(&lab);
+        let tree = tmp.join("tree");
         let store = lab.join("store");
         let put = |path: PathBuf, lines: &[String]| {
             std::fs::create_dir_all(path.parent().unwrap_or(&path)).unwrap();
@@ -369,8 +401,31 @@ mod tests {
         put(main("elsewhere"), &[line("elsewhere", "g", 8, 40), total("elsewhere", 400, 41, "")]);
         put(main("partly"), &[line("partly", "h", 9, 50), total("partly", 500, 51, r#","hasUnknownModelCost":true"#)]);
         put(store.join(HARNESS).join("usage").join("elsewhere").join("endpoints"), &[r#"{"ts": 1.0, "endpoint": "gateway"}"#.to_string()]);
+        // one log for a session: the call that names no agent is the main thread's, the other the agent's; the fork carries a copy
+        let call = |sid: &str, id: &str, run: &str, input: u32| {
+            [
+                format!(r#"{{"type":"attachment","uuid":"s-{id}","sessionId":"{sid}","attachment":{{"type":"model_call","source":"compact","sent":{{"model":"m","from":{{"runs":[{{"agentId":"{run}"}}]}}}}}}}}"#),
+                format!(r#"{{"type":"attachment","uuid":"c-{id}","parentUuid":"s-{id}","timestamp":"2026-12-01T10:02:00.000+00:00","attachment":{{"type":"model_call","source":"compact","came":{{"requestId":"{id}","usage":{{"input_tokens":{input},"output_tokens":0}}}}}}}}"#),
+            ]
+        };
+        let log = |sid: &str| project.join(sid).join("subagents").join("model-calls").join("calls.jsonl.record");
+        put(log("ended"), &[call("ended", "k", "model-calls", 100), call("ended", "l", "x1", 1000)].concat());
+        put(log("fork"), &call("ended", "k", "model-calls", 100));
+        // another worktree, and a lab below one: each session's endpoint and budgeted agents are on record in the store the hook wrote for it
+        let trees = [("away", tree.clone(), tree.clone(), 11, 60), ("nested", tree.join("sub").join("deeper"), tree.join("sub"), 12, 70)];
+        for (sid, cwd, home, min, input) in &trees {
+            let own = line(sid, &format!("m-{sid}"), *min, *input).replace(&dumped(&string(&lab_name)), &dumped(&string(&cwd.to_string_lossy())));
+            put(project_of(cwd).join(format!("{sid}.jsonl")), &[own, total(sid, 999, input + 1, "")]);
+            std::fs::create_dir_all(cwd).unwrap();
+            put(home.join("store").join(HARNESS).join("usage").join(sid).join("endpoints"), &[r#"{"ts": 1.0, "endpoint": "gateway"}"#.to_string()]);
+        }
+        let z1 = project_of(&tree).join("away").join("subagents").join("agent-z1.jsonl");
+        put(z1.clone(), &[line("away", "n", 11, 7)]);
+        let theirs = tree.join("store").join(HARNESS).join("usage").join("away");
+        put(theirs.join("z1.jsonl"), &[format!(r#"{{"v":1,"agent":"z1","transcript":{}}}"#, dumped(&string(&z1.to_string_lossy())))]);
         let summary = || {
-            let out = query(&tmp.join("projects"), std::slice::from_ref(&lab_name), Some(&store.to_string_lossy()), None, true).unwrap();
+            let folders = [lab_name.clone(), tree.to_string_lossy().into_owned()];
+            let out = query(&tmp.join("projects"), &folders, Some(&store.to_string_lossy()), None, true).unwrap();
             let out = json::loads(&out).unwrap();
             let Some(Value::Arr(sessions)) = out.get("sessions") else { panic!("no sessions") };
             let of = |s: &Value, key: &str| dumped(s.get(key).unwrap()).replace('"', "");
@@ -392,17 +447,22 @@ mod tests {
             "resumed live usd=31.0 prices input=31 writes=0+0",
             "elsewhere final usd=40.0 prices input=41 writes=4+3",
             "partly final usd=54.0 prices input=51 writes=4+3",
+            "away final usd=67.0 prices input=61 writes=4+3",
+            "nested final usd=70.0 prices input=71 writes=4+3",
         ]);
-        assert_eq!(first.1, ["main thread 161", "subagent x1 5", "subagent y 4"]);
-        assert_eq!(first.2, "2");
+        assert_eq!(first.1, ["main thread 391", "subagent x1 1005", "subagent y 4", "subagent z1 7"]);
+        assert_eq!(first.2, "3");
         // a second query reads on from where the first stopped, and the totals it read stand
         assert_eq!(summary(), first);
         put(main("ended"), &[line("ended", "i", 10, 2)]);
-        assert_eq!(summary().0[0], "ended live usd=27.0 prices input=27 writes=0+0");
+        assert_eq!(summary().0[0], "ended live usd=1127.0 prices input=1127 writes=0+0");
         // the store's agents are those the hook records, and x1 has its one record file
         let usage = store.join(HARNESS).join("usage");
         assert_eq!(metering::record_files(&store.join(HARNESS)).0.into_keys().collect::<Vec<_>>(), ["x1"]);
         assert!(!usage.join("ended").join("unlisted").join("x1.jsonl").exists() && usage.join("ended").join("unlisted").join("main.jsonl").exists());
+        // another worktree's store is read, never written
+        assert!(!usage.join("away").join("unlisted").join("z1.jsonl").exists());
+        assert_eq!((platform::names(&tree.join("store").join(HARNESS)), platform::names(&theirs)), (vec!["usage".to_string()], vec!["endpoints".to_string(), "z1.jsonl".to_string()]));
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

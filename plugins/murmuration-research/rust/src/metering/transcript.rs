@@ -53,6 +53,9 @@ fn counts_of(usage: &Value, skipped: &mut Skipped) -> Req {
     Req { inp, out, cr, cw, cw5, cw1, fast: has_str(usage.get("speed"), "fast"), ..Req::default() }
 }
 
+/// The id under which a session's main thread is read: no agent's.
+pub(crate) const MAIN_THREAD: &str = "main";
+
 /// Where the read of the session's compaction log ended, and what it holds of this agent.
 #[derive(Default)]
 pub(super) struct Calls {
@@ -64,7 +67,7 @@ pub(super) struct Calls {
 }
 
 /// Reads what the compaction log gained since `calls.off` and keeps the calls of `agent`. A `sent` line names the agent and model, and the `came` line that follows it
-/// (by parent uuid, over the prompt's line) has the request id and usage. A call that names no agent is the main thread's, one that names several is the last one's.
+/// (by parent uuid, over the prompt's line) has the request id and usage. A call that names no agent is the main thread's ([`MAIN_THREAD`]), one that names several is the last one's.
 /// A missing log leaves `calls` as they are, a shorter one is read from its start and the calls already kept stay. Returns the kinds of value that could not be read.
 pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: Option<&str>) -> Skipped {
     use std::io::{Read, Seek, SeekFrom};
@@ -84,18 +87,26 @@ pub(super) fn read_calls(log: &Path, agent: &str, calls: &mut Calls, endpoint: O
     if read.is_err() {
         return skipped;
     }
-    let named = format!("\"{agent}\"");
+    // the main thread's calls name no agent: every `sent` line is a candidate
+    let main = agent == MAIN_THREAD;
+    let named = if main { "\"sent\"".to_string() } else { format!("\"{agent}\"") };
     for chunk in data.split_inclusive(|&b| b == b'\n').take_while(|c| c.ends_with(b"\n")) {
         calls.off += chunk.len() as u64;
         let line = String::from_utf8_lossy(chunk);
-        // only a line that names the agent, or follows an open call, is parsed
+        // only a line that can be a call of this thread, or follows an open one, is parsed
         if !(line.contains(&named) || calls.open.iter().any(|(link, _)| line.contains(&text::string(link)))) {
             continue;
         }
         let Some(rec) = parse(&line, &mut skipped) else { continue };
         let call = rec.get("attachment").filter(|a| has_str(a.get("type"), "model_call") && has_str(a.get("source"), "compact"));
         if let Some(sent) = call.and_then(|c| c.get("sent")) {
-            let ours = matches!(sent.get("from").and_then(|f| f.get("runs")), Some(Value::Arr(runs)) if runs.iter().filter_map(|r| r.get("agentId")).rfind(|&id| !has_str(Some(id), "model-calls")).is_some_and(|id| has_str(Some(id), agent)));
+            let runs = match sent.get("from").and_then(|f| f.get("runs")) {
+                Some(Value::Arr(runs)) => runs.as_slice(),
+                _ => &[],
+            };
+            // `model-calls` is the log itself, no agent
+            let by = runs.iter().filter_map(|r| r.get("agentId")).rfind(|&id| !has_str(Some(id), "model-calls"));
+            let ours = by.map_or(main, |id| !main && has_str(Some(id), agent));
             if let (true, Some(Value::Str(uuid)), Some(Value::Str(model))) = (ours, rec.get("uuid"), sent.get("model")) {
                 calls.open.push((uuid.clone(), model.clone()));
             }
