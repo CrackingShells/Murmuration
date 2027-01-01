@@ -3,7 +3,7 @@
 //! It prints the hook's answer, always exits 0, and writes `<store>/harness.jsonl` and the state files. It has no Python side: a value it cannot read
 //! counts as absent and is logged, and nothing here can ask for a delegation (the hook fails only with an I/O error).
 
-use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
+use crate::hook::{self, harness_dir, log_line, make_harness, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
 use crate::metering::{agent_usage, context_size, note_main_endpoint, Agent, Prices, Spend, Start, Usage};
 use crate::platform::{self, plain_open, replace};
@@ -793,10 +793,11 @@ fn note_endpoint(v: &Value, root: &str, now: f64) {
         return;
     };
     let sid = text::string(sid);
-    if !safe_id(&sid) || !Path::new(root).join(&profile::get().store).is_dir() {
+    let store = Path::new(root).join(&profile::get().store);
+    if !safe_id(&sid) || !store.is_dir() {
         return;
     }
-    if let Ok(harness) = harness_dir(root) {
+    if let Ok(harness) = make_harness(&store) {
         let _ = note_main_endpoint(&harness, &sid, now);
     }
 }

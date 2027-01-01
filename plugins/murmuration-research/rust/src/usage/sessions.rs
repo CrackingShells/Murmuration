@@ -253,16 +253,12 @@ fn with_writes(s: &Sum, split: bool) -> Value {
     ])
 }
 
-pub(super) fn of_folders(folders: &[String], store: Option<&str>, since: Option<&str>, write: bool) -> Result<String, String> {
+pub(super) fn of_folders(folders: &[String], store: Option<&str>, write: bool) -> Result<String, String> {
     let projects = projects().ok_or("no home folder to find the transcripts in")?;
-    query(&projects, folders, store, since, write)
+    query(&projects, folders, store, write)
 }
 
-fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option<&str>, write: bool) -> Result<String, String> {
-    let since = match since {
-        Some(s) => Some(hook::parse_iso(s).ok().flatten().ok_or_else(|| format!("--since {s}: not a time such as 2026-12-31T10:00:00+09:00"))?),
-        None => None,
-    };
+fn query(projects: &Path, folders: &[String], store: Option<&str>, write: bool) -> Result<String, String> {
     let folders: Vec<String> = folders.iter().map(|f| std::path::absolute(f).map_or_else(|_| f.clone(), |p| p.to_string_lossy().into_owned())).collect();
     let lab_root = folders.first().ok_or("no folder")?;
     let prices = Prices::read(lab_root);
@@ -320,7 +316,6 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
         let figure = metering::figure(&session.id, threads, &facts, harness.as_deref(), &prices, whole && missing == 0, shared);
         listed.push((figure, labels, session, count, missing));
     }
-    listed.retain(|(figure, ..)| since.is_none_or(|s| figure.start.is_some_and(|t| t * 1e6 >= s as f64))); // CAST: microseconds of this era are exact
     listed.sort_by(|a, b| a.0.start.unwrap_or(f64::MAX).total_cmp(&b.0.start.unwrap_or(f64::MAX)).then_with(|| a.2.id.cmp(&b.2.id)));
 
     let mut sessions = Vec::new();
@@ -333,15 +328,15 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
             by_agent.entry((labels[*thread].clone(), text::string(model))).or_default().merge(sum);
         }
         let from_prices = !figure.claude;
-        let (requests, short) = if from_prices { (figure.live.unpriced, figure.live.unpriced_tokens) } else { (0, 0) };
         total.merge(&figure.tokens);
         split &= figure.split;
         usd_priced += figure.usd_priced;
-        unpriced += requests;
-        unpriced_tokens += short;
+        if from_prices {
+            unpriced += figure.live.unpriced;
+            unpriced_tokens += figure.live.unpriced_tokens;
+        }
         unknown += i64::from(figure.usd.is_none());
         let source = figure.usd.map(|_| if figure.claude { "claude_code" } else { "prices" });
-        let nullable = |s: Option<&str>| s.map_or(Value::Null, string);
         sessions.push(obj(vec![
             ("id", string(&session.id)),
             ("folder", string(&session.folder)),
@@ -350,15 +345,11 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
             ("basis", string(if figure.last_final { "final" } else { "live" })),
             ("agents", int(count as i128)),
             ("agents_missing", int(missing as i128)),
-            ("requests", int(figure.tokens.requests.into())),
             ("tokens", with_writes(&figure.tokens, figure.split)),
             ("usd", figure.usd.map_or(Value::Null, money)),
             ("usd_priced", money(figure.usd_priced)),
-            ("usd_source", nullable(source)),
+            ("usd_source", source.map_or(Value::Null, string)),
             ("prices", if from_prices { prices_of(&figure.live) } else { Value::Arr(Vec::new()) }),
-            ("unpriced_requests", int(requests.into())),
-            ("unpriced_tokens", int(short)),
-            ("endpoint", nullable(figure.endpoint.as_deref())),
         ]));
     }
     let by_agent = by_agent.into_iter().map(|((agent, model), sum)| {
@@ -474,7 +465,7 @@ mod tests {
         let writes = |t: &Value| ["cache_write", "cache_write_5m", "cache_write_1h"].map(|k| t.get(k).map_or_else(|| "-".to_string(), dumped)).join("/");
         let summary = || {
             let folders = [lab_name.clone(), tree.to_string_lossy().into_owned()];
-            let out = query(&tmp.join("projects"), &folders, Some(&store.to_string_lossy()), None, true).unwrap();
+            let out = query(&tmp.join("projects"), &folders, Some(&store.to_string_lossy()), true).unwrap();
             let out = json::loads(&out).unwrap();
             let Some(Value::Arr(sessions)) = out.get("sessions") else { panic!("no sessions") };
             let of = |s: &Value, key: &str| dumped(s.get(key).unwrap()).replace('"', "");

@@ -619,14 +619,6 @@ def git_worktrees(root):
     return [line[9:] for line in out.splitlines() if line.startswith("worktree ")]
 
 
-def lab_roots(root, trees=None):
-    """The lab's directory, its real path, and every git worktree of its repository (and their real paths); `trees` is `git_worktrees(root)` when the caller has it."""
-    roots = [os.path.abspath(root), os.path.realpath(root)]
-    for path in git_worktrees(root) if trees is None else trees:
-        roots += [path, os.path.realpath(path)]
-    return list(dict.fromkeys(roots))
-
-
 def table(rows):
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     lines = []
@@ -657,7 +649,8 @@ def report_spend(root):
     import ledger   # here and not at the top: the resume brief imports this module and needs no spend
     trees = git_worktrees(root)   # one call: git is a slow start here
     lab = os.path.abspath(root)
-    answer = ledger.query_usage(os.path.join(lab, "__statera__"), folders=lab_roots(root, trees))
+    roots = [real for path in [root] + trees for real in (os.path.abspath(path), os.path.realpath(path))]
+    answer = ledger.query_usage(os.path.join(lab, "__statera__"), folders=list(dict.fromkeys(roots)))
     out = ["## Spend (USD: Claude Code's own figure for a session's final total, else the transcripts priced)"]
     if "unavailable" in answer:
         return out + ["unavailable, so nothing is counted: the program that counts usage is missing, older than these scripts or does not run on this "

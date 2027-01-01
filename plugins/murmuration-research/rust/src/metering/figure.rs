@@ -5,7 +5,7 @@ use super::records::noted_endpoints;
 use super::resume::{Facts, Final};
 use super::{Kept, Prices, Sum};
 use crate::text::{self, Text};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// What a session cost.
@@ -23,8 +23,6 @@ pub(crate) struct Figure {
     pub(crate) usd_priced: f64,
     /// `usd` is Claude Code's own figure
     pub(crate) claude: bool,
-    /// the one endpoint on record for the whole session
-    pub(crate) endpoint: Option<String>,
     /// the time of its first request
     pub(crate) start: Option<f64>,
     /// the live count by thread (the index of `threads`) and model
@@ -49,7 +47,9 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
     let notes = harness.map(|h| noted_endpoints(h, id)).unwrap_or_default();
     let last: Option<&Final> = facts.finals.iter().find(|f| text::eq(&f.session, id));
     let ends = last.map_or(&[][..], |f| &f.ends);
-    let mut endpoints: BTreeSet<Option<String>> = notes.iter().map(|n| n.1.clone()).collect();
+    // an endpoint that cannot be told is taken for the public one
+    let elsewhere = |host: &Option<String>| host.as_ref().is_some_and(|h| h != PUBLIC);
+    let mut public = !notes.iter().any(|n| elsewhere(&n.1));
     let (mut live, mut start, mut sent) = (Sum::default(), None::<f64>, Sum::default());
     let mut rows: BTreeMap<(usize, Text), Sum> = BTreeMap::new();
     let mut later = false;
@@ -58,7 +58,7 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
             if kept.req.endpoint.is_none() {
                 kept.req.endpoint = kept.req.ts.and_then(|t| noted_at(&notes, ends, t));
             }
-            endpoints.insert(kept.req.endpoint.clone());
+            public &= !elsewhere(&kept.req.endpoint);
             start = [start, kept.ts()].into_iter().flatten().reduce(f64::min);
             if !kept.req.call {
                 later |= matches!((ends.last(), kept.ts()), (Some(end), Some(t)) if t > *end);
@@ -73,7 +73,6 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
         input >= sent.input && cache_read >= sent.cache_read && cache_write_5m + cache_write_1h >= sent.cache_write_5m + sent.cache_write_1h
     };
     let last = last.filter(|f| !later && !shared && covers(f));
-    let public = endpoints.iter().flatten().all(|host| host == PUBLIC);
     let claude = last.filter(|f| public && !f.unknown);
     let tokens = last.map_or_else(|| live.clone(), |f| {
         let [input, output, cache_read, cache_write_5m, cache_write_1h] = f.tokens;
@@ -85,7 +84,6 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
         usd_priced: claude.map_or_else(|| live.usd_priced(), |f| f.usd),
         claude: claude.is_some(),
         usd,
-        endpoint: (endpoints.len() == 1).then(|| endpoints.pop_first().flatten()).flatten(),
         start,
         rows: rows.into_iter().map(|((thread, model), sum)| (thread, model, sum)).collect(),
         tokens,
