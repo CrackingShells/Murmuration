@@ -40,7 +40,7 @@ TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TOOL_KEYS = ("name", "title", "description", "inputSchema", "annotations")
 SCHEMA_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items", "enum", "minimum", "maximum", "minLength", "maxLength",
                    "minItems", "maxItems", "pattern", "description", "title", "default"}
-INSTRUCTIONS = "Tools of this plugin: spend per agent and the last cost prediction against its actuals, the merged policy with the sources of the project's overrides, the cost model's prediction for a topology, and the prediction ledger (`ledger_predict` before a level, `ledger_close` after it: the only tools that write, one appended line each)."
+INSTRUCTIONS = "Tools of this plugin: spend per agent and the last cost prediction against its actuals, the merged policy with the source and the file of each value, the cost model's prediction for a topology, and the prediction ledger (`ledger_predict` before a level, `ledger_close` after it: the only tools that write, one appended line each)."
 
 PARSE, INVALID, NOT_FOUND, PARAMS, INTERNAL = -32700, -32600, -32601, -32602, -32603
 
@@ -73,13 +73,13 @@ class Context:
         rr, rp = os.path.realpath(root), os.path.realpath(path)
         return rp == rr or rp.startswith(rr.rstrip(os.sep) + os.sep)
 
-    def merged(self):
-        """(profile, overridden): the profile with the project's override merged over its policy, read afresh (the project changes while the server runs).
-        An override that resolves outside the project root is not read."""
+    def merged(self, files=None):
+        """(profile, overridden) of profile.load_profile, which fills `files`: the policy files are read afresh (they change while the server runs).
+        A project override that resolves outside the project root is not read."""
         opath = os.path.join(self.project_root, profile_mod.OVERRIDE_PATH)
         if os.path.lexists(opath) and not self.inside(self.project_root, opath):
             raise profile_mod.ProfileError("%s resolves outside the project; not read" % opath)
-        return profile_mod.load_profile(self.plugin_root, self.project_root)
+        return profile_mod.load_profile(self.plugin_root, self.project_root, files)
 
     def lab_root(self):
         """The folder the hooks would call the lab for this project (handback.lab_root, so the two cannot differ), or None. handback writes a note into a lab when its own profile
@@ -486,6 +486,10 @@ def selftest():
                            "restart_overhead_K": src(low=3, high=20),
                            "calibrated_as": src(value={"implementer": src(value="general-purpose", basis="measured"), "scout": src(value="Plan", basis="unmeasured")})}}
 
+        home = os.path.join(tmp, "home")   # empty: the developer's own policy file changes no result, in this process or a child
+        os.makedirs(home)
+        os.environ.update(HOME=home, USERPROFILE=home)
+
         def put(path, text):
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
@@ -550,7 +554,7 @@ def selftest():
             os.symlink(os.path.join(tmp, "outside.jsonl"), os.path.join(lab_esc, "__demo__", "harness.jsonl"))
         before = tree()
         env = {"PATH": os.environ.get("PATH", ""), "CLAUDE_PLUGIN_ROOT": plug, "CLAUDE_PROJECT_DIR": proj, "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-               "MURMURATION_EXE": build_manifest.host_binary(build_manifest.PLUGIN_ROOT), "HOME": tmp}
+               "MURMURATION_EXE": build_manifest.host_binary(build_manifest.PLUGIN_ROOT), "HOME": home, "USERPROFILE": home}
 
         def session(lines, env=env, script=None):
             """Run the server as a child over pipes: every line in, EOF, then every line out. Returns (replies, returncode, stderr)."""
@@ -634,6 +638,19 @@ def selftest():
         ok(not r4[1]["result"].get("isError") and r4[1]["result"]["structuredContent"]["agents"] == [] and r4[1]["result"]["structuredContent"]["lab_root"] is None, "status without a lab lists no agents")
         # the server wrote nothing
         ok(tree() == before, "no file or folder was created or changed by any session")
+        # catches: policy_show naming another file than the one that set a value (a role's too), or a broken global file passed over in silence
+        own = os.path.join(tmp, "own")
+        mine = os.path.join(own, ".config", "murmuration", "policy.json")
+        os.makedirs(os.path.dirname(mine))
+        put(mine, json.dumps({"policy": {"lambda": src(value=2), "restart_overhead_K": src(low=1, high=2), "calibrated_as": src(value={"cook": src(value="Plan", basis="unmeasured")})}}))
+        shown = lambda: session([hello, up, call(2, "policy_show")], env=dict(env, HOME=own, USERPROFILE=own))[0][1]["result"]
+        got = shown()["structuredContent"]
+        theirs, shipped = os.path.join(proj, ".murmuration", "policy.json"), os.path.join(plug, "profile.json")
+        ok(got["files"] == {"lambda": theirs, "restart_overhead_K": mine, "calibrated_as": {"cook": mine, "implementer": shipped, "scout": shipped}, "cost_model": shipped, "compaction_floor": shipped}
+           and got["policy"]["lambda"]["value"] == 5 and got["policy"]["restart_overhead_K"]["low"] == 1, "policy_show names the file behind each value, the global one below the project's (%s)" % got["files"])
+        put(mine, "{not json")
+        got = shown()
+        ok(got["isError"] and mine in got["content"][0]["text"] and "not valid JSON" in got["content"][0]["text"], "a malformed global file is a tool error naming it")
         # the ledger: predict a level, let the spend state show agents, close it inside and outside the interval; a second close is refused; status shows the last pair
         proj3 = os.path.join(tmp, "proj3")
         os.makedirs(os.path.join(proj3, "__demo__"))

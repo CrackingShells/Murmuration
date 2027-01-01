@@ -1,4 +1,4 @@
-"""status: what each agent of the lab ran and spent, as `murmuration usage` answers it, the last prediction, and the policy keys the project overrides. Reads, never writes, never creates a folder."""
+"""status: what each agent of the lab ran and spent, as `murmuration usage` answers it, the last prediction, and the policy keys the user's or the project's policy file overrides. Reads, never writes, never creates a folder."""
 import os
 
 import ledger   # the prediction ledger, read with a cap, and the query of the store
@@ -11,7 +11,7 @@ TOOL = {
     "title": "Spend and policy status",
     "description": "Per agent: id, name, type, role, leaf, limits (USD and minutes), runs, running or not, requests, tokens by kind, USD at list price, and `totals` with what `not_counted` leaves out. "
                    "A `usd` of null is not known (never 0): `usd_priced` is the part that is, `unpriced_requests` and `unpriced_tokens` what has no price, tokens null for an agent only the old log records. "
-                   "`unavailable` says why there are no figures, and `agents` is then null. `overridden` is the policy keys the project replaced, with their sources; `lab_root` is null when the project has none of the plugin's folders. "
+                   "`unavailable` says why there are no figures, and `agents` is then null. `overridden` is the policy keys the user's or the project's policy.json replaced, with their sources; `lab_root` is null when the project has none of the plugin's folders. "
                    "`ledger` is the last cost prediction against its actuals (interval, ratio, inside or drift notice, missing agents) and the ledger's measures; null before the first prediction.",
     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}},
     "annotations": {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False},
