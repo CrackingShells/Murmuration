@@ -1,4 +1,4 @@
-//! `murmuration usage`: what a transcript or a lab's store cost, as JSON.
+//! `murmuration usage`: what a transcript, a lab's store or the sessions of some folders (`sessions.rs`) cost, as JSON.
 //!
 //! For a store it lists the agents the hook's log, state files and record files know, with their runs, tokens and cost. With `--since`, an agent's window opens at its first run
 //! that began then or later, and an agent without one is not listed. A cost that is not wholly known is null (`usd_priced` holds the part that is), never 0: so is that of an agent whose
@@ -19,6 +19,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod sessions;
+
 /// Caps on what is read: a state file, the log and the registry, a record file; the agents listed.
 const STATE_CAP: u64 = 1 << 16;
 const LOG_CAP: u64 = 1 << 25;
@@ -33,9 +35,11 @@ const AT_WORK: [&str; 6] = ["start", "note", "raise", "stop", "halt", "deny"];
 pub(crate) fn run(args: Vec<String>) -> Option<ExitCode> {
     let mut args = args.into_iter();
     let (mut transcript, mut store, mut since, mut read_only) = (None, None, None, false);
+    let mut folders = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--transcript" => transcript = Some(args.next()?),
+            "--folder" => folders.push(args.next()?),
             "--store" => store = Some(args.next()?),
             "--since" => since = Some(args.next()?),
             "--read-only" => read_only = true,
@@ -43,7 +47,8 @@ pub(crate) fn run(args: Vec<String>) -> Option<ExitCode> {
         }
     }
     let (what, work): (String, Box<dyn FnOnce() -> Result<String, String> + Send>) = match (transcript, store) {
-        (Some(file), None) if since.is_none() && !read_only => (file.clone(), Box::new(move || of_transcript(&file))),
+        (None, store) if !folders.is_empty() => (folders.join(", "), Box::new(move || sessions::of_folders(&folders, store.as_deref(), since.as_deref(), !read_only))),
+        (Some(file), None) if since.is_none() && !read_only && folders.is_empty() => (file.clone(), Box::new(move || of_transcript(&file))),
         (None, Some(dir)) => (dir.clone(), Box::new(move || of_store(&dir, since.as_deref(), !read_only))),
         _ => return None,
     };
@@ -102,6 +107,11 @@ fn of_transcript(file: &str) -> Result<String, String> {
         (text::string(name), spent(m))
     }).collect();
     Ok(dumped(&obj(vec![("format", int(2)), ("models", obj(models)), ("totals", spent(&total))])))
+}
+
+/// The prices a sum took.
+fn prices_of(s: &Sum) -> Value {
+    Value::Arr(s.prices.iter().map(|(source, date)| obj(vec![("source", string(source)), ("date", string(date))])).collect())
 }
 
 /// The requests, tokens and cost of a sum, unrounded: USD is null when part of it is unknown.
@@ -380,7 +390,6 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
             (Some(l), Some(u)) if l.usd > 0.0 => Value::Float(round(u / l.usd, 4)),
             _ => Value::Null,
         };
-        let prices_taken = sum.prices.iter().map(|(source, date)| obj(vec![("source", string(source)), ("date", string(date))])).collect();
         agents.push(obj(vec![
             ("agent_id", string(&aid)),
             ("name", opt(entry.name.or(name))),
@@ -402,7 +411,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
             ("unpriced_requests", int(sum.unpriced.into())),
             ("unpriced_tokens", int(sum.unpriced_tokens)),
             ("cost_from", string(if from_log { "harness.jsonl" } else { "records" })),
-            ("prices", Value::Arr(prices_taken)),
+            ("prices", prices_of(&sum)),
         ]));
     }
     let totals = obj(vec![

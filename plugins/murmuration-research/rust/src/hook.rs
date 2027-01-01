@@ -513,7 +513,12 @@ pub(crate) fn abspath(p: &str) -> io::Result<String> {
 
 /// The folder of per-agent state files, created with a `.gitignore` that ignores everything in it (`handback.harness_dir`).
 pub(crate) fn harness_dir(root: &str) -> io::Result<PathBuf> {
-    let path = store_dir(root)?.join(HARNESS);
+    make_harness(&store_dir(root)?)
+}
+
+/// The harness folder of the store `store`, made when missing and kept out of git.
+pub(crate) fn make_harness(store: &Path) -> io::Result<PathBuf> {
+    let path = store.join(HARNESS);
     if !path.is_dir() {
         std::fs::create_dir_all(&path)?;
         std::fs::write(path.join(".gitignore"), "*\n")?;

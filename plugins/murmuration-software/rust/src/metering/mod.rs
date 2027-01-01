@@ -4,9 +4,6 @@
 //! `agent_usage` reads what an agent's transcript and the session's compaction log gained since the last call.
 //! `context_size` reads the end of the main thread's transcript.
 
-// the query that reads these comes with the next commit
-#![allow(dead_code, unused_imports)]
-
 mod figure;
 mod price;
 mod records;
