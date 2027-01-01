@@ -27,7 +27,7 @@ The design note is corrected in each case.
 | A final record counts for the session it names | It stands only while it covers the session's transcripts | A fork's record holds its parent's cost, so both were added; some records cover only a later run and showed 0.00 USD. 0.6.0 has both faults |
 | The main thread's endpoint is noted once per session | Again when it changes, and read from the stores of all folders | A session can move to another worktree or endpoint |
 | `lab_roots` is reused | Gone | It had one caller left |
-| A live count misses a little (1.8 % of USD) | It can be above or below | 1.8 % was measured on recorded output counts. The released estimate gives 5.7 % too much on the same hosts |
+| A live count misses a little (1.8 % of USD) | It can be above or below | 1.8 % was measured on recorded output counts. The estimate of 0.6.0 gave 5.7 % too much on the same hosts, and C2 no longer uses it for finished replies |
 | The boundary check skips tests | Only the test items themselves | A test-only import at the top had exempted the whole file |
 
 ## What release D needs to know
@@ -56,21 +56,24 @@ The design note is corrected in each case.
 - The download does not do this by itself: in the lookup order of section 4, public prices hold for known public endpoints only.
 - Unchanged: a request on record at another endpoint, without a price for it, has an unknown cost. So has a model without a public price. Of the 380 sessions, 318 use at least one model that the shipped table lacks, mostly older ones, which the downloaded price file may cover.
 
-## Open question: how to count the output tokens of a reply
+## Decided: how the output tokens of a reply are counted
 
-For each reply, Claude Code writes the number of output tokens in the transcript. That number can be too low, because Claude Code sometimes saves it while the reply is still being written. So the hook also makes its own estimate from the length of the text, one token per 1.3 characters, and charges the larger of the two numbers.
+For each reply, Claude Code writes the number of output tokens in the transcript. A reply whose `stop_reason` is set is finished, and its number is final: it is charged as it is (Eliott, 2027-01-01). Without a `stop_reason` the number can be a first count, so the larger of it and an estimate from the text, one token per 1.3 characters, is charged. 0.6.0 did that for every reply and charged long finished ones too much.
 
-The estimate is often larger than a correct number too, and then the reply is charged too much. A finished reply can be recognised: its `stop_reason` is set. The question is whether to trust Claude Code's number for finished replies and keep the estimate for the others.
-
-The table compares each rule's USD with Claude Code's own final total, over 2870 sessions. A plus means that we count too much.
+USD against Claude Code's own final total, over 2870 sessions. A plus means that we count too much.
 
 | Rule | Claude Code 2.1.347 and later, 126 sessions: sum, median session | Older, 2744 sessions: sum, median session |
 |:--|:--|:--|
-| Now: always the larger number | +5.7 %, +3.8 % | +1.6 %, 0 |
-| Proposed: Claude Code's number for finished replies, the larger one for others | −1.9 %, −0.2 % | −5.8 %, 0 |
+| 0.6.0: always the larger number | +5.7 %, +3.8 % | +1.6 %, 0 |
+| Now: Claude Code's number for finished replies, the larger one for others | −1.9 %, −0.2 % | −5.8 %, 0 |
 | For comparison: always Claude Code's number | −1.9 %, −0.2 % | −7.7 %, 0 |
 
-The same count sets what an agent has spent of its USD budget. Over 136 budgeted agents the proposed rule counts 7.4 % less, so an agent would work a little longer before its budget stops it. Final session totals do not change. The rule is unchanged until Eliott decides.
+The table comes from a script. The built program was then compared on 99 recent sessions: output tokens −0.9 % in sum, −0.05 % for the median session; USD −1.2 % and −0.2 % over the 87 sessions with a cost on both sides.
+
+- An agent works a little longer before its budget stops it: 7.4 % less is counted over 136 budgeted agents.
+- About 500 of 260,719 finished replies have a number that is plainly too low, mostly from older versions, about 1 % of output tokens. No code handles them.
+- The record of a finished reply has `output_estimate` null. Resume points of 0.6.0 are read once more from the start, so the spend of an agent that is running during the update can drop. Its limits, raises and timers stay.
+- The `basis` text in `harness.jsonl` still describes the 0.6.0 rule. Recorded golden scenarios hold that text, and they are never rewritten. Correct it when those scenarios change for another reason.
 
 ## Limits
 

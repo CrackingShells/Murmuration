@@ -108,6 +108,8 @@ A first run takes 1.5 to 1.7 times as long and up to 9 times the memory; a later
 The hand-over note for release D, the index and R03 where it was wrong. The pull request draft tells users about the sessions that now show an unknown cost. No push.
 
 Result 4: done. Hand-over note R05, index and R03 updated; the pull request draft is in the shared notes folder. All automated checks of the campaign README pass on macOS at `2f6fc52`, after which only the roadmap and the reports change: 21 cargo tests, goldens, vendor check, core check, the self-tests of the changed scripts in both plugins, both e2e scripts with the local build, commitizen. Not run: CI, and everything but `cargo test` on Windows. Nothing is pushed.
+
+Added on 2027-01-01, after Eliott's decision on finished replies: the output count changed (R05, "Decided"). Rerun on macOS with that change: all of the above, with one new golden scenario, plus every script self-test of both plugins. An agent started by the 0.6.0 program and continued by this build keeps its limit, raise and timers, and its spend is corrected. Live figures of step 2 and the times of step 3 were measured before this change and not again.
 **Deliverables**: `__reports__/usage_metering/`, the draft in the shared notes folder
 **Consistency Checks**: `uvx --from commitizen==4.19.2 cz check --rev-range origin/main..HEAD` (expected: PASS)
 **Commit**: `reports(usage_metering): hand over to release D`
