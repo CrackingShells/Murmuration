@@ -135,13 +135,15 @@ Measured read-only on the 900 latest local sessions, 2027-01-01: 673 have a fina
    | Final, endpoint public or unknown | Final record | Claude Code's own figure, named as such |
    | Final, another endpoint on record | Final record | Live count at the prices of `prices.json`, else unknown. Claude Code's figure uses public prices there |
    | Final record with `hasUnknownModelCost` | Final record | As the row above: the host says that its figure is incomplete |
-   | No final record, or requests of a transcript after the last one | Live count, marked `live` | Live count, or unknown |
+   | No final record, or one that does not stand for the session | Live count, marked `live` | Live count, or unknown |
 
-   A compaction call alone leaves the final figure standing: only the requests of a transcript are looked at, not those of the compaction log. On the local data 13 sessions, 184 USD together by their final records, have one such call 5 s to 55 min after the record; whether their totals hold it is not known.
+   A final record stands only while it covers the transcript requests counted for its session: none of them is newer than the record, none of the session's requests is counted in another session (the record of a fork holds its parent's cost), and the record has at least their input, cache read and cache write tokens (a record can cover only a later run). A record above the transcript is normal and stands. Output is not compared, as a transcript gives an estimate of it. A compaction call of the log enters none of the three: on the local data 13 sessions, 184 USD together by their final records, have one 5 s to 55 min after the record; whether their totals hold it is not known.
+
+   Of sessions that share requests, the parent counts them: the one whose first prompt was queued first (a fork queues its own after all it copied), then the one with fewer records naming another session, then one with a final record.
 
    A final record counts for the session it names, whichever file holds it. No local record has `hasUnknownModelCost` set, so what the host writes there is not known.
 3. **Final totals are never split among agents.** The agent table stays a live count, and the report says so.
-4. **What the boundary check forbids outside `metering/`:** the compaction log, `cost-state`, the host's usage field names, a table of prices. **What it allows:** an agent's `.meta.json` and transcript where they are read for a name, a brief or a number of steps (`handback`, `hook.rs`, `calls_of`), and the `cwd`, `sessionId` and `agent-setting` of a transcript where they find and name a session (`usage/sessions.rs`), because that is not usage; prices a caller gives to the cost model; tests and recorded data. An exemption names the function, not the file.
+4. **What the boundary check forbids outside `metering/`:** the compaction log, `cost-state`, the host's usage field names, a table of prices. **What it allows:** an agent's `.meta.json` and transcript where they are read for a name, a brief or a number of steps (`handback`, `hook.rs`, `calls_of`), and the `cwd`, `sessionId`, `agent-setting` and time of the first `queue-operation` of a transcript where they find, name and order a session (`usage/sessions.rs`), because that is not usage; prices a caller gives to the cost model; tests and recorded data. An exemption names the function, not the file.
 5. **Policy order:** profile, global `policy`, global `plugins.<name>.policy`, local `policy`, local `plugins.<name>.policy`. A hook skips a broken file and goes on. A tool names the file and the error.
 
 Traps:

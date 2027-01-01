@@ -13,7 +13,7 @@ use crate::metering::{self, Facts, Kept, Prices, Sum, Whole, MAIN_THREAD};
 use crate::platform::{self, names};
 use crate::text::{self, text};
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
@@ -45,28 +45,38 @@ struct Found {
     cwd: String,
     /// the label of its main thread
     main: String,
+    /// when its first prompt was queued: a fork copies the messages of its parent, and queues its own first prompt after the parent did
+    queued: Option<i64>,
 }
 
-/// The first `cwd` of a transcript and its `--agent` name.
-fn head(transcript: &Path) -> (Option<String>, Option<String>) {
-    let (mut cwd, mut setting) = (None, None);
-    let Ok(file) = std::fs::File::open(transcript) else { return (cwd, setting) };
-    for line in BufReader::new(file).split(b'\n').take(HEAD_LINES).map_while(Result::ok) {
+/// The first `cwd` of a transcript, its `--agent` name and the time of its first queued prompt, which in a fork follows all it copied.
+fn head(transcript: &Path) -> (Option<String>, Option<String>, Option<i64>) {
+    let (mut cwd, mut setting, mut queued) = (None, None, None);
+    let Ok(file) = std::fs::File::open(transcript) else { return (cwd, setting, queued) };
+    for (at, line) in BufReader::new(file).split(b'\n').map_while(Result::ok).enumerate() {
+        if at >= HEAD_LINES && (cwd.is_none() || queued.is_some()) {
+            break;
+        }
         let line = String::from_utf8_lossy(&line);
-        if !(cwd.is_none() && line.contains("\"cwd\"") || setting.is_none() && line.contains("\"agent-setting\"")) {
+        let wanted = at < HEAD_LINES && (cwd.is_none() && line.contains("\"cwd\"") || setting.is_none() && line.contains("\"agent-setting\""));
+        if !(wanted || queued.is_none() && line.contains("\"queue-operation\"")) {
             continue;
         }
         let Ok(rec) = json::loads(&line) else { continue };
         let string_of = |key: &str| str_of(rec.get(key)).map(|t| text::string(&t)).filter(|s| !s.is_empty());
+        let is = |kind: &str| str_of(rec.get("type")).is_some_and(|t| text::eq(&t, kind));
         cwd = cwd.or_else(|| string_of("cwd"));
-        if str_of(rec.get("type")).is_some_and(|t| text::eq(&t, "agent-setting")) {
+        if is("agent-setting") {
             setting = setting.or_else(|| string_of("agentSetting"));
         }
-        if cwd.is_some() && setting.is_some() {
+        if is("queue-operation") {
+            queued = queued.or_else(|| string_of("timestamp").and_then(|t| hook::parse_iso(&t).ok().flatten()));
+        }
+        if cwd.is_some() && setting.is_some() && queued.is_some() {
             break;
         }
     }
-    (cwd, setting)
+    (cwd, setting, queued)
 }
 
 /// The sessions run in `folders` or below them. A project folder is opened only when its name starts with a folder's encoded name.
@@ -82,11 +92,11 @@ fn find(projects: &Path, folders: &[String]) -> Vec<Found> {
             if !transcript.metadata().is_ok_and(|m| m.is_file()) {
                 continue;
             }
-            let (Some(cwd), setting) = head(&transcript) else { continue };
+            let (Some(cwd), setting, queued) = head(&transcript) else { continue };
             let at = comparable(&cwd);
             let Some(folder) = folders.iter().filter(|f| at.starts_with(comparable(f))).max_by_key(|f| f.len()) else { continue };
             let main = setting.map_or_else(|| "main thread".to_string(), |s| format!("{s} (main thread)"));
-            found.push(Found { id: id.to_string(), transcript, folder: folder.clone(), cwd, main });
+            found.push(Found { id: id.to_string(), transcript, folder: folder.clone(), cwd, main, queued });
         }
     }
     found
@@ -158,16 +168,28 @@ struct Query<'a> {
     stores: BTreeMap<PathBuf, Store>,
     prices: &'a Prices,
     write: bool,
-    seen: HashSet<text::Text>,
+    /// who counts each request, by its id
+    seen: HashMap<text::Text, usize>,
     copied: u64,
 }
 
 impl Query<'_> {
-    /// Keeps of `requests` those whose id no thread read before holds.
-    fn once(&mut self, requests: &mut Vec<Kept>) {
-        let before = requests.len();
-        requests.retain(|k| k.key.clone().is_none_or(|key| self.seen.insert(key)));
+    /// Keeps of `requests`, which the session numbered `by` holds, those whose id no thread read before holds. Says whether another session counts one of them.
+    fn once(&mut self, by: usize, requests: &mut Vec<Kept>) -> bool {
+        let (before, mut elsewhere) = (requests.len(), false);
+        requests.retain(|k| match k.key.clone().map(|key| self.seen.entry(key)) {
+            Some(Entry::Occupied(counted)) => {
+                elsewhere |= *counted.get() != by && k.counts();
+                false
+            }
+            Some(Entry::Vacant(first)) => {
+                first.insert(by);
+                true
+            }
+            None => true,
+        });
         self.copied += (before - requests.len()) as u64;
+        elsewhere
     }
 
     /// The harness folder that speaks of a session: in the store the hook wrote for it, the nearest from its `cwd` up to its folder (as `hook::lab_root` finds it), else in `--store`.
@@ -257,8 +279,7 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
     };
     let lock = harness.as_deref().filter(|_| write).and_then(|h| budget::lock_agent(h, "usage-query").ok());
     let stores = harness.iter().map(|h| (h.clone(), Store::open(root.clone(), h))).collect();
-    let mut query = Query { own: harness, place, stores, prices: &prices, write: lock.is_some(), seen: HashSet::new(), copied: 0 };
-
+    let mut query = Query { own: harness, place, stores, prices: &prices, write: lock.is_some(), seen: HashMap::new(), copied: 0 };
     // every main thread first: a final record counts for the session it names, whichever transcript holds it
     let mut facts = Facts::default();
     let mut read = Vec::new();
@@ -273,30 +294,30 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
                 (copied, requests, true)
             },
         );
-        let start = requests.iter().filter_map(Kept::ts).reduce(f64::min);
-        read.push((copied, start, session, requests, whole));
+        read.push((copied, session, requests, whole));
     }
-    // a request a fork copied counts in the session it was copied from: the one with fewer copies is read first
-    read.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.unwrap_or(f64::MAX).total_cmp(&b.1.unwrap_or(f64::MAX))).then_with(|| a.2.id.cmp(&b.2.id)));
+    // a request a fork copied counts in the session it was copied from, which is read first: the one whose first prompt was queued first, else the one with fewer copies, else the one that ended
+    let ended = |id: &str| facts.has_final(id);
+    read.sort_by_cached_key(|(copied, session, ..)| (session.queued.unwrap_or(i64::MAX), *copied, !ended(&session.id), session.id.clone()));
 
     // a request counts once: in its own session's files before a copy of them
     let mut sessions = Vec::new();
-    for (_, _, session, mut main, whole) in read {
-        query.once(&mut main);
+    for (at, (_, session, mut main, whole)) in read.into_iter().enumerate() {
+        let mut shared = query.once(at, &mut main);
         let harness = query.harness_of(&session);
         let (mut agents, missing) = query.agents(&session, harness.as_deref());
-        agents.iter_mut().filter(|a| !a.copy).for_each(|a| query.once(&mut a.requests));
-        sessions.push((session, harness, main, agents, whole, missing));
+        agents.iter_mut().filter(|a| !a.copy).for_each(|a| shared |= query.once(at, &mut a.requests));
+        sessions.push((session, harness, main, agents, whole, missing, shared));
     }
     let mut listed = Vec::new();
-    for (session, harness, main, mut agents, whole, missing) in sessions {
-        agents.iter_mut().filter(|a| a.copy).for_each(|a| query.once(&mut a.requests));
+    for (at, (session, harness, main, mut agents, whole, missing, mut shared)) in sessions.into_iter().enumerate() {
+        agents.iter_mut().filter(|a| a.copy).for_each(|a| shared |= query.once(at, &mut a.requests));
         let (count, mut labels, mut threads) = (agents.len(), vec![session.main.clone()], vec![main]);
         for agent in agents {
             labels.push(agent.label);
             threads.push(agent.requests);
         }
-        let figure = metering::figure(&session.id, threads, &facts, harness.as_deref(), &prices, whole && missing == 0);
+        let figure = metering::figure(&session.id, threads, &facts, harness.as_deref(), &prices, whole && missing == 0, shared);
         listed.push((figure, labels, session, count, missing));
     }
     listed.retain(|(figure, ..)| since.is_none_or(|s| figure.start.is_some_and(|t| t * 1e6 >= s as f64))); // CAST: microseconds of this era are exact
@@ -406,14 +427,15 @@ mod tests {
         let x1 = project.join("ended").join("subagents").join("agent-x1.jsonl");
         put(store.join(HARNESS).join("usage").join("ended").join("x1.jsonl"), &[format!(r#"{{"v":1,"agent":"x1","transcript":{}}}"#, dumped(&string(&x1.to_string_lossy())))]);
         // the folder of an earlier session holds a copy of an agent of a later one: it counts in the later one
-        for holder in ["ended", "partly"] {
+        put(main("old"), &[line("old", "o", 6, 1), total("old", 700, 50, "")]);
+        for holder in ["old", "partly"] {
             put(project.join(holder).join("subagents").join("agent-y.jsonl"), &[line("partly", "j", 9, 4)]);
         }
         // a fork: it holds the requests and the total of the session it was forked from, and ran on
         put(main("fork"), &[line("ended", "a", 1, 10), total("ended", 100, 11, ""), line("fork", "d", 4, 20)]);
         put(main("resumed"), &[line("resumed", "e", 5, 30), total("resumed", 300, 30, ""), line("resumed", "f", 7, 1)]);
         put(main("elsewhere"), &[line("elsewhere", "g", 8, 40), total("elsewhere", 400, 41, "").replace(r#","cacheCreationEphemeral1hInputTokens":3"#, "")]);
-        put(main("partly"), &[line("partly", "h", 9, 50), total("partly", 500, 51, r#","hasUnknownModelCost":true"#).replace(r#""cacheCreationInputTokens":7,"cacheCreationEphemeral1hInputTokens":3"#, r#""cacheCreationInputTokens":0"#)]);
+        put(main("partly"), &[line("partly", "h", 9, 50), total("partly", 500, 55, r#","hasUnknownModelCost":true"#).replace(r#""cacheCreationInputTokens":7,"cacheCreationEphemeral1hInputTokens":3"#, r#""cacheCreationInputTokens":0"#)]);
         put(store.join(HARNESS).join("usage").join("elsewhere").join("endpoints"), &[r#"{"ts": 1.0, "endpoint": "gateway"}"#.to_string()]);
         // one log for a session: the call that names no agent is the main thread's, the other the agent's; the fork carries a copy
         let call = |sid: &str, id: &str, run: &str, input: u32| {
@@ -431,7 +453,7 @@ mod tests {
         let trees = [("away", tree.clone(), tree.clone(), 11, 60), ("nested", tree.join("sub").join("deeper"), tree.join("sub"), 12, 70)];
         for (sid, cwd, home, min, input) in &trees {
             let own = line(sid, &format!("m-{sid}"), *min, *input).replace(&dumped(&string(&lab_name)), &dumped(&string(&cwd.to_string_lossy())));
-            put(project_of(cwd).join(format!("{sid}.jsonl")), &[own, total(sid, 999, input + 1, "")]);
+            put(project_of(cwd).join(format!("{sid}.jsonl")), &[own, total(sid, 999, input + 8, "")]);
             std::fs::create_dir_all(cwd).unwrap();
             put(home.join("store").join(HARNESS).join("usage").join(sid).join("endpoints"), &[r#"{"ts": 1.0, "endpoint": "gateway"}"#.to_string()]);
         }
@@ -439,6 +461,16 @@ mod tests {
         put(z1.clone(), &[line("away", "n", 11, 7)]);
         let theirs = tree.join("store").join(HARNESS).join("usage").join("away");
         put(theirs.join("z1.jsonl"), &[format!(r#"{{"v":1,"agent":"z1","transcript":{}}}"#, dumped(&string(&z1.to_string_lossy())))]);
+        // a record that covers less than the transcript holds
+        put(main("short"), &[line("short", "s1", 13, 50), line("short", "s2", 14, 50), total("short", 600, 60, "")]);
+        // a fork under its own id, whose record holds its parent's cost: the parent is the one whose first prompt was queued first, whatever the ids say, and a fork of a fork follows
+        let queued = |sid: &str, min: u32| format!(r#"{{"type":"queue-operation","operation":"enqueue","sessionId":"{sid}","timestamp":"2026-12-01T10:{min:02}:00.000+00:00"}}"#);
+        for [parent, fork] in [["q1", "q2"], ["r2", "r1"]] {
+            let first = format!("{parent}-a");
+            put(main(parent), &[queued(parent, 19), line(parent, &first, 20, 8), total(parent, 800, 8, "")]);
+            put(main(fork), &[queued(fork, 30), line(fork, &first, 20, 8), line(fork, &format!("{fork}-b"), 31, 2), total(fork, 900, 10, "")]);
+        }
+        put(main("r0"), &[queued("r0", 40), line("r0", "r2-a", 20, 8), line("r0", "r1-b", 31, 2), line("r0", "r0-c", 41, 3), total("r0", 950, 13, "")]);
         let writes = |t: &Value| ["cache_write", "cache_write_5m", "cache_write_1h"].map(|k| t.get(k).map_or_else(|| "-".to_string(), dumped)).join("/");
         let summary = || {
             let folders = [lab_name.clone(), tree.to_string_lossy().into_owned()];
@@ -462,13 +494,20 @@ mod tests {
             "ended final usd=200.0 claude_code input=40 writes=7/4/3",
             "fork live usd=20.0 prices input=20 writes=0/0/0",
             "resumed live usd=31.0 prices input=31 writes=0/0/0",
+            "old live usd=1.0 prices input=1 writes=0/0/0",
             "elsewhere final usd=40.0 prices input=41 writes=7/null/null",
-            "partly final usd=54.0 prices input=51 writes=0/0/0",
-            "away final usd=67.0 prices input=61 writes=7/4/3",
-            "nested final usd=70.0 prices input=71 writes=7/4/3",
+            "partly final usd=54.0 prices input=55 writes=0/0/0",
+            "away final usd=67.0 prices input=68 writes=7/4/3",
+            "nested final usd=70.0 prices input=78 writes=7/4/3",
+            "short live usd=100.0 prices input=100 writes=0/0/0",
+            "q1 final usd=800.0 claude_code input=8 writes=7/4/3",
+            "r2 final usd=800.0 claude_code input=8 writes=7/4/3",
+            "q2 live usd=2.0 prices input=2 writes=0/0/0",
+            "r1 live usd=2.0 prices input=2 writes=0/0/0",
+            "r0 live usd=3.0 prices input=3 writes=0/0/0",
         ]);
-        assert_eq!(first.1, ["main thread 393", "subagent x1 1005", "subagent y 4", "subagent z1 7"]);
-        assert_eq!((first.2.as_str(), first.3.as_str()), ("3", "28/null/null"));
+        assert_eq!(first.1, ["main thread 517", "subagent x1 1005", "subagent y 4", "subagent z1 7"]);
+        assert_eq!((first.2.as_str(), first.3.as_str()), ("7", "42/null/null"));
         // a second query reads on from where the first stopped, and the totals it read stand
         assert_eq!(summary(), first);
         // the main thread's calls gone from the log, and its resume point: the records alone still say which requests are calls

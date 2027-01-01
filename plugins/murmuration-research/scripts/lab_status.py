@@ -714,7 +714,7 @@ def report_spend(root):
     out.append("")
     out += table(tab)
     out.append("`final`: Claude Code's own record of the session's tokens. It can hold calls that no transcript has, which a live count does not cover, "
-               "and a compaction after that record may be missing from it. `live`: counted from the transcripts; some output counts are estimates, "
+               "and a compaction after that record may be missing from it. It stands only while it covers the session's transcripts. `live`: counted from the transcripts; some output counts are estimates, "
                "so it can be above or below the real figure.")
     used = sorted({(p["source"], p["date"]) for s in sessions for p in s["prices"]})
     if used:
