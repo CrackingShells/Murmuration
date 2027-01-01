@@ -22,7 +22,8 @@ Everything below reads the profile.
 | Tests | `tests/golden/` | Recorded hook output that the research plugin must keep producing |
 
 Gates, from the repository root: `scripts/vendor_core.py --check`, `scripts/golden_hooks.py --check`
-(it also runs `scripts/check_core_generic.py`, which refuses a research-only literal in core),
+(it also runs `scripts/check_core_generic.py`, which refuses a research-only literal in core, and
+usage read or a price held outside `rust/src/metering/`),
 `scripts/e2e_handoff.py`, `scripts/e2e_family.py`, and each script's `--selftest`.
 
 ## Manifests and the checker

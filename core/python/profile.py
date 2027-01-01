@@ -409,17 +409,18 @@ def front_matter(path):
     raise AssertionError("%s: front matter is not closed" % path)
 
 
-def compare_research(plugin, profile, handback, prices):
-    """Assert that `profile` agrees with the hooks' fallback (handback.RESEARCH_FALLBACK), the agent files' front matter and the prices of `/lab-status`."""
+def compare_research(plugin, profile, handback):
+    """Assert that `profile` agrees with the hooks' fallback (handback.RESEARCH_FALLBACK), the agent files' front matter and the shipped price table."""
     assert handback._values(profile) == handback.RESEARCH_FALLBACK, "the profile drifted from handback.RESEARCH_FALLBACK"
     turns = profile["policy"]["worker.turn_limit"]["value"]
     for role, v in profile["roles"].items():
         fm = front_matter(os.path.join(plugin, "agents", role + ".md"))
         assert fm["model"] == v["model"], "%s: model %s in the profile, %s in agents/%s.md" % (role, v["model"], fm["model"], role)
         assert int(fm["maxTurns"]) == turns, "%s: maxTurns %s, worker.turn_limit %s" % (role, fm["maxTurns"], turns)
-    row = prices["claude-sonnet-5-5"]
+    with open(os.path.join(plugin, "rust", "src", "metering", "price.rs"), encoding="utf-8") as fh:   # the profile cites this table's Sonnet row
+        inp, _, read, write = (float(x) for x in re.search(r'\("claude-sonnet-5-5", \[([^\]]*)\]', fh.read()).group(1).split(",")[:4])
     ratios = profile["policy"]["price_ratios"]["value"]
-    assert (ratios["rho"], ratios["alpha"]) == (row[2] / row[0], row[3] / row[0]), "price_ratios drifted from lab_status.PRICES"
+    assert (ratios["rho"], ratios["alpha"]) == (read / inp, write / inp), "price_ratios drifted from the price table of rust/src/metering/price.rs"
 
 
 def research_profile_matches_fallback(handback):
@@ -429,16 +430,14 @@ def research_profile_matches_fallback(handback):
     plugin = os.path.join(above if os.path.basename(above) == "plugins" else os.path.join(above, "plugins"), "murmuration-research")
     if not os.path.isdir(os.path.join(plugin, "scripts")):
         return print("research_profile_matches_fallback: skipped (this is an installed plugin, not the repository)")
-    sys.path.insert(0, os.path.join(plugin, "scripts"))
-    from lab_status import PRICES   # an import failure fails the selftest
     profile, _ = load_profile(plugin)
-    compare_research(plugin, profile, handback, PRICES)
+    compare_research(plugin, profile, handback)
 
     def mutated(edit):
         p = copy.deepcopy(profile)
         edit(p)
         try:
-            compare_research(plugin, p, handback, PRICES)
+            compare_research(plugin, p, handback)
         except AssertionError:
             return
         raise AssertionError("a mutated profile still matched")

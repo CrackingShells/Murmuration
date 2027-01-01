@@ -8,7 +8,8 @@ allowed-tools: Bash(python3 *lab_status.py*)
 # /lab-status
 
 Prints what is open in the lab, what each claim currently stands at, and what the work has cost
-so far in USD. It only reads files; it changes nothing.
+so far in USD. It changes no file of the project; what it read of the transcripts is kept in
+`__statera__/.harness/`.
 
 Run it from the project folder (the one that holds `__statera__/`):
 
@@ -37,22 +38,27 @@ specified, and what it could not read is not counted. They report:
 - a claim with no `label:`;
 - a `supersedes:` that names no claim;
 - a PI decision section that is malformed or cannot be applied;
-- a transcript that could not be read.
+- a `prices.json` or one of its rows that cannot be used, a record file or an agent's requests that
+  could not be read, or a missing `git`.
 
 Fix the file named in the warning, or tell the user; do not ignore it.
 
-**Spend** is read from Claude Code's transcripts and is in USD.
+**Spend** is counted by the plugin's program (`murmuration usage`) and is in USD.
 
 - The sessions counted are those that ran in the project folder, below it, or in another git
   worktree of the same repository (without `git`, only the project folder).
-- A session that has ended is counted at the cost Claude Code recorded for it (`exact`). A session
-  still open is counted at list price from its transcript (`at least`: helper-model calls are left
-  out).
-- The `where` table groups the sessions. The agent table prices each agent's messages at list price.
-  A `+` after a figure means at least: some of that subagent's output tokens are stored at their
-  start-of-stream value, so the figure is a lower bound. No `+` means every request of that agent was
-  stored in full.
-- If no transcripts are found the output says so; do not estimate.
+- A `final` session shows Claude Code's own record of its tokens. Its USD is Claude Code's figure
+  (`USD from: Claude Code`), or the record priced with `prices.json` where that figure does not apply
+  (`prices`). A final record can hold calls that no transcript has, which a live count does not
+  cover, and a compaction after the record may be missing from it.
+- A `live` session is counted from its transcripts. Some output counts are estimates, so the figure
+  can be above or below the real one: do not call it a lower bound.
+- `unknown` is a cost that cannot be told, never zero. `incomplete` marks a sum with an unknown part:
+  quote it as incomplete. A session from before this version with no final record shows its tokens
+  and an unknown cost. A `prices.json` row with `"endpoint": "*"` for its model, in
+  `.murmuration/prices.json` or `~/.config/murmuration/prices.json`, prices it.
+- The agent table is a live count, also for final sessions, so it need not add up to the totals.
+- If spend is `unavailable`, or no transcripts are found, the output says so; do not estimate.
 - `--spend [--project DIR]` prints only this section, for a folder that is not a lab.
 
 If the project has no `__statera__/` folder the script says there is no lab; tell the user to

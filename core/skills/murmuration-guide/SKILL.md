@@ -109,7 +109,7 @@ Everything is under the plugin's store folder, `<store>` below the lab root that
 | `handbacks/` | the hand-back hook | one file per finished agent: its report, verbatim |
 | `leaves.jsonl` | `/leaf` (murmuration-software only) | a leaf's worktree, branch and target dir when created (`new`) and removed (`done`) |
 | `handoffs/` | the lead, through `handoff.py` (murmuration-software only) | one hand-off note per fresh lead session |
-| `.harness/` | the budget hook | per-agent state and locks. Internal, git-ignored; do not edit |
+| `.harness/` | the budget hook, `murmuration usage` | per-agent state, usage records and locks. Internal, git-ignored; do not edit |
 | `.murmuration/policy.json` (project root), `~/.config/murmuration/policy.json` | you | policy overrides (below) |
 | `.murmuration/prices.json` (project root), `~/.config/murmuration/prices.json` | you | prices of models the hook cannot price itself (format: the plugin's README) |
 
