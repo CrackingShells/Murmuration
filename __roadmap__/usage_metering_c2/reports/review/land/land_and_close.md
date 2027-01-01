@@ -14,7 +14,13 @@
 **Implementation Logic**:
 From 0.5.0 to the published 0.6.0, from the real GitHub source, in an isolated configuration. This part runs early, beside the first level. Then from 0.6.0 to this branch, on macOS and on Windows. Remove packages and scratch data afterwards.
 
-Result 1: pending
+Result 1, 0.5.0 to the published 0.6.0: done on macOS, 2027-01-01 (Claude Code 2.1.316, headless, haiku, one long session with both plugins, own plugin cache folder and local scope). No defect seen.
+- Source: this repository on GitHub, through a marketplace of the test's own, because the public one pins no version and so can only install the latest. Its entries named the tag `v0.5.0`; removing that stands in for publishing the release. `claude plugin marketplace update` and `claude plugin update` then fetched 0.6.0 at `5beb988`.
+- The git guard refused, and the time limit stopped agents, before the update, after it without a reload, and after the reload. The binary was 0.5.0 until the first prompt after `/reload-plugins`, then 0.6.0. No message at any prompt.
+- An agent started under 0.5.0 and continued under 0.6.0 kept its limits and its spend; an independent count of its transcript gives the same input and cache tokens.
+- Not tested: the public marketplace, the `/plugin` screen, a second or restarted session, a stop by USD, a raise, Windows.
+
+Result 1: pending (0.6.0 to this branch)
 **Deliverables**: this file
 **Consistency Checks**: `! grep -q '^Result 1: pending' __roadmap__/usage_metering_c2/reports/review/land/land_and_close.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c2): record the live updates`
