@@ -10,8 +10,8 @@ Every check of the release has a stated result, and release D has its hand-over 
 - [ ] Both reviews are closed
 
 ## Success Gates
-- ⬜ `[static]` Each check has a result or is named as not done
-- ⬜ `[static]` Nothing is pushed; no build, worktree or process is left except the branch's own worktree
+- ✅ `[static]` Each check has a result or is named as not done
+- ✅ `[static]` Nothing is pushed; no build, worktree or process is left except the branch's own worktree
 
 ## Status
 ```mermaid

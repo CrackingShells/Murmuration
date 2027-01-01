@@ -10,7 +10,7 @@ Every finding is fixed or answered with evidence.
 - [ ] `lab_status_and_boundary` is merged
 
 ## Success Gates
-- ⬜ `[static]` Both reviews have no open finding
+- ✅ `[static]` Both reviews have no open finding
 
 ## Status
 ```mermaid

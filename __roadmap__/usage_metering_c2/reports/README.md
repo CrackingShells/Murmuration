@@ -10,8 +10,8 @@ One reader of Claude Code's files is left, and CI keeps it so.
 - [ ] `final_totals` and `policy_layer` are merged and the level is reviewed as a whole
 
 ## Success Gates
-- ⬜ `[static]` `lab_status.py` holds no parser, price or cache
-- ⬜ `[behavioral]` The boundary check fails on an injected violation in Rust and in Python, and runs in CI
+- ✅ `[static]` `lab_status.py` holds no parser, price or cache
+- ⬜ `[behavioral]` The boundary check fails on an injected violation in Rust and in Python, and runs in CI (seen failing in both; it is in the workflow, which first runs with the pull request)
 
 ## Status
 ```mermaid
