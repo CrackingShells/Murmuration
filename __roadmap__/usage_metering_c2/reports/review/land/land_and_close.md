@@ -2,7 +2,7 @@
 
 **Goal**: Every check of the release has a stated result, and the branch is ready for a pull request.
 **Pre-conditions**:
-- [ ] Both reviews are closed
+- [x] Both reviews are closed
 **Success Gates**:
 - ⬜ `[run]` All automated checks of the campaign README pass on the branch's tip
 - ⬜ `[behavioral]` The live checks below have a result, or are named as not done

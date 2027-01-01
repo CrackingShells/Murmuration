@@ -15,9 +15,9 @@ Every finding is fixed or answered with evidence.
 ## Status
 ```mermaid
 graph TD
-    review_totals[Attack the totals]:::planned
-    review_reuse_and_cost[Read for reuse and cost]:::planned
-    land[Land]:::planned
+    review_totals[Attack the totals]:::done
+    review_reuse_and_cost[Read for reuse and cost]:::done
+    land[Land]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -28,9 +28,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `review_totals.md` | 📄 Leaf Task | ⬜ Planned |
-| `review_reuse_and_cost.md` | 📄 Leaf Task | ⬜ Planned |
-| `land/` | 📁 Directory | ⬜ Planned |
+| `review_totals.md` | 📄 Leaf Task | ✅ Done |
+| `review_reuse_and_cost.md` | 📄 Leaf Task | ✅ Done |
+| `land/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
