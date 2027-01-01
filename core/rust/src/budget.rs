@@ -5,8 +5,8 @@
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
-use crate::metering::{agent_usage, context_size, plain_open, replace, Agent, Prices, Spend, Start, Usage};
-use crate::platform;
+use crate::metering::{agent_usage, context_size, Agent, Prices, Spend, Start, Usage};
+use crate::platform::{self, plain_open, replace};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;

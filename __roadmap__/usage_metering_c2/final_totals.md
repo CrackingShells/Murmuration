@@ -17,7 +17,7 @@
 - The plain file helpers of `resume.rs` (`plain_open`, `plain_file`, `replace`) move out of `metering/`.
 - No behaviour changes: the recorded scenarios and the output of `usage` stay byte for byte.
 
-Result 1: pending
+Result 1: done. Record paths are now built in `metering/` only (`metering::record_files` lists them, `kept_requests` is handed a reader instead of bytes); `plain_file`, `plain_open`, `replace` and `names` are in `platform.rs`. Checked once: over a store of 400 real agent transcripts older than a day, `usage --store` printed the same bytes before and after, reading only and writing; 18 Rust tests and the recorded scenarios pass.
 **Deliverables**: `core/rust/src/usage.rs`, `core/rust/src/metering/`, one home for the plain file helpers
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `refactor(metering): keep the record layout inside the module`

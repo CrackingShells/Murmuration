@@ -1,7 +1,13 @@
 //! Everything that differs by operating system, in one place.
 //!
+//! The plain file operations every module shares are here for their open flags.
+//!
 //! The decision of what to do on each OS lives in pure functions that take their inputs (`python_for`), so they are tested on
 //! every host. The `#[cfg]` wrappers only call the C library; a failure falls back to offset 0, as the Unix error path does.
+
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 /// The OS family a decision is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +109,63 @@ pub(crate) fn local_offset(epoch_s: i64) -> i64 {
     } else {
         as_utc - epoch_s
     }
+}
+
+/// True when `path` is missing or a regular file: not a symlink, not a FIFO, not a folder.
+pub(crate) fn plain_file(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) => m.is_file(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// `O_NOFOLLOW | O_NONBLOCK` of the host, or 0 where this build does not know them (the regular-file check after the open still holds).
+#[cfg(all(unix, any(target_os = "macos", target_os = "ios")))]
+const OPEN_SAFE: i32 = 0x0100 | 0x0004;
+#[cfg(all(unix, target_os = "linux", any(target_arch = "x86_64", target_arch = "x86")))]
+const OPEN_SAFE: i32 = 0o400_000 | 0o4000;
+#[cfg(all(unix, target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const OPEN_SAFE: i32 = 0o100_000 | 0o4000;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm"))))))]
+const OPEN_SAFE: i32 = 0;
+
+/// Opens a regular file that is not reached through a symlink and cannot block (a FIFO is refused). A file it creates is the owner's alone, like the host's transcripts.
+pub(crate) fn plain_open(path: &Path, write: bool, create: bool) -> std::io::Result<File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(write).create(create).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600).custom_flags(OPEN_SAFE);
+    }
+    let f = o.open(path)?;
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    Ok(f)
+}
+
+/// Puts `bytes` at `path` in one step: a reader sees the old file or the new one. The file is the owner's alone.
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600).custom_flags(OPEN_SAFE & !0x0004 & !0o4000);
+    }
+    o.open(&tmp)?.write_all(bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// The names of the entries of a folder; none when it is not a folder.
+pub(crate) fn names(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = entries.filter_map(Result::ok).filter_map(|e| e.file_name().into_string().ok()).collect();
+    names.sort();
+    names
 }
 
 #[cfg(test)]

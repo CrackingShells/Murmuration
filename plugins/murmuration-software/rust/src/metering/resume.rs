@@ -4,9 +4,9 @@
 use super::transcript::{Calls, Req};
 use super::{Picked, Skipped};
 use crate::json::{self, dumped, obj, Value};
+use crate::platform::{plain_open, replace};
 use crate::text::{self, text, Text};
 use std::collections::HashSet;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// Format of the saved resume point.
@@ -274,40 +274,6 @@ impl Files {
     }
 }
 
-/// True when `path` is missing or a regular file: not a symlink, not a FIFO, not a folder.
-pub(crate) fn plain_file(path: &Path) -> bool {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) => m.is_file(),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    }
-}
-
-/// `O_NOFOLLOW | O_NONBLOCK` of the host, or 0 where this build does not know them (the regular-file check after the open still holds).
-#[cfg(all(unix, any(target_os = "macos", target_os = "ios")))]
-const OPEN_SAFE: i32 = 0x0100 | 0x0004;
-#[cfg(all(unix, target_os = "linux", any(target_arch = "x86_64", target_arch = "x86")))]
-const OPEN_SAFE: i32 = 0o400_000 | 0o4000;
-#[cfg(all(unix, target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const OPEN_SAFE: i32 = 0o100_000 | 0o4000;
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm"))))))]
-const OPEN_SAFE: i32 = 0;
-
-/// Opens a regular file that is not reached through a symlink and cannot block (a FIFO is refused). A file it creates is the owner's alone, like the host's transcripts.
-pub(crate) fn plain_open(path: &Path, write: bool, create: bool) -> std::io::Result<File> {
-    let mut o = std::fs::OpenOptions::new();
-    o.read(true).write(write).create(create).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600).custom_flags(OPEN_SAFE);
-    }
-    let f = o.open(path)?;
-    if !f.metadata()?.is_file() {
-        return Err(std::io::Error::other("not a regular file"));
-    }
-    Ok(f)
-}
-
 fn row_of(hash: u64, r: &Req, model: u64, endpoint: u64) -> [u8; ROW] {
     // CAST: the counts were read as i64, the numbers of a table are far below 2^31
     let words = [hash, r.ts.map_or(NO_TIME, f64::to_bits), r.inp as u64, r.out as u64, r.cr as u64, r.cw as u64, r.cw5 as u64, r.cw1 as u64, r.chars as u64, model | endpoint << 32 | u64::from(r.fast) << 63];
@@ -446,22 +412,6 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     let tailcrc = u32::try_from(int_in(d.get("tailcrc"), 0, i128::from(u32::MAX))?).ok()?;
     let brief = opt_t(d.get("brief"))?;
     Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, calls, reclen: num_u64(d.get("reclen"))? })
-}
-
-/// Puts `bytes` at `path` in one step: a reader sees the old file or the new one. The file is the owner's alone.
-pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600).custom_flags(OPEN_SAFE & !0x0004 & !0o4000);
-    }
-    o.open(&tmp)?.write_all(bytes)?;
-    std::fs::rename(&tmp, path)
 }
 
 /// Appends the rows of the requests just closed to `.rows` (past what `.resume` named, which a crash may have left longer), then replaces `.resume`.

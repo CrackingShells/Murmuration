@@ -621,7 +621,7 @@ mod tests {
         }
         std::fs::write(&beside, asst("q1", 10, 0)).unwrap();
         let before = held();
-        assert_eq!(kept_requests(&root, "s", "b2", before.as_bytes(), &prices, pick, true).0.len(), 1);
+        assert_eq!(kept_requests(&root, "s", "b2", &|p| std::fs::read(p).ok(), &prices, pick, true).unwrap().0.len(), 1);
         assert_eq!(held(), before, "nothing written without an endpoint");
         // a killed agent has its last requests in the resume point alone: they count when its transcript is gone, and without the point its cost is not wholly known
         // the host writes `.meta.json` after the hook's first call: the first line names the parent from the next read on, and keeps it when that file is gone
@@ -635,7 +635,7 @@ mod tests {
         assert!(held().contains("\"parent\": \"p1\""), "{}", held());
         std::fs::remove_file(&beside).unwrap();
         let found = || {
-            let (kept, whole) = kept_requests(&root, "s", "b2", held().as_bytes(), &prices, pick, false);
+            let (kept, whole) = kept_requests(&root, "s", "b2", &|p| std::fs::read(p).ok(), &prices, pick, false).unwrap();
             (kept.len(), whole)
         };
         assert_eq!(found(), (10, Whole::Yes));

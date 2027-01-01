@@ -10,12 +10,12 @@ mod resume;
 mod transcript;
 
 use crate::hook::{sum, Num};
+use crate::platform::plain_file;
 use crate::text::Text;
 use price::cache_write_5m;
 pub(crate) use price::Prices;
-pub(crate) use resume::replace;
+pub(crate) use records::record_files;
 use resume::{load_resume, save_resume, Files, Resume, Saved};
-pub(crate) use resume::{plain_file, plain_open};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -353,14 +353,15 @@ pub(crate) enum Whole {
     No,
 }
 
-/// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read
+/// An agent's requests of one session: those of its record file, whose bytes `read` gives (no answer when it gives none), and over them what its transcript and the compaction log have gained since the hook last read
 /// them (the last request of a stopped agent, the open ones of a killed one). A request seen first here takes the endpoint last recorded for the agent, never this process's.
 /// With `write`, and an endpoint on record, the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
 /// When the transcript is gone, the resume point gives the open requests and the compaction calls the records lack.
-pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, Whole) {
-    let (transcript, mut requests, recorded) = records::read(records);
-    let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
+pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, read: &dyn Fn(&Path) -> Option<Vec<u8>>, prices: &Prices, pick: Pick, write: bool) -> Option<(Vec<Kept>, Whole)> {
     let files = Files::new(harness, session, id);
+    let records = read(&files.records)?;
+    let (transcript, mut requests, recorded) = records::read(&records);
+    let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
     let plain = plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows);
     let prev = if plain { resume_of(&files, Some(records.len() as u64)) } else { None };
     if transcript.as_ref().is_none_or(|t| std::fs::metadata(t).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)) {
@@ -373,28 +374,28 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
             (false, true) => Whole::Yes,
             (false, false) => Whole::IfStopped,
         };
-        return (out, whole);
+        return Some((out, whole));
     }
     // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
     let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
-        return (out, Whole::No);
+        return Some((out, Whole::No));
     };
     let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
-        return (out, Whole::No);
+        return Some((out, Whole::No));
     };
     let main = format!("{}.jsonl", folder.display());
     let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
     let last = prev.as_ref().and_then(|p| p.tail.iter().rev().find_map(|(_, r)| r.endpoint.clone())).or(recorded);
     let log = folder.join("subagents").join("model-calls").join("calls.jsonl.record");
     let Some(mut new) = read_new(&agent, &log, prev, pick, last.as_deref()) else {
-        return (out, Whole::No);
+        return Some((out, Whole::No));
     };
     // without an endpoint nothing is written: the hook would take a request stored so as read, and it would stay without a price
     if write && plain && last.is_some() {
         keep(&files, &agent, session, &mut new, true);
     }
     lay_over(&mut out, new.0.tail.into_iter().chain(new.0.calls.done));
-    (out, Whole::Yes)
+    Some((out, Whole::Yes))
 }
 
 /// Lays what a transcript read or a resume point holds over the records' requests.

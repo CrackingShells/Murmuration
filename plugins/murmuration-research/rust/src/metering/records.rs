@@ -2,15 +2,37 @@
 //! It outlives the transcript: a line is only appended, and a read from the start of the transcript replaces the file with one that keeps every request it held.
 //! A request written again (it grew after a stop) has two lines; the last one counts.
 
-use super::resume::{crc32, plain_open, replace, Files, Resume};
+use super::resume::{crc32, Files, Resume};
 use super::transcript::{estimate, Req};
 use super::Agent;
 use crate::json::{self, dumped, obj, str_of, Value};
+use crate::platform::{names, plain_open, replace};
 use crate::text::{self, text, Text};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 const RECORD_FORMAT: i64 = 1;
+
+/// The record files of a store's harness folder, by agent: the sessions that record each. And how many entries of the usage folder are skipped, being a symlink or no folder.
+pub(crate) fn record_files(harness: &Path) -> (BTreeMap<String, Vec<String>>, u32) {
+    let usage = harness.join("usage");
+    let (mut files, mut skipped): (BTreeMap<String, Vec<String>>, u32) = (BTreeMap::new(), 0);
+    for session in names(&usage) {
+        let dir = usage.join(&session);
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            // a hidden file is the system's, no session
+            skipped += u32::from(!session.starts_with('.'));
+            continue;
+        }
+        for name in names(&dir) {
+            if let Some(aid) = name.strip_suffix(".jsonl") {
+                files.entry(aid.to_string()).or_default().push(session.clone());
+            }
+        }
+    }
+    (files, skipped)
+}
 
 /// The parent `.meta.json` beside the transcript names: an agent's id, `main` for one the main thread started, nothing when it cannot be told.
 fn parent(transcript: &str) -> Value {

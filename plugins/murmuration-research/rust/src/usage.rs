@@ -9,7 +9,8 @@
 use crate::budget::{self, Limits};
 use crate::hook::{self, path_text, round, HARNESS, LOG};
 use crate::json::{self, dumped, obj, str_of, Value};
-use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum, Whole};
+use crate::metering::{self, Kept, Prices, Sum, Whole};
+use crate::platform::{names, plain_file, plain_open};
 use crate::on_big_stack;
 use crate::text::{self, text, Text};
 use std::cell::Cell;
@@ -151,14 +152,6 @@ impl Lab {
     }
 }
 
-/// The names of the entries of a folder of the store; none when it is not a folder.
-fn names(dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut names: Vec<String> = entries.filter_map(Result::ok).filter_map(|e| e.file_name().into_string().ok()).collect();
-    names.sort();
-    names
-}
-
 /// What the hook's log says of an agent.
 #[derive(Default)]
 struct Logged {
@@ -275,26 +268,6 @@ fn read_states(lab: &Lab, harness: &Path) -> BTreeMap<String, Option<Limits>> {
     states
 }
 
-/// The record files of each agent, by session. A session folder that is a symlink or no folder is skipped and counted.
-fn record_files(lab: &Lab, harness: &Path) -> BTreeMap<String, Vec<String>> {
-    let usage = harness.join("usage");
-    let mut files: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for session in names(&usage) {
-        let dir = usage.join(&session);
-        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-            // a hidden file is the system's, no session
-            lab.skipped.set(lab.skipped.get() + u32::from(!session.starts_with('.')));
-            continue;
-        }
-        for name in names(&dir) {
-            if let Some(aid) = name.strip_suffix(".jsonl") {
-                files.entry(aid.to_string()).or_default().push(session.clone());
-            }
-        }
-    }
-    files
-}
-
 /// An agent's requests in every session that records it, each id once over the store (`seen`); whether a record file was read, and whether those requests are all of them.
 fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, Whole) {
     let (mut out, mut any, mut all) = (Vec::<Kept>::new(), false, Whole::Yes);
@@ -302,18 +275,18 @@ fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices
     // the hook's lock of this agent, held while its files are brought up to date; without it nothing is written
     let lock = (write && !sessions.is_empty()).then(|| budget::lock_agent(harness, aid).ok()).flatten();
     for session in sessions {
-        let records = harness.join("usage").join(session).join(format!("{aid}.jsonl"));
-        if !plain_file(&records) {
-            lab.skipped.set(lab.skipped.get() + 1);
-            all = Whole::No;
-            continue;
-        }
-        let Some(data) = lab.read_or_skip(&records, RECORD_CAP) else {
+        let read = |records: &Path| {
+            if !plain_file(records) {
+                lab.skipped.set(lab.skipped.get() + 1);
+                return None;
+            }
+            lab.read_or_skip(records, RECORD_CAP)
+        };
+        let Some((kept, whole)) = metering::kept_requests(harness, session, aid, &read, prices, budget::pick_raise, lock.is_some()) else {
             all = Whole::No;
             continue;
         };
         any = true;
-        let (kept, whole) = metering::kept_requests(harness, session, aid, &data, prices, budget::pick_raise, lock.is_some());
         all = all.max(whole);
         for k in kept {
             // of this agent's copies the better one stays, and an id another agent holds stays with it
@@ -352,7 +325,8 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
     let mut log = read_log(&lab, &dir.join(LOG), since)?;
     let registry = read_registry(&lab, &dir.join("agents.jsonl"));
     let mut states = read_states(&lab, &harness);
-    let mut records = record_files(&lab, &harness);
+    let (mut records, skipped) = metering::record_files(&harness);
+    lab.skipped.set(lab.skipped.get() + skipped);
 
     let mut ids: BTreeSet<&String> = log.keys().chain(states.keys()).chain(records.keys()).collect();
     // the registry only names what these list, so no path is made of an id the hook would refuse
