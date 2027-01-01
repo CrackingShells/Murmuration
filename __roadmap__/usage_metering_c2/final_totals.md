@@ -1,0 +1,63 @@
+# Final totals and the sessions query
+
+**Goal**: `murmuration usage` answers for the sessions of some folders: final totals where Claude Code recorded them, live counts elsewhere, each marked.
+**Pre-conditions**:
+- [x] C1 is released; R03 section 8 is decided
+**Success Gates**:
+- ⬜ `[run]` The Rust tests and the recorded scenarios pass; new guards were seen failing on their injected bugs
+- ⬜ `[behavioral]` On real local data, every session shows the figure the table of R03 section 8 asks for, and a copied final record counts only for the session it names
+- ⬜ `[behavioral]` `murmuration usage --store` of a store with main-thread records lists the same agents and figures as before, also when 0.6.0 reads that store
+- ⬜ `[static]` Outside `metering/`, no Rust code names `cost-state`, the compaction log, a host usage field or the layout of the record folder, except the reads R03 section 8 allows
+**References**: [R03 §4 C2, §5, §8](../../__reports__/usage_metering/03-design_release_c_v0.md) — the contract; [R01 §5, §7](../../__reports__/usage_metering/00-architecture_v1.md) — invariants
+
+## Step 1: Draw the boundary in Rust
+**Goal**: What knows usage is inside `metering/`, what does not is outside.
+**Implementation Logic**:
+- `usage.rs` stops knowing where records lie and how their folder is laid out; `metering/` lists and reads them.
+- The plain file helpers of `resume.rs` (`plain_open`, `plain_file`, `replace`) move out of `metering/`.
+- No behaviour changes: the recorded scenarios and the output of `usage` stay byte for byte.
+
+Result 1: pending
+**Deliverables**: `core/rust/src/usage.rs`, `core/rust/src/metering/`, one home for the plain file helpers
+**Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
+**Commit**: `refactor(metering): keep the record layout inside the module`
+
+## Step 2: Note the main thread's endpoint
+**Goal**: From now on a session's own record says which endpoint its main thread used.
+**Implementation Logic**:
+- The budget hook notes it at the first tool batch of a session, once. Later batches must cost close to nothing.
+- Main-thread records stay out of the agents' list: `main` is not an agent, for this version and for 0.6.0 reading the same store. A subfolder of the session's record folder is not listed by either.
+- No store: nothing is written. An unknown endpoint is stored as unknown, never guessed.
+- To settle and write down: what a session resumed under another endpoint shows.
+
+Result 2: pending
+**Deliverables**: `core/rust/src/budget.rs`, `core/rust/src/metering/`, a new recorded scenario under its own name
+**Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
+**Commit**: `feat(metering): note the endpoint of the main thread`
+
+## Step 3: Read final totals
+**Goal**: Claude Code's own final record gives a session's tokens and, where R03 allows it, its USD.
+**Implementation Logic**:
+- The record belongs to the session it names, whichever file holds it. The last one counts.
+- The rule for each case is the table in R03 section 8. Requests after the last final record, or none, give the live count marked `live`. `hasUnknownModelCost` gives no Claude Code figure.
+- A total is never split among agents.
+
+Result 3: pending
+**Deliverables**: `core/rust/src/metering/`
+**Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
+**Commit**: `feat(metering): read the final total of a session`
+
+## Step 4: Answer for the sessions of some folders
+**Goal**: One query gives Python everything `/lab-status` prints, so that Python only lays it out.
+**Implementation Logic**:
+- Input: the folders (checkout, worktrees), a start date, the store. Python keeps `git_worktrees` and `lab_roots`. Rust finds the sessions.
+- Output: `format: 2` as today, with the sessions (place, start, `final` or `live`, tokens, USD or null, whose figure the USD is, number of agents), the live table by agent and model, and what could not be read.
+- Main threads and all agents, budgeted or not, through the existing `transcript.rs`, `resume.rs` and `records.rs`, read incrementally. Each request id counts once. `kept_requests` expects a transcript below `subagents/`; a main thread's is not there.
+- Existing records of budgeted agents are reused, not read a second time into a second record.
+- A folder without a store: same answer, nothing written. Records missing because they lie in another worktree's store are unknown, not zero.
+- Web searches are priced by `/lab-status` today and not by the price function. Say what the new answer does and why.
+
+Result 4: pending
+**Deliverables**: `core/rust/src/usage.rs`, `core/rust/src/metering/`
+**Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
+**Commit**: `feat(usage): answer for the sessions of a project`
