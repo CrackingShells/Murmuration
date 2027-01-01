@@ -34,6 +34,57 @@ pub(super) struct Closed {
     crc: u32,
 }
 
+/// A final record (`cost-state`) of Claude Code: what a session had cost when a run of it ended.
+#[derive(Clone)]
+pub(super) struct Final {
+    /// the session it names, which need not be that of the file holding it
+    pub(super) session: Text,
+    /// when each of the session's final records was written, in order: the time of the last timed line before it, as a record has none
+    pub(super) ends: Vec<f64>,
+    /// Claude Code's own figure, at public prices
+    pub(super) usd: f64,
+    /// Claude Code says that its figure leaves out a model it has no price for
+    pub(super) unknown: bool,
+    /// input, output, cache read, cache write 5 minutes and 1 hour, over all its models
+    pub(super) tokens: [i128; 5],
+}
+
+/// What transcripts say of sessions, beside their requests.
+#[derive(Clone, Default)]
+pub(crate) struct Facts {
+    /// the last final record of each session there is one of
+    pub(super) finals: Vec<Final>,
+    /// the usage records of a session's transcript that name another session: copies, which a fork holds
+    pub(super) copied: u64,
+}
+
+impl Facts {
+    /// A transcript of a fork holds more copies than the one it was forked from.
+    pub(crate) fn copied(&self) -> u64 {
+        self.copied
+    }
+
+    /// Takes in a final record: of two of a session, the later one counts.
+    pub(super) fn record(&mut self, mut new: Final) {
+        if let Some(i) = self.finals.iter().position(|f| f.session == new.session) {
+            let mut old = self.finals.swap_remove(i);
+            // a total never falls, so it decides between records of one time
+            let later = (new.ends.last(), new.usd) >= (old.ends.last(), old.usd);
+            let mut ends = std::mem::take(&mut old.ends);
+            ends.append(&mut new.ends);
+            ends.sort_by(f64::total_cmp);
+            ends.dedup();
+            new = Final { ends, ..if later { new } else { old } };
+        }
+        self.finals.push(new);
+    }
+
+    /// Takes in the final records of another transcript.
+    pub(crate) fn merge(&mut self, other: Self) {
+        other.finals.into_iter().for_each(|f| self.record(f));
+    }
+}
+
 /// A resume point as it was saved.
 pub(super) struct Saved {
     pub(super) off: u64,
@@ -49,6 +100,7 @@ pub(super) struct Saved {
     pub(super) picked: Vec<Picked>,
     pub(super) skipped: Skipped,
     pub(super) calls: Calls,
+    pub(super) facts: Facts,
     /// length of the record file
     pub(super) reclen: u64,
 }
@@ -71,6 +123,7 @@ pub(super) struct Resume {
     pub(super) picked: Vec<Picked>,
     pub(super) skipped: Skipped,
     pub(super) calls: Calls,
+    pub(super) facts: Facts,
     pub(super) reclen: u64,
     /// bytes this read took from the file (not saved)
     #[cfg_attr(not(test), allow(dead_code))]
@@ -199,7 +252,7 @@ fn dump_resume(r: &Resume) -> String {
     let open = r.calls.open.iter().map(|(link, model)| Value::Arr(vec![Value::Str(link.clone()), Value::Str(model.clone())]));
     let calls = obj(vec![("off", vi(r.calls.off)), ("open", Value::Arr(open.collect())), ("done", Value::Arr(r.calls.done.iter().map(entry).collect()))]);
     let picked: Vec<Value> = r.picked.iter().map(|p| obj(vec![("text", Value::Str(p.text.clone())), ("ts", vo(p.ts)), ("n", vi(p.n))])).collect();
-    let body = obj(vec![
+    let mut body = vec![
         ("v", vi(SCAN_FORMAT)),
         ("off", vi(r.off)),
         ("dev", vi(r.dev)),
@@ -216,8 +269,17 @@ fn dump_resume(r: &Resume) -> String {
         ("picked", Value::Arr(picked)),
         ("calls", calls),
         ("skipped", Value::Arr(r.skipped.iter().map(|k| Value::Str(text(k))).collect())),
-    ]);
-    dumped(&body)
+    ];
+    // an agent's transcript says nothing of its session, and its resume point stays as it was
+    if r.facts.copied > 0 || !r.facts.finals.is_empty() {
+        let last = r.facts.finals.iter().map(|f| {
+            let tokens = Value::Arr(f.tokens.iter().map(vi).collect());
+            let ends = Value::Arr(f.ends.iter().map(|&t| vf(t)).collect());
+            Value::Arr(vec![Value::Str(f.session.clone()), ends, vf(f.usd), Value::Bool(f.unknown), tokens])
+        });
+        body.push(("facts", obj(vec![("copied", vi(r.facts.copied)), ("finals", Value::Arr(last.collect()))])));
+    }
+    dumped(&obj(body))
 }
 
 fn num_u64(v: Option<&Value>) -> Option<u64> {
@@ -380,6 +442,18 @@ fn entries(v: Option<&Value>) -> Option<Vec<(Option<Text>, Req)>> {
     Some(out)
 }
 
+fn parse_facts(d: &Value) -> Option<Facts> {
+    let Some(Value::Arr(items)) = d.get("finals") else { return None };
+    let last = items.iter().map(|it| {
+        let Value::Arr(f) = it else { return None };
+        let [Value::Str(session), Value::Arr(ends), usd, Value::Bool(unknown), Value::Arr(tokens)] = f.as_slice() else { return None };
+        let ends = ends.iter().map(|t| num_f(Some(t))).collect::<Option<_>>()?;
+        let tokens = tokens.iter().map(|n| int_in(Some(n), 0, i128::MAX)).collect::<Option<Vec<_>>>()?;
+        Some(Final { session: session.clone(), ends, usd: num_f(Some(usd))?, unknown: *unknown, tokens: tokens.try_into().ok()? })
+    });
+    Some(Facts { finals: last.collect::<Option<_>>()?, copied: num_u64(d.get("copied"))? })
+}
+
 fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     if int_in(d.get("v"), 0, i128::MAX)? != i128::from(SCAN_FORMAT) {
         return None;
@@ -411,7 +485,8 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     let skipped = strings(d.get("skipped"))?.iter().map(|k| text::string(k)).collect();
     let tailcrc = u32::try_from(int_in(d.get("tailcrc"), 0, i128::from(u32::MAX))?).ok()?;
     let brief = opt_t(d.get("brief"))?;
-    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, calls, reclen: num_u64(d.get("reclen"))? })
+    let facts = d.get("facts").map_or(Some(Facts::default()), parse_facts)?;
+    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, calls, facts, reclen: num_u64(d.get("reclen"))? })
 }
 
 /// Appends the rows of the requests just closed to `.rows` (past what `.resume` named, which a crash may have left longer), then replaces `.resume`.

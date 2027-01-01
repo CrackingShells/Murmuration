@@ -4,6 +4,10 @@
 //! `agent_usage` reads what an agent's transcript and the session's compaction log gained since the last call.
 //! `context_size` reads the end of the main thread's transcript.
 
+// the query that reads these comes with the next commit
+#![allow(dead_code, unused_imports)]
+
+mod figure;
 mod price;
 mod records;
 mod resume;
@@ -12,11 +16,13 @@ mod transcript;
 use crate::hook::{sum, Num};
 use crate::platform::plain_file;
 use crate::text::Text;
+pub(crate) use figure::figure;
 use price::cache_write_5m;
 pub(crate) use price::Prices;
 pub(crate) use records::record_files;
+pub(crate) use resume::Facts;
 use resume::{load_resume, save_resume, Files, Resume, Saved};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use transcript::{charged_output, read_calls, requests, scan, scan_resume, Calls, Req};
@@ -187,7 +193,7 @@ fn plain_host(host: &str, v6: bool) -> bool {
 }
 
 /// What some requests add up to.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Sum {
     pub(crate) requests: i64,
     pub(crate) input: i128,
@@ -401,6 +407,29 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, read: &dyn 
     }
     lay_over(&mut out, new.0.tail.into_iter().chain(new.0.calls.done));
     Some((out, Whole::Yes))
+}
+
+/// The requests of a thread the hook keeps no record of (a main thread, an agent without a budget), and what its transcript says of sessions; nothing when the transcript cannot be read.
+///
+/// With a `harness`, they are read on from the resume point under `usage/<session>/unlisted/`, which lists no agent for this version or 0.6.0, and from the records there when the transcript has lost them.
+/// With `write`, those files are brought up to date, and the caller holds the lock. No endpoint is stored: the caller takes it from the main thread's notes.
+pub(crate) fn thread_requests(harness: Option<&Path>, session: &str, id: &str, transcript: &str, main: &str, prices: &Prices, write: bool) -> Option<(Vec<Kept>, Facts)> {
+    let files = harness.map(|h| Files::new(h, &format!("{session}/unlisted"), id)).filter(|f| plain_file(&f.records) && plain_file(&f.resume) && plain_file(&f.rows));
+    let stored = files.as_ref().and_then(|f| std::fs::read(&f.records).ok());
+    let agent = Agent { harness: harness.unwrap_or(Path::new("")), main: Some(main), id, transcript, prices };
+    let log = PathBuf::from(main.strip_suffix(".jsonl").unwrap_or(main)).join("subagents").join("model-calls").join("calls.jsonl.record");
+    let prev = files.as_ref().and_then(|f| resume_of(f, stored.as_ref().map(|s| s.len() as u64)));
+    let mut new = read_new(&agent, &log, prev, |_| (None, false), None)?;
+    if let Some(files) = files.as_ref().filter(|_| write) {
+        if stored.is_some() || records::create(files, &agent, session, None).is_ok() {
+            keep(files, &agent, session, &mut new, true);
+        }
+    }
+    let mut out: Vec<Kept> = stored.map_or_else(Vec::new, |s| records::read(&s).1.into_iter().map(|(key, req)| Kept { key, req }).collect());
+    let facts = std::mem::take(&mut new.0.facts);
+    lay_over(&mut out, new.0.tail.into_iter().chain(new.0.calls.done));
+    out.iter_mut().for_each(|k| k.req.blocks = HashSet::new()); // only a read that goes on needs them, and a query holds every thread
+    Some((out, facts))
 }
 
 /// Lays what a transcript read or a resume point holds over the records' requests.

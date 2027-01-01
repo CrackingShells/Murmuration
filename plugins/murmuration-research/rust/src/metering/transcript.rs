@@ -1,6 +1,6 @@
 //! Reading a transcript: its records, the requests they stream, the coordinator's messages, the main thread's context size, and an agent's calls in the session's compaction log.
 
-use super::resume::{crc32, identity, key_hash, Closed, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
+use super::resume::{crc32, identity, key_hash, Closed, Facts, Final, Resume, Saved, SCAN_KEEP, SCAN_WINDOW};
 use super::{Pick, Picked, Skipped};
 use crate::hook::{self, opt_text, path_text};
 use crate::json::{self, Value};
@@ -269,6 +269,26 @@ fn has_str(v: Option<&Value>, s: &str) -> bool {
     matches!(v, Some(Value::Str(t)) if text::eq(t, s))
 }
 
+/// What a final record says; nothing when it names no session or gives no total. Its time is not in it.
+fn final_of(rec: &Value, skipped: &mut Skipped) -> Option<Final> {
+    let Some(Value::Str(session)) = rec.get("sessionId") else { return None };
+    let usd = match rec.get("totalCostUSD") {
+        Some(Value::Float(f)) => *f,
+        Some(Value::Int(s)) => s.parse().ok()?,
+        _ => return None,
+    };
+    let mut tokens = [0; 5];
+    if let Some(Value::Obj(models)) = rec.get("modelUsage") {
+        for (_, model) in models {
+            let mut n = |key: &str| int_of(model.get(key), skipped);
+            let (writes, long) = (n("cacheCreationInputTokens"), n("cacheCreationEphemeral1hInputTokens"));
+            let counts = [n("inputTokens"), n("outputTokens"), n("cacheReadInputTokens"), (writes - long).max(0), long];
+            tokens.iter_mut().zip(counts).for_each(|(sum, c)| *sum += c);
+        }
+    }
+    Some(Final { session: session.clone(), ends: Vec::new(), usd, unknown: rec.get("hasUnknownModelCost").is_some_and(Value::truthy), tokens })
+}
+
 /// A line's record, or nothing when it is not JSON or is nested too deeply (noted).
 fn parse(line: &str, skipped: &mut Skipped) -> Option<Value> {
     let rec = json::loads(line).ok();
@@ -303,6 +323,9 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
     let mut prefix: Vec<u8> = Vec::new();
     let (mut tail, mut brief, mut picked, mut closed) = (Vec::new(), None, Vec::new(), Closed::default());
     let mut skipped = Skipped::new();
+    let mut facts = Facts::default();
+    // a session's transcript is named after it; an agent's after the agent, and what it copies is not counted here
+    let own = Path::new(path).file_stem().and_then(|s| s.to_str()).filter(|s| !s.starts_with("agent-"));
     let mut clock = Clock { at: 0, time: None };
     let mut reclen = 0;
     if let Some(p) = prev {
@@ -319,6 +342,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
             }
         }
         (tail, brief, picked, closed, skipped, clock.time, reclen) = (p.tail, p.brief, p.picked, p.closed, p.skipped, p.ts, p.reclen);
+        facts = p.facts;
     }
     if fh.read_to_end(&mut data).is_err() {
         return Outcome::Unreadable;
@@ -379,6 +403,16 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                     }
                 }
             }
+            if line.contains("\"cost-state\"") {
+                let Some(rec) = parse(line, &mut skipped) else { continue };
+                if has_str(rec.get("type"), "cost-state") {
+                    if let Some(mut last) = final_of(&rec, &mut skipped) {
+                        last.ends.extend(clock.before(&data, used - chunk.len()));
+                        facts.record(last);
+                        continue;
+                    }
+                }
+            }
             if !line.contains("\"usage\"") {
                 continue;
             }
@@ -389,6 +423,9 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
                 continue;
             }
             let Some(Value::Obj(_)) = usev else { continue };
+            if own.is_some_and(|own| matches!(rec.get("sessionId"), Some(Value::Str(s)) if !text::eq(s, own))) {
+                facts.copied += 1;
+            }
             let usev = usev.unwrap_or(&Value::Null);
             let now = counts_of(usev, &mut skipped);
             let mut key: Option<Text> = None;
@@ -461,7 +498,7 @@ fn scan_from(path: &str, prev: Option<Saved>, pick: Pick, keep: usize, endpoint:
     window.extend_from_slice(&data[..used]);
     let tailcrc = crc32(&window[window.len().saturating_sub(SCAN_WINDOW)..]);
     let ts = clock.before(&data, used);
-    let resume = Resume { off, dev, ino, tailcrc, fresh, ts, brief, closed, tail, leave, picked, skipped, calls: Calls::default(), reclen, read };
+    let resume = Resume { off, dev, ino, tailcrc, fresh, ts, brief, closed, tail, leave, picked, skipped, calls: Calls::default(), facts, reclen, read };
     Outcome::Done(resume)
 }
 

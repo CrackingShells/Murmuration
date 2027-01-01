@@ -57,6 +57,18 @@ pub(super) fn note_endpoint(harness: &Path, session: &str, endpoint: Option<&str
     f.write_all(line_of(vec![("ts", Value::Float(now)), ("endpoint", named)]).as_bytes())
 }
 
+/// The notes of the main thread's endpoint, in the order written: when, and the host name when it could be told.
+pub(super) fn noted_endpoints(harness: &Path, session: &str) -> Vec<(f64, Option<String>)> {
+    let mut noted = String::new();
+    let read = plain_open(&harness.join("usage").join(session).join(ENDPOINTS), false, false).and_then(|mut f| f.read_to_string(&mut noted));
+    let lines = read.is_ok().then_some(noted.as_str()).into_iter().flat_map(str::lines).filter_map(|l| json::loads(l).ok());
+    let note = |l: Value| match l.get("ts") {
+        Some(Value::Float(ts)) => Some((*ts, host_of(&l))),
+        _ => None,
+    };
+    lines.filter_map(note).collect()
+}
+
 /// The parent `.meta.json` beside the transcript names: an agent's id, `main` for one the main thread started, nothing when it cannot be told.
 fn parent(transcript: &str) -> Value {
     let meta = format!("{}.meta.json", transcript.strip_suffix(".jsonl").unwrap_or(transcript));
