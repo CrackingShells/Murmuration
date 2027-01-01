@@ -146,6 +146,11 @@ pub(crate) fn agent_usage<'a>(agent: &Agent<'a>, stop: bool, pick: Pick) -> Opti
     Some(usage)
 }
 
+/// Keeps on record which endpoint the main thread of `session` sends its requests to now; transcripts do not say.
+pub(crate) fn note_main_endpoint(harness: &Path, session: &str, now: f64) -> io::Result<()> {
+    records::note_endpoint(harness, session, endpoint().as_deref(), now)
+}
+
 /// The host name of the model endpoint this environment sends requests to; nothing when it cannot be told (another cloud provider, or a base URL without a plain host name).
 /// Nothing else of the URL is kept: no path, no user part, no key.
 fn endpoint() -> Option<String> {

@@ -13,6 +13,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const RECORD_FORMAT: i64 = 1;
+const ENDPOINTS: &str = "endpoints";
 
 /// The record files of a store's harness folder, by agent: the sessions that record each. And how many entries of the usage folder are skipped, being a symlink or no folder.
 pub(crate) fn record_files(harness: &Path) -> (BTreeMap<String, Vec<String>>, u32) {
@@ -32,6 +33,28 @@ pub(crate) fn record_files(harness: &Path) -> (BTreeMap<String, Vec<String>>, u3
         }
     }
     (files, skipped)
+}
+
+/// The endpoints a session's main thread was seen to use: `usage/<session>/endpoints`, which is no agent's record file. A line `{"ts", "endpoint"}`
+/// is added at the first tool batch and at each later one that finds another endpoint, so a batch that finds the noted one only reads it.
+pub(super) fn note_endpoint(harness: &Path, session: &str, endpoint: Option<&str>, now: f64) -> io::Result<()> {
+    let dir = harness.join("usage").join(session);
+    let path = dir.join(ENDPOINTS);
+    let mut old = String::new();
+    match plain_open(&path, false, false) {
+        Ok(mut f) => f.read_to_string(&mut old)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(e),
+    };
+    let named = endpoint.map_or(Value::Null, |e| Value::Str(text(e)));
+    let noted = old.lines().rev().find_map(|l| json::loads(l).ok());
+    if noted.is_some_and(|l| host_of(&l).as_deref() == endpoint) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    let mut f = plain_open(&path, true, true)?;
+    f.seek(SeekFrom::End(0))?;
+    f.write_all(line_of(vec![("ts", Value::Float(now)), ("endpoint", named)]).as_bytes())
 }
 
 /// The parent `.meta.json` beside the transcript names: an agent's id, `main` for one the main thread started, nothing when it cannot be told.
@@ -216,4 +239,22 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items:
     }
     replace(&files.records, out.as_bytes())?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::note_endpoint;
+
+    #[test]
+    fn the_endpoint_of_a_main_thread_is_noted_when_it_changes_and_only_then() {
+        let dir = std::env::temp_dir().join(format!("mf-endpoints-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (now, endpoint) in [Some("a"), Some("a"), Some("b"), None, None, Some("a")].into_iter().enumerate() {
+            note_endpoint(&dir, "s", endpoint, now as f64).unwrap(); // CAST: a few
+        }
+        let noted = std::fs::read_to_string(dir.join("usage").join("s").join("endpoints")).unwrap();
+        let want = [("0.0", "\"a\""), ("2.0", "\"b\""), ("3.0", "null"), ("5.0", "\"a\"")].map(|(t, e)| format!("{{\"ts\": {t}, \"endpoint\": {e}}}\n"));
+        assert_eq!(noted, want.concat());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -30,7 +30,7 @@ Result 1: done. Record paths are now built in `metering/` only (`metering::recor
 - No store: nothing is written. An unknown endpoint is stored as unknown, never guessed.
 - To settle and write down: what a session resumed under another endpoint shows.
 
-Result 2: pending
+Result 2: done. The note is `usage/<session>/endpoints`, one line `{ts, endpoint}` at the first tool batch and one more at each batch that finds another endpoint; later batches only read it. It is not a `.jsonl` file, so no version lists it as an agent. A lab without its store folder gets none. A session resumed under another endpoint keeps both lines, and a request takes the endpoint in force in its run of Claude Code, runs being told apart by the final records between them. What cannot be told: a run that ended without writing a final record and was resumed elsewhere gives its last requests before the first new note the older endpoint. New scenario `the_endpoint_of_the_main_thread_is_noted_v1`; it and the Rust test of the note failed on a line per batch, the test on a first-note-only rule, the scenario on an unwired call.
 **Deliverables**: `core/rust/src/budget.rs`, `core/rust/src/metering/`, a new recorded scenario under its own name
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(metering): note the endpoint of the main thread`
