@@ -50,7 +50,8 @@ Fix the file named in the warning, or tell the user; do not ignore it.
   removed worktree are not listed.
 - A `final` session shows Claude Code's own record of its tokens. Its USD is Claude Code's figure
   (`USD from: Claude Code`), or the record priced with `prices.json` where that figure does not apply
-  (`prices`). The record is shown only while it covers the session's transcripts: none of their
+  (`prices`). Claude Code's figure is at public prices, so for a session from before this version that
+  ran behind another endpoint, which is not on record, it is not what was paid. The record is shown only while it covers the session's transcripts: none of their
   requests is newer than it or counted in another session, and it has at least their input, cache
   read and cache write tokens. Else the session is `live`; a fork is one such case. A final
   record can hold calls that no transcript has, which a live count does not cover, and a compaction

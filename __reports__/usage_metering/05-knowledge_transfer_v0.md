@@ -65,6 +65,7 @@ It drives budgets: with the third rule, 136 budgeted agents come to 7.4 % less U
 ## Limits
 
 - **Older sessions without a final record** show tokens and an unknown cost, unless a `*` row prices them. The release notes must say so.
+- **Older final sessions behind another endpoint** show Claude Code's own USD, which is at public prices and not what was paid. Their endpoint is not on record, so the report cannot tell them apart.
 - **A fork whose parent's transcript is deleted,** or outside the asked folders, keeps the shared requests.
 - **Sessions of a removed worktree** are not listed.
 - **Compactions after a final record** may be missing from it, and the log exists only from Claude Code 2.1.345 on.
