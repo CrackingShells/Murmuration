@@ -29,7 +29,7 @@ Measured read-only on local sessions, Claude Code 2.1.345 to 2.1.358.
 | Requests per agent | At most 982 in the five largest transcripts |
 | Request times | In 410 transcripts, all 19,866 requests have a time and none is out of order. For all 282 coordinator messages, "requests before it" is the same by time and by position |
 | Late last request | 79 of 469 end records miss exactly one request, 74 of them the final `SubagentHandback` call: all under 2.1.321 and 2.1.325, none of 365 under 2.1.355 and 2.1.358. Confirmed live on 2.1.316: the host writes a line about 110 ms after its time stamp and does not wait for the stop hook, which reads first (9 of 9 text endings, 3 of 8 hand-backs). The reader drops nothing. 2.1.358 lost none of 9. Details in the C1 leaf `token_records`, step 1 |
-| Live count against final totals | 1.8% of USD missing over 134 sessions (28 December: 1.6%), median session 0.6%. Four sessions whose total starts over an hour before their transcript are left out, as settled: they cannot be covered, and get no special code |
+| Live count against final totals | 1.8% of USD missing over 134 sessions (28 December: 1.6%), median session 0.6%. Measured with recorded output counts only, on 2.1.347 and later, compaction log included. The rule of 0.6.0 (the larger of the recorded count and characters / 1.3) gave 5.7% too much there; C2 keeps it for unfinished replies only and charges a finished one its recorded count (Eliott, 2027-01-01). A live figure is no lower bound; the table is in the C2 leaf `final_totals`, Result 4. Four sessions whose total starts over an hour before their transcript are left out, as settled: they cannot be covered, and get no special code |
 
 ## 3. Decisions
 
@@ -71,12 +71,18 @@ One parser, one price function, one place in Python that calls the binary. A sec
 
 ### C2
 
+Updated on 2027-01-01 from the released 0.6.0 (`5beb988`). Section 8 gives the decisions behind it.
+
 | Part | Reuse | Change | Delete |
 |:--|:--|:--|:--|
+| Endpoint of the main thread | The budget hook, which already runs on the main thread at `PostToolBatch`; `endpoint()`; the first line of a record file (`records::create`) | The hook notes the main thread's endpoint at the first tool batch of a session, and again when it changes | nothing |
 | Final totals | The host's `cost-state` record; `load_sessions`' rule that a copied record belongs to the session it names | Moves to Rust, with architecture 5.6, invariant 5 | nothing |
-| `lab_status.py` | Its report layout | Reads `murmuration usage` through C1's shared function | `PRICES`, `message_usd`, `merge_usage`, `parse_transcript`, `Cache`, `prices_match_the_hook` |
-| Policy layer | `profile.merge_policy` already takes several layers; `budget.lead_policy` | A global file below the local one; `policy_show` names the file behind each value | nothing |
-| CI | `guard-binaries.yml` | Fails when code outside `metering/` names a host usage file or a price | nothing |
+| Main threads and other agents | `transcript.rs`, `resume.rs` and `records.rs` as they are; the once-per-request-id rule of `usage.rs` | `murmuration usage` answers for the sessions of some folders, read incrementally | nothing |
+| `lab_status.py` | Its report layout; `git_worktrees` | Reads `murmuration usage` through `ledger.query_usage`, which gains the new question | `PRICES`, `LONG_HAIKU`, `message_usd`, `merge_usage`, `parse_transcript`, `Cache`, `read_transcript`, `load_sessions`, `agent_label`, `prices_match_the_hook`, `lab_roots`; `find_sessions` and `first_cwd` if Rust finds the sessions |
+| `profile.py --selftest` | `compare_research` for roles and turns | It imports `lab_status.PRICES` to check `price_ratios`. That check moves to where the shipped table is, or goes if it names no future mistake | The import |
+| Policy layer | `profile.merge_policy`, which takes several layers; `budget.lead_policy`; the home folder rule of `price.rs` | A global file below the local one; `policy_show` names the file behind each value | nothing |
+| Module boundary | | `usage.rs` stops knowing the folder layout of the records; the plain file helpers of `resume.rs` (`plain_open`, `plain_file`, `replace`) move out of `metering/`, since they know nothing of usage | nothing |
+| CI | `scripts/check_core_generic.py` (its scan, its exemption of tests); the `vendored` job | Fails when code outside `metering/` names a host usage file or a price | nothing |
 
 ## 5. Traps
 
@@ -117,6 +123,35 @@ One parser, one price function, one place in Python that calls the binary. A sec
 | 5.1: `price(tokens, endpoint)` | Also takes the time | Dated prices |
 | 11: ledger and status read usage as JSON and keep their own readers of the hook's log and state | The binary also works out agents, names and runs; the Python readers go | Eliott, 2026-12-31: later work removes the Python layers, so C1 moves to Rust what it touches and adds no Python logic. The hook writes these files, so it should read them too |
 
-## 8. Open for C2
+## 8. Decisions for C2
 
-Main threads of past sessions have no recorded endpoint, so the shipped table would not price them, while `/lab-status` prices them today. C2 settles this before it changes the report. Final totals carry the host's own USD, which covers sessions that ended.
+Measured read-only on the 900 latest local sessions, 2027-01-01: 673 have a final total and 227 have none. 230 have several final records, and the total never falls from one to the next. 17 files hold a final record copied from another session. In 10 sessions, requests follow the last final record. No final record names an endpoint.
+
+1. **Endpoint of a main thread: recorded from C2 on, never guessed before.** The hook notes it at the first tool batch of a session, and again when it changes, in the store of the folder the session is in then; a query reads the notes of the stores of all its folders. An older session without a final total keeps an unknown endpoint, so it shows its tokens and an unknown cost, unless the user has a `*` row in `prices.json`. Today `/lab-status` prices those sessions at public prices. This visible change follows from "no fallback price" and belongs in the release notes.
+2. **Which figure a session shows.**
+
+   | Session | Tokens | USD |
+   |:--|:--|:--|
+   | Final, endpoint public or unknown | Final record | Claude Code's own figure, named as such |
+   | Final, another endpoint on record | Final record | Live count at the prices of `prices.json`, else unknown. Claude Code's figure uses public prices there |
+   | Final record with `hasUnknownModelCost` | Final record | As the row above: the host says that its figure is incomplete |
+   | No final record, or one that does not stand for the session | Live count, marked `live` | Live count, or unknown |
+
+   A final record stands only while it covers the transcript requests counted for its session: none of them is newer than the record, none of the session's requests is counted in another session (the record of a fork holds its parent's cost), and the record has at least their input, cache read and cache write tokens (a record can cover only a later run). A record above the transcript is normal and stands. Output is not compared, as a transcript may give only an estimate of it. A compaction call of the log enters none of the three: on the local data 13 sessions, 184 USD together by their final records, have one 5 s to 55 min after the record; whether their totals hold it is not known.
+
+   Of sessions that share requests, the parent counts them: the one whose first prompt was queued first (a fork queues its own after all it copied), then the one with fewer records naming another session, then one with a final record.
+
+   A final record counts for the session it names, whichever file holds it. No local record has `hasUnknownModelCost` set, so what the host writes there is not known.
+3. **Final totals are never split among agents.** The agent table stays a live count, and the report says so.
+4. **What the boundary check forbids outside `metering/`:** the compaction log, `cost-state`, the host's usage field names, a table of prices. **What it allows:** an agent's `.meta.json` and transcript where they are read for a name, a brief or a number of steps (`handback`, `hook.rs`, `calls_of`), and the `cwd`, `sessionId`, `agent-setting` and time of the first `queue-operation` of a transcript where they find, name and order a session (`usage/sessions.rs`), because that is not usage; prices a caller gives to the cost model; tests and recorded data. An exemption names the function, not the file.
+5. **Policy order:** profile, global `policy`, global `plugins.<name>.policy`, local `policy`, local `plugins.<name>.policy`. A hook skips a broken file and goes on. A tool names the file and the error.
+
+Traps:
+
+- **Self-tests and a developer's own files.** Once a global `policy.json` counts, a test that leaves the real home folder in place can fail on one machine only. `HOME` and `USERPROFILE` point to an empty folder in every such test, as in the recorded scenarios.
+- **`main` is not an agent.** A record file named `main.jsonl` in a store would be listed by `murmuration usage --store` as an agent, and `status` and the ledger would then count the lead's own session. Their figures must not change.
+- **`kept_requests` expects a transcript below `subagents/`.** A main thread's is not there.
+- **Several stores.** A session that ran in another worktree has its records in that worktree's store, and a removed worktree takes them with it. What is then missing is unknown, not zero.
+- **No lab.** `--spend` also works in a folder without a store. Nothing is written there.
+- **First run.** The first `/lab-status` after the update reads every transcript of the project once. Measure it, and the later runs, against 0.6.0.
+- **The speed of the hook** counts for the endpoint note too: it runs after every tool batch.

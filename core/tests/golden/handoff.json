@@ -109,6 +109,109 @@
    ]
   }
  },
+ "global_policy_layers_v1": {
+  "binary": {
+   "files": {
+    ".murmuration/policy.json": "{\"policy\": {\"lead.handoff_at\": {\"value\": 4000, \"source\": \"golden\"}}}",
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/handoff-broken_global_alone.done": "",
+    "__soft_store__/.harness/handoff-broken_global_below_the_project.done": "",
+    "__soft_store__/.harness/handoff-layer1.done": "",
+    "__soft_store__/.harness/handoff-layer2.done": "",
+    "__soft_store__/.harness/handoff-layer3.done": "",
+    "__soft_store__/.harness/handoff-layer4.done": "",
+    "__soft_store__/.harness/handoff-layer5.done": "",
+    "__soft_store__/harness.jsonl": "{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"layer1\", \"t\": \"2026-06-09T10:13:21.500+00:00\"}\n{\"context_tokens\": 2000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 2000, \"session_id\": \"layer2\", \"t\": \"2026-06-09T10:13:22.500+00:00\"}\n{\"context_tokens\": 3000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 3000, \"session_id\": \"layer3\", \"t\": \"2026-06-09T10:13:23.500+00:00\"}\n{\"context_tokens\": 4000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 4000, \"session_id\": \"layer4\", \"t\": \"2026-06-09T10:13:24.500+00:00\"}\n{\"context_tokens\": 5000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 5000, \"session_id\": \"layer5\", \"t\": \"2026-06-09T10:13:25.500+00:00\"}\n{\"context_tokens\": 1000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 1000, \"session_id\": \"broken_global_alone\", \"t\": \"2026-06-09T10:13:26.500+00:00\"}\n{\"context_tokens\": 4000, \"continuity\": \"handoff\", \"event\": \"handoff\", \"handoff_at\": 4000, \"session_id\": \"broken_global_below_the_project\", \"t\": \"2026-06-09T10:13:27.500+00:00\"}\n",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 3998, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
  "handoff_without_a_threshold_is_logged_once": {
   "binary": {
    "files": {
@@ -299,6 +402,37 @@
      "rc": 0,
      "stderr": "",
      "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.\"}}\n"
+    }
+   ]
+  }
+ },
+ "the_endpoint_of_the_main_thread_is_noted_v1": {
+  "binary": {
+   "files": {
+    "__soft_store__/.harness/.gitignore": "*\n",
+    "__soft_store__/.harness/usage/sess1/endpoints": "{\"ts\": 1781000000.0, \"endpoint\": \"api.anthropic.com\"}\n",
+    "__soft_store__/.harness/usage/sess2/endpoints": "{\"ts\": 1781000002.0, \"endpoint\": \"api.anthropic.com\"}\n",
+    "__soft_store__/keep": "",
+    "s.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"go\"}}\n{\"type\": \"assistant\", \"requestId\": \"r1\", \"message\": {\"id\": \"mr1\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 18, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
     }
    ]
   }

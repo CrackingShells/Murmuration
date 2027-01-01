@@ -3,12 +3,13 @@
 //! ```text
 //! murmuration usage --transcript <file>
 //! murmuration usage --store <dir> [--since <time>] [--read-only]
+//! murmuration usage --folder <dir>... [--store <dir>] [--read-only]
 //! murmuration --version
 //! ```
 //!
 //! murmuration budget    agent budgets, time notes and the hand-off notice (no Python side); murmuration handback    the port of scripts/handback.py; murmuration git_guard    the lean front of scripts/git_guard.py; murmuration registry    the lean front of scripts/registry.py.
 //! For the hooks other than `budget`, which has no Python side, an event the port does not model is handed to the Python script (`$CLAUDE_PLUGIN_ROOT/scripts/run_hook.py`) before anything is written.
-//! `usage` prints what a transcript or a lab's store cost, as JSON (format 2); see `usage.rs`. `--since` counts the runs that began then or later, `--read-only` writes nothing.
+//! `usage` prints what a transcript, a lab's store or the sessions of some folders cost, as JSON (format 2); see `usage.rs`. `--since` counts the runs of a store that began then or later, `--read-only` writes nothing.
 //! `output` is the charged count (see `metering::Sum`). Exit 2 on other arguments, 1 with a message when the file or store cannot be read.
 //! `--version` prints the release `MURMURATION_VERSION` named at compile time (CI sets it before the build), else `(unreleased build)`.
 
@@ -130,7 +131,7 @@ fn run_hook(which: &'static str) -> ExitCode {
 }
 
 fn usage_error() -> ExitCode {
-    eprintln!("usage: murmuration budget | handback | git_guard | registry | usage (--transcript <file> | --store <dir> [--since <time>] [--read-only]) | --version");
+    eprintln!("usage: murmuration budget | handback | git_guard | registry | usage (--transcript <file> | --store <dir> [--since <time>] [--read-only] | --folder <dir>... [--store <dir>] [--read-only]) | --version");
     ExitCode::from(2)
 }
 

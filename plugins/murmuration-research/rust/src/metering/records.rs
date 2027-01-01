@@ -2,15 +2,72 @@
 //! It outlives the transcript: a line is only appended, and a read from the start of the transcript replaces the file with one that keeps every request it held.
 //! A request written again (it grew after a stop) has two lines; the last one counts.
 
-use super::resume::{crc32, plain_open, replace, Files, Resume};
+use super::resume::{crc32, Files, Resume};
 use super::transcript::{estimate, Req};
 use super::Agent;
 use crate::json::{self, dumped, obj, str_of, Value};
+use crate::platform::{names, plain_open, replace};
 use crate::text::{self, text, Text};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 const RECORD_FORMAT: i64 = 1;
+const ENDPOINTS: &str = "endpoints";
+
+/// The record files of a store's harness folder, by agent: the sessions that record each. And how many entries of the usage folder are skipped, being a symlink or no folder.
+pub(crate) fn record_files(harness: &Path) -> (BTreeMap<String, Vec<String>>, u32) {
+    let usage = harness.join("usage");
+    let (mut files, mut skipped): (BTreeMap<String, Vec<String>>, u32) = (BTreeMap::new(), 0);
+    for session in names(&usage) {
+        let dir = usage.join(&session);
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            // a hidden file is the system's, no session
+            skipped += u32::from(!session.starts_with('.'));
+            continue;
+        }
+        for name in names(&dir) {
+            if let Some(aid) = name.strip_suffix(".jsonl") {
+                files.entry(aid.to_string()).or_default().push(session.clone());
+            }
+        }
+    }
+    (files, skipped)
+}
+
+/// The endpoints a session's main thread was seen to use: `usage/<session>/endpoints`, which is no agent's record file. A line `{"ts", "endpoint"}`
+/// is added at the first tool batch and at each later one that finds another endpoint, so a batch that finds the noted one only reads it.
+pub(super) fn note_endpoint(harness: &Path, session: &str, endpoint: Option<&str>, now: f64) -> io::Result<()> {
+    let dir = harness.join("usage").join(session);
+    let path = dir.join(ENDPOINTS);
+    let mut old = String::new();
+    match plain_open(&path, false, false) {
+        Ok(mut f) => f.read_to_string(&mut old)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(e),
+    };
+    let named = endpoint.map_or(Value::Null, |e| Value::Str(text(e)));
+    let noted = old.lines().rev().find_map(|l| json::loads(l).ok());
+    if noted.is_some_and(|l| host_of(&l).as_deref() == endpoint) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    let mut f = plain_open(&path, true, true)?;
+    f.seek(SeekFrom::End(0))?;
+    f.write_all(line_of(vec![("ts", Value::Float(now)), ("endpoint", named)]).as_bytes())
+}
+
+/// The notes of the main thread's endpoint, in the order written: when, and the host name when it could be told.
+pub(super) fn noted_endpoints(harness: &Path, session: &str) -> Vec<(f64, Option<String>)> {
+    let mut noted = String::new();
+    let read = plain_open(&harness.join("usage").join(session).join(ENDPOINTS), false, false).and_then(|mut f| f.read_to_string(&mut noted));
+    let lines = read.is_ok().then_some(noted.as_str()).into_iter().flat_map(str::lines).filter_map(|l| json::loads(l).ok());
+    let note = |l: Value| match l.get("ts") {
+        Some(Value::Float(ts)) => Some((*ts, host_of(&l))),
+        _ => None,
+    };
+    lines.filter_map(note).collect()
+}
 
 /// The parent `.meta.json` beside the transcript names: an agent's id, `main` for one the main thread started, nothing when it cannot be told.
 fn parent(transcript: &str) -> Value {
@@ -51,7 +108,7 @@ fn record(key: &Option<Text>, r: &Req, kind: &str) -> String {
         ("cache_write_1h", int(r.cw1)),
         ("cache_write_unsplit", if unsplit > 0 { int(unsplit) } else { Value::Null }),
         ("output", int(r.out)),
-        ("output_estimate", int(estimate(r))),
+        ("output_estimate", estimate(r).map_or(Value::Null, int)),
         ("speed", opt(r.fast.then(|| text("fast")))),
     ])
 }
@@ -143,7 +200,7 @@ pub(super) fn read(file: &[u8]) -> Recorded {
         };
         let (cw5, cw1) = (n("cache_write_5m"), n("cache_write_1h"));
         let req = Req { ts, endpoint: host_of(&rec), model: text_of("model"), fast: text_of("speed").is_some_and(|s| text::eq(&s, "fast")), inp: n("input"), out: n("output").max(n("output_estimate")),
-                        cr: n("cache_read"), cw: cw5 + cw1 + n("cache_write_unsplit"), cw5, cw1, ..Req::default() };
+                        cr: n("cache_read"), cw: cw5 + cw1 + n("cache_write_unsplit"), cw5, cw1, call: text_of("kind").is_some_and(|s| text::eq(&s, "compaction")), ..Req::default() };
         Some((key, req))
     });
     (transcript, requests.collect(), endpoint)
@@ -194,4 +251,22 @@ fn rebuild(files: &Files, agent: &Agent, session: &str, reclen: &mut u64, items:
     }
     replace(&files.records, out.as_bytes())?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::note_endpoint;
+
+    #[test]
+    fn the_endpoint_of_a_main_thread_is_noted_when_it_changes_and_only_then() {
+        let dir = std::env::temp_dir().join(format!("mf-endpoints-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (now, endpoint) in [Some("a"), Some("a"), Some("b"), None, None, Some("a")].into_iter().enumerate() {
+            note_endpoint(&dir, "s", endpoint, now as f64).unwrap(); // CAST: a few
+        }
+        let noted = std::fs::read_to_string(dir.join("usage").join("s").join("endpoints")).unwrap();
+        let want = [("0.0", "\"a\""), ("2.0", "\"b\""), ("3.0", "null"), ("5.0", "\"a\"")].map(|(t, e)| format!("{{\"ts\": {t}, \"endpoint\": {e}}}\n"));
+        assert_eq!(noted, want.concat());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

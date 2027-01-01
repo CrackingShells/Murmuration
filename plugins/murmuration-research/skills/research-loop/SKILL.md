@@ -157,7 +157,7 @@ UNVERIFIED. Every factual statement in a note or report carries a source (`[sour
 or a declared assumption (`[assumption: why]`).
 A spend figure shown to a worker is the whole session's, not its own, so a worker does not report spend or
 budget use. Spend and budget use are quoted only from the `status` tool (tokens and cost per agent; a
-null cost is unknown, never zero) or `/lab-status` (spend from the transcripts). A worker that hands back past
+null cost is unknown, never zero) or `/lab-status` (spend per session and per agent). A worker that hands back past
 its budget says what it has, what is missing and what more budget would buy; the PI decides whether
 to raise it (`references/briefs.md`, Limits).
 
@@ -237,7 +237,7 @@ slash commands the person or the PI runs.
 | Step | Command | Described in |
 |:--|:--|:--|
 | Start a lab, or record a new question in it | `/lab <question>` | the `lab` skill |
-| Open puzzles, the current state of every claim, spend from the transcripts | `/lab-status` | the `lab-status` skill |
+| Open puzzles, the current state of every claim, spend | `/lab-status` | the `lab-status` skill |
 
 ## For the PI
 

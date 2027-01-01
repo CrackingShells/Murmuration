@@ -55,8 +55,8 @@ def rec_queued(text, t):   # a message to a worker that is still running: an att
     return json.dumps({"type": "attachment", "timestamp": iso(t), "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": "coordinator"}}}) + "\n"
 
 
-def rec_asst(rid, out, cr=0, cw=0, model="claude-sonnet-5-5", inp=2, chars=0):
-    return json.dumps({"type": "assistant", "requestId": rid, "message": {"id": "m" + rid, "model": model, "content": [{"type": "text", "text": "x" * chars}],
+def rec_asst(rid, out, cr=0, cw=0, model="claude-sonnet-5-5", inp=2, chars=0, stop=None):   # `stop`: the reply's `stop_reason`, which a finished one has
+    return json.dumps({"type": "assistant", "requestId": rid, "message": {"id": "m" + rid, "model": model, "content": [{"type": "text", "text": "x" * chars}], **({"stop_reason": stop} if stop else {}),
                                                                            "usage": dict(input_tokens=inp, output_tokens=out, cache_read_input_tokens=cr, cache_creation_input_tokens=cw)}}) + "\n"
 
 
@@ -256,6 +256,18 @@ def build():
               step("budget", dict(worker("d0", "murmuration:explorer"), hook_event_name="SubagentStart"), 10.0),   # a resumed start: no note
               step("budget", dict(worker("d1", "murmuration:author"), hook_event_name="SubagentStop"), 11.0)]
     out["budget"]["role_defaults_v1"] = lab({}, steps)
+
+    # a finished reply (it has a stop reason) is charged its recorded count, an unfinished one the larger of that and its characters / 1.3; output at USD 1000 per million, so that few characters are much money
+    # of USD 1.00: the unfinished reply is 0.55 by its characters (0.01 recorded), the finished one 0.01 recorded (0.50 by its characters): the note at a half, and no more
+    # catches: a finished reply charged by its characters (over budget); an unfinished one charged its count alone (no note); an estimate recorded for a finished reply
+    fa = worker("f1", "murmuration:author")
+    start = rec_user("Your name is author-w09-4.\nBudget: USD 1.00\nTime: min 100\n")
+    dear_out = json.dumps({"prices": [dict(endpoint="api.anthropic.com", model="claude-sonnet-5-5", input=2, output=1000, cache_read=0.2, cache_write_5m=2.5, cache_write_1h=4)]})
+    said = start + rec_asst("u", 10, chars=715) + rec_asst("f", 10, chars=650, stop="end_turn")
+    steps = [step("budget", dict(fa, hook_event_name="SubagentStart"), 0.0, {TX % "f1": start, ".murmuration/prices.json": dear_out}),
+             step("budget", dict(fa, hook_event_name="PostToolBatch", tool_calls=[dict(tool_name="Bash")]), 1.0, {TX % "f1": said}),
+             step("budget", dict(fa, hook_event_name="SubagentStop"), 2.0)]
+    out["budget"]["finished_reply_at_its_count_v1"] = dict(lab({}, steps), records=True)
 
     # a coordinator raise of the budget and of the time; a brief below the floor; a dispatch answered before the start (bind), by id and by type
     # catches: a raise ignored, or not given whole to an agent over its budget; no warning below the floor; an old dispatch claimed by a later agent
@@ -560,6 +572,19 @@ def handoff():
     # catches: a session id used as a path; a missing transcript that fails the hook
     out["no_session_or_an_unsafe_one"] = mk([step("budget", {k: v for k, v in batch.items() if k != "session_id"}, 0.0, tx(5000)), step("budget", dict(batch, session_id="../x"), 1.0), step("budget", dict(batch, session_id=7), 2.0),
                                            step("budget", dict(batch, transcript_path=""), 3.0), step("budget", dict(batch, transcript_path="{LAB}/none.jsonl"), 4.0)])
+    # catches: the global file not read, a layer applied out of order or a file's other layer skipped (session k has layers 1..k, each 1000 above the one below:
+    # silent one token under the top one, then the notice); a broken global file ending the policy of the profile or of the project
+    mine, theirs = "../home/.config/murmuration/policy.json", ".murmuration/policy.json"
+    at = lambda n: {"lead.handoff_at": entry(n * 1000)}
+    both = lambda top, first: json.dumps(dict({"policy": at(first)} if top >= first else {}, **({"plugins": {"soft": {"policy": at(first + 1)}}} if top > first else {})))
+    def pair(session, ctx, files, i):
+        ev = dict(batch, session_id=session)
+        return [step("budget", ev, float(i), dict(files, **tx(ctx - 1))), step("budget", ev, i + 0.5, tx(ctx))]
+    steps = [s for top in range(1, 6) for s in pair("layer%d" % top, top * 1000, {mine: both(top, 2), theirs: both(top, 4)}, top)]
+    steps += pair("broken_global_alone", 1000, {mine: "{not json", theirs: "{}"}, 6) + pair("broken_global_below_the_project", 4000, {theirs: both(4, 4)}, 7)
+    out["global_policy_layers_v1"] = mk(steps, plug(at=1000))
+    # catches: the endpoint not noted at the first batch, noted again at a later one, or shared by the sessions of a lab; no hand-off mode needed
+    out["the_endpoint_of_the_main_thread_is_noted_v1"] = dict(mk(ladder([10, 20]) + [step("budget", dict(batch, session_id="sess2"), 2.0)], files={"__soft_store__/keep": ""}), records=True)
     # catches: a notice on another event
     out["other_events_do_not_fire"] = mk([step("budget", dict(batch, hook_event_name=k), float(i), tx(5000)) for i, k in enumerate(("PostToolUse", "SessionStart", "SubagentStop"))])
     return out
@@ -604,13 +629,13 @@ def put(lab_path, files):
 
 
 def snapshot(lab_path, plug=None, records=False):
-    """Every file of the lab. Token records (`.harness/usage/`) are left out except in the scenarios that test them (`records`); their resume points, which hold inode numbers, always are."""
+    """Every file of the lab. Token records and endpoint notes (`.harness/usage/`) are left out except in the scenarios that test them (`records`); resume points, which hold inode numbers, always are."""
     found = {}
     for folder, _, names in os.walk(lab_path):
         for n in names:
             p = os.path.join(folder, n)
             rel = os.path.relpath(p, lab_path).replace(os.sep, "/")
-            if "/.harness/usage/" in rel and not (records and rel.endswith(".jsonl")):
+            if "/.harness/usage/" in rel and not (records and rel.endswith((".jsonl", "/endpoints"))):
                 continue
             found[rel] = open(p, "rb").read().decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>").replace(plug or "\0", "<PLUG>")
     return dict(sorted(found.items()))

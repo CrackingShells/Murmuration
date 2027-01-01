@@ -4,13 +4,13 @@
 use super::transcript::{Calls, Req};
 use super::{Picked, Skipped};
 use crate::json::{self, dumped, obj, Value};
+use crate::platform::{plain_open, replace};
 use crate::text::{self, text, Text};
 use std::collections::HashSet;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// Format of the saved resume point.
-const SCAN_FORMAT: i64 = 4;
+const SCAN_FORMAT: i64 = 5;
 /// The last requests stay open (whole, with a hash of each content block): a streamed request spans a few records; a later record of a closed one means a cold read.
 pub(super) const SCAN_KEEP: usize = 8;
 
@@ -34,6 +34,63 @@ pub(super) struct Closed {
     crc: u32,
 }
 
+/// A final record (`cost-state`) of Claude Code: what a session had cost when a run of it ended.
+#[derive(Clone)]
+pub(super) struct Final {
+    /// the session it names, which need not be that of the file holding it
+    pub(super) session: Text,
+    /// when each of the session's final records was written, in order: the time of the last timed line before it, as a record has none
+    pub(super) ends: Vec<f64>,
+    /// Claude Code's own figure, at public prices
+    pub(super) usd: f64,
+    /// Claude Code says that its figure leaves out a model it has no price for
+    pub(super) unknown: bool,
+    /// input, output, cache read, cache write 5 minutes and 1 hour, over all its models
+    pub(super) tokens: [i128; 5],
+    /// the record says how long each model's cache writes last; where it does not, the two counts of writes are only a sum
+    pub(super) split: bool,
+}
+
+/// What transcripts say of sessions, beside their requests.
+#[derive(Clone, Default)]
+pub(crate) struct Facts {
+    /// the last final record of each session there is one of
+    pub(super) finals: Vec<Final>,
+    /// the usage records of a session's transcript that name another session: copies, which a fork holds
+    pub(super) copied: u64,
+}
+
+impl Facts {
+    /// A transcript of a fork holds more copies than the one it was forked from.
+    pub(crate) fn copied(&self) -> u64 {
+        self.copied
+    }
+
+    pub(crate) fn has_final(&self, session: &str) -> bool {
+        self.finals.iter().any(|f| text::eq(&f.session, session))
+    }
+
+    /// Takes in a final record: of two of a session, the later one counts.
+    pub(super) fn record(&mut self, mut new: Final) {
+        if let Some(i) = self.finals.iter().position(|f| f.session == new.session) {
+            let mut old = self.finals.swap_remove(i);
+            // a total never falls, so it decides between records of one time
+            let later = (new.ends.last(), new.usd) >= (old.ends.last(), old.usd);
+            let mut ends = std::mem::take(&mut old.ends);
+            ends.append(&mut new.ends);
+            ends.sort_by(f64::total_cmp);
+            ends.dedup();
+            new = Final { ends, ..if later { new } else { old } };
+        }
+        self.finals.push(new);
+    }
+
+    /// Takes in the final records of another transcript.
+    pub(crate) fn merge(&mut self, other: Self) {
+        other.finals.into_iter().for_each(|f| self.record(f));
+    }
+}
+
 /// A resume point as it was saved.
 pub(super) struct Saved {
     pub(super) off: u64,
@@ -49,6 +106,7 @@ pub(super) struct Saved {
     pub(super) picked: Vec<Picked>,
     pub(super) skipped: Skipped,
     pub(super) calls: Calls,
+    pub(super) facts: Facts,
     /// length of the record file
     pub(super) reclen: u64,
 }
@@ -71,6 +129,7 @@ pub(super) struct Resume {
     pub(super) picked: Vec<Picked>,
     pub(super) skipped: Skipped,
     pub(super) calls: Calls,
+    pub(super) facts: Facts,
     pub(super) reclen: u64,
     /// bytes this read took from the file (not saved)
     #[cfg_attr(not(test), allow(dead_code))]
@@ -182,6 +241,7 @@ fn entry((k, q): &(Option<Text>, Req)) -> Value {
         ("fast", Value::Bool(q.fast)),
         ("blocks", Value::Arr(blocks.into_iter().map(vi).collect())),
         ("chars", vi(q.chars)),
+        ("finished", Value::Bool(q.finished)),
         ("in", vi(q.inp)),
         ("out", vi(q.out)),
         ("cr", vi(q.cr)),
@@ -199,7 +259,7 @@ fn dump_resume(r: &Resume) -> String {
     let open = r.calls.open.iter().map(|(link, model)| Value::Arr(vec![Value::Str(link.clone()), Value::Str(model.clone())]));
     let calls = obj(vec![("off", vi(r.calls.off)), ("open", Value::Arr(open.collect())), ("done", Value::Arr(r.calls.done.iter().map(entry).collect()))]);
     let picked: Vec<Value> = r.picked.iter().map(|p| obj(vec![("text", Value::Str(p.text.clone())), ("ts", vo(p.ts)), ("n", vi(p.n))])).collect();
-    let body = obj(vec![
+    let mut body = vec![
         ("v", vi(SCAN_FORMAT)),
         ("off", vi(r.off)),
         ("dev", vi(r.dev)),
@@ -216,8 +276,17 @@ fn dump_resume(r: &Resume) -> String {
         ("picked", Value::Arr(picked)),
         ("calls", calls),
         ("skipped", Value::Arr(r.skipped.iter().map(|k| Value::Str(text(k))).collect())),
-    ]);
-    dumped(&body)
+    ];
+    // an agent's transcript says nothing of its session, and its resume point stays as it was
+    if r.facts.copied > 0 || !r.facts.finals.is_empty() {
+        let last = r.facts.finals.iter().map(|f| {
+            let tokens = Value::Arr(f.tokens.iter().map(vi).collect());
+            let ends = Value::Arr(f.ends.iter().map(|&t| vf(t)).collect());
+            Value::Arr(vec![Value::Str(f.session.clone()), ends, vf(f.usd), Value::Bool(f.unknown), tokens, Value::Bool(f.split)])
+        });
+        body.push(("facts", obj(vec![("copied", vi(r.facts.copied)), ("finals", Value::Arr(last.collect()))])));
+    }
+    dumped(&obj(body))
 }
 
 fn num_u64(v: Option<&Value>) -> Option<u64> {
@@ -274,43 +343,11 @@ impl Files {
     }
 }
 
-/// True when `path` is missing or a regular file: not a symlink, not a FIFO, not a folder.
-pub(crate) fn plain_file(path: &Path) -> bool {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) => m.is_file(),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    }
-}
-
-/// `O_NOFOLLOW | O_NONBLOCK` of the host, or 0 where this build does not know them (the regular-file check after the open still holds).
-#[cfg(all(unix, any(target_os = "macos", target_os = "ios")))]
-const OPEN_SAFE: i32 = 0x0100 | 0x0004;
-#[cfg(all(unix, target_os = "linux", any(target_arch = "x86_64", target_arch = "x86")))]
-const OPEN_SAFE: i32 = 0o400_000 | 0o4000;
-#[cfg(all(unix, target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const OPEN_SAFE: i32 = 0o100_000 | 0o4000;
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm"))))))]
-const OPEN_SAFE: i32 = 0;
-
-/// Opens a regular file that is not reached through a symlink and cannot block (a FIFO is refused). A file it creates is the owner's alone, like the host's transcripts.
-pub(crate) fn plain_open(path: &Path, write: bool, create: bool) -> std::io::Result<File> {
-    let mut o = std::fs::OpenOptions::new();
-    o.read(true).write(write).create(create).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600).custom_flags(OPEN_SAFE);
-    }
-    let f = o.open(path)?;
-    if !f.metadata()?.is_file() {
-        return Err(std::io::Error::other("not a regular file"));
-    }
-    Ok(f)
-}
-
 fn row_of(hash: u64, r: &Req, model: u64, endpoint: u64) -> [u8; ROW] {
+    // characters serve the estimate only: a finished request is stored without them, which reads back as charged its count
+    let chars = if r.finished { 0 } else { r.chars };
     // CAST: the counts were read as i64, the numbers of a table are far below 2^31
-    let words = [hash, r.ts.map_or(NO_TIME, f64::to_bits), r.inp as u64, r.out as u64, r.cr as u64, r.cw as u64, r.cw5 as u64, r.cw1 as u64, r.chars as u64, model | endpoint << 32 | u64::from(r.fast) << 63];
+    let words = [hash, r.ts.map_or(NO_TIME, f64::to_bits), r.inp as u64, r.out as u64, r.cr as u64, r.cw as u64, r.cw5 as u64, r.cw1 as u64, chars as u64, model | endpoint << 32 | u64::from(r.fast) << 63];
     let mut row = [0u8; ROW];
     for (to, word) in row.chunks_mut(8).zip(words) {
         to.copy_from_slice(&word.to_le_bytes());
@@ -402,16 +439,29 @@ fn entries(v: Option<&Value>) -> Option<Vec<(Option<Text>, Req)>> {
         let Some(Value::Arr(hashes)) = e.get("blocks") else { return None };
         let blocks: HashSet<u64> = hashes.iter().map(|h| num_u64(Some(h))).collect::<Option<_>>()?;
         let Some(Value::Bool(fast)) = e.get("fast") else { return None };
+        let Some(Value::Bool(finished)) = e.get("finished") else { return None };
         let written = match e.get("written") {
             Some(Value::Null) => None,
             v => Some(u32::try_from(int_in(v, 0, i128::from(u32::MAX))?).ok()?),
         };
         let endpoint = opt_t(e.get("endpoint"))?.map(|h| text::string(&h));
         let chars = usize::try_from(num_u64(e.get("chars"))?).ok()?;
-        let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)? };
+        let req = Req { ts: opt_f(e.get("ts"))?, endpoint, model: opt_t(e.get("model"))?, fast: *fast, blocks, chars, finished: *finished, written, inp: tok("in", e)?, out: tok("out", e)?, cr: tok("cr", e)?, cw: tok("cw", e)?, cw5: tok("cw5", e)?, cw1: tok("cw1", e)?, call: false };
         out.push((key, req));
     }
     Some(out)
+}
+
+fn parse_facts(d: &Value) -> Option<Facts> {
+    let Some(Value::Arr(items)) = d.get("finals") else { return None };
+    let last = items.iter().map(|it| {
+        let Value::Arr(f) = it else { return None };
+        let [Value::Str(session), Value::Arr(ends), usd, Value::Bool(unknown), Value::Arr(tokens), Value::Bool(split)] = f.as_slice() else { return None };
+        let ends = ends.iter().map(|t| num_f(Some(t))).collect::<Option<_>>()?;
+        let tokens = tokens.iter().map(|n| int_in(Some(n), 0, i128::MAX)).collect::<Option<Vec<_>>>()?;
+        Some(Final { session: session.clone(), ends, usd: num_f(Some(usd))?, unknown: *unknown, tokens: tokens.try_into().ok()?, split: *split })
+    });
+    Some(Facts { finals: last.collect::<Option<_>>()?, copied: num_u64(d.get("copied"))? })
 }
 
 fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
@@ -434,7 +484,7 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
         [link, model] => Some((link.clone(), model.clone())),
         _ => None,
     });
-    let calls = Calls { off: num_u64(calls.get("off"))?, open: open.collect::<Option<_>>()?, done: entries(calls.get("done"))? };
+    let calls = Calls { off: num_u64(calls.get("off"))?, open: open.collect::<Option<_>>()?, done: entries(calls.get("done"))?.into_iter().map(|(key, req)| (key, Req { call: true, ..req })).collect() };
     let Some(Value::Arr(ps)) = d.get("picked") else { return None };
     let mut picked = Vec::with_capacity(ps.len());
     for p in ps {
@@ -445,23 +495,8 @@ fn parse_resume(d: &Value, rows: &[u8]) -> Option<Saved> {
     let skipped = strings(d.get("skipped"))?.iter().map(|k| text::string(k)).collect();
     let tailcrc = u32::try_from(int_in(d.get("tailcrc"), 0, i128::from(u32::MAX))?).ok()?;
     let brief = opt_t(d.get("brief"))?;
-    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, calls, reclen: num_u64(d.get("reclen"))? })
-}
-
-/// Puts `bytes` at `path` in one step: a reader sees the old file or the new one. The file is the owner's alone.
-pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600).custom_flags(OPEN_SAFE & !0x0004 & !0o4000);
-    }
-    o.open(&tmp)?.write_all(bytes)?;
-    std::fs::rename(&tmp, path)
+    let facts = d.get("facts").map_or(Some(Facts::default()), parse_facts)?;
+    Some(Saved { off: num_u64(d.get("off"))?, dev: num_u64(d.get("dev"))?, ino: num_u64(d.get("ino"))?, tailcrc, ts: opt_f(d.get("ts"))?, brief, closed, tail, picked, skipped, calls, facts, reclen: num_u64(d.get("reclen"))? })
 }
 
 /// Appends the rows of the requests just closed to `.rows` (past what `.resume` named, which a crash may have left longer), then replaces `.resume`.

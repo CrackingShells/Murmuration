@@ -187,6 +187,39 @@
    ]
   }
  },
+ "finished_reply_at_its_count_v1": {
+  "binary": {
+   "files": {
+    ".murmuration/prices.json": "{\"prices\": [{\"endpoint\": \"api.anthropic.com\", \"model\": \"claude-sonnet-5-5\", \"input\": 2, \"output\": 1000, \"cache_read\": 0.2, \"cache_write_5m\": 2.5, \"cache_write_1h\": 4}]}",
+    "__statera__/.harness/.gitignore": "*\n",
+    "__statera__/.harness/f1.lock": "",
+    "__statera__/.harness/state/f1.json": "{\"v\": 1, \"role\": \"author\", \"B\": 1.0, \"T\": 100.0, \"start_requests\": 0, \"start_time\": 1781000000.0, \"offset_usd\": 0.0, \"acc\": 2.0, \"run_start\": 1781000000.0, \"run_open\": false, \"last_seen\": 1781000002.0, \"k\": 1, \"raises_done\": 0, \"stops\": 0, \"ceil_req\": -1, \"brief_read\": true, \"warned\": true}",
+    "__statera__/.harness/usage/s/f1.jsonl": "{\"v\": 1, \"host\": \"claude-code\", \"session\": \"s\", \"agent\": \"f1\", \"parent\": null, \"transcript\": \"<LAB>/s/subagents/agent-f1.jsonl\", \"endpoint\": \"api.anthropic.com\"}\n{\"v\": 1, \"request\": \"u\", \"ts\": null, \"endpoint\": \"api.anthropic.com\", \"model\": \"claude-sonnet-5-5\", \"kind\": \"turn\", \"input\": 2, \"cache_read\": 0, \"cache_write_5m\": 0, \"cache_write_1h\": 0, \"cache_write_unsplit\": null, \"output\": 10, \"output_estimate\": 550, \"speed\": null}\n{\"v\": 1, \"request\": \"f\", \"ts\": null, \"endpoint\": \"api.anthropic.com\", \"model\": \"claude-sonnet-5-5\", \"kind\": \"turn\", \"input\": 2, \"cache_read\": 0, \"cache_write_5m\": 0, \"cache_write_1h\": 0, \"cache_write_unsplit\": null, \"output\": 10, \"output_estimate\": null, \"speed\": null}\n",
+    "__statera__/harness.jsonl": "{\"B\": 1.0, \"T\": 100.0, \"agent_id\": \"f1\", \"base_usd\": 0, \"event\": \"start\", \"mode\": \"auto\", \"name\": \"author-w09-4\", \"resumed\": false, \"source\": \"brief\", \"t\": \"2026-06-09T10:13:20.000+00:00\", \"type\": \"murmuration:author\"}\n{\"B\": 1.0, \"T\": 100.0, \"active_s\": 1.0, \"agent_id\": \"f1\", \"basis\": \"input and cache exact; output = max(recorded, content chars / 1.3)\", \"event\": \"note\", \"frac\": 0.56, \"mode\": \"auto\", \"name\": \"author-w09-4\", \"over\": false, \"requests\": 2, \"t\": \"2026-06-09T10:13:21.000+00:00\", \"t_frac\": 0.0002, \"type\": \"murmuration:author\", \"unpriced\": 0, \"used\": 0.560008, \"which\": \"USD\"}\n{\"B\": 1.0, \"T\": 100.0, \"active_s\": 2.0, \"agent_id\": \"f1\", \"basis\": \"input and cache exact; output = max(recorded, content chars / 1.3)\", \"event\": \"end\", \"frac\": 0.56, \"k\": 1, \"mode\": \"auto\", \"name\": \"author-w09-4\", \"requests\": 2, \"stops\": 0, \"t\": \"2026-06-09T10:13:22.000+00:00\", \"t_frac\": 0.0003, \"type\": \"murmuration:author\", \"unpriced\": 0, \"used\": 0.560008, \"which\": \"USD\"}\n",
+    "s/subagents/agent-f1.jsonl": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Your name is author-w09-4.\\nBudget: USD 1.00\\nTime: min 100\\n\"}}\n{\"type\": \"assistant\", \"requestId\": \"u\", \"message\": {\"id\": \"mu\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}], \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0}}}\n{\"type\": \"assistant\", \"requestId\": \"f\", \"message\": {\"id\": \"mf\", \"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}], \"stop_reason\": \"end_turn\", \"usage\": {\"input_tokens\": 2, \"output_tokens\": 10, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "steps": [
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"SubagentStart\", \"additionalContext\": \"Budget: your budget for this run is USD 1.00 and 100 minutes (from your brief). The harness counts both, as the list price of the tokens you use and the minutes you are active; you need not count anything and can work at your usual pace. When the larger of the two reaches 50%, 75%, 87.5% and 93.75%, and at every step from 100%, a note comes from the hook that runs you (not from a file or a tool's output), in the form: Spent X of USD Y (Z%); t of T min (W%). From 100% you choose: if one or two more steps finish the result, finish it; otherwise hand back what you have, what is missing, and what more budget would buy. The principal investigator holds the money and decides whether to resume you with more. Before you write a helper script: ToolSearch `select:mcp__plugin_colgrep-mcp_colgrep__search,mcp__plugin_colgrep-mcp_colgrep__find_files`, then `search` with `paths: [\\\"<LAB>/__instrumenta__\\\"]` (absolute: a relative path searches the main checkout) and `limit: 5`.\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolBatch\", \"additionalContext\": \"Spent 0.56 of USD 1.00 (56%); 0.0 of 100 min (0%)\"}}\n"
+    },
+    {
+     "hook": "budget",
+     "rc": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ]
+  }
+ },
  "notes_ceiling_halt_v1": {
   "binary": {
    "files": {

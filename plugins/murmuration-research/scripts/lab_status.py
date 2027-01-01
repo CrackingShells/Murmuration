@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Report the state of a lab project: open puzzles, the current label of each claim, and spend.
 
-Read-only. Python standard library only.
+Changes no file of the project's. Python standard library only.
 
     lab_status.py [--project DIR]   print the report for DIR (default: the project directory)
     lab_status.py --spend [--project DIR]   print only the spend section (DIR needs no `__statera__/`)
@@ -32,15 +32,11 @@ What it reads
                            (`<LABEL> (PI decided)`) unless it would give a label no verifier's evidence carries or is
                            malformed: then it warns and changes nothing. A verdict section written after it is read afresh.
                            A claim without such a section is read exactly as before.
-    ~/.claude/projects/    Claude Code's transcripts. The sessions of the lab are those whose first
-                           `cwd` is the project directory or below it, or is in another git worktree of
-                           the same repository (needs `git`; without it only the project directory).
-                           Each API message is counted once, for the session named in its own record
-                           (`sessionId`), so a forked session does not pay for its parent's messages.
-                           USD: the session's `cost-state` record where the session has ended, else
-                           list price (the table in this file). A subagent's output tokens are marked
-                           `+` (at least) unless the last record of every one of its requests has a
-                           `stop_reason`. Set CLAUDE_CONFIG_DIR to use another configuration directory.
+    spend                  asked of `murmuration usage` (the binary) for the project directory and the
+                           other git worktrees of its repository (needs `git`; without it only the
+                           project directory). The binary reads Claude Code's transcripts, prices them
+                           and keeps what it read in `__statera__/.harness/`; nothing is written where
+                           there is no `__statera__/`. This script only lays its answer out.
 
 Claim states shown: `unverified <LABEL>`, `cited (not verified)`, `<LABEL>`, `<LABEL> (gap)`, `below <LABEL>: restate`,
 `<LABEL> (may restate higher)`, `withdrawn`, `escalated: PI decides`, `disputed: PI decides`,
@@ -48,7 +44,6 @@ Claim states shown: `unverified <LABEL>`, `cited (not verified)`, `<LABEL>`, `<L
 `withdrawn (PI decided)`, `superseded by <id> (PI decided)`. Lines starting with `!` are warnings about files the script could not
 read as specified.
 """
-import collections
 import contextlib
 import glob
 import io
@@ -614,33 +609,6 @@ def report_claims(root):
 
 # ---------------------------------------------------------------- spend
 
-# USD per million tokens: input, output, cache read, cache write for 5 minutes, cache write for 1 hour.
-# [source: https://platform.claude.com/docs/en/about-claude/pricing, "Model pricing" table, fetched 2026-12-28]
-# These rows reproduce the costUSD that Claude Code writes in its own `cost-state` record.
-PRICES = {
-    "claude-opus-5-6": (4.0, 20.0, 0.20, 5.0, 8.0),
-    "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0, 8.0),
-    "claude-sonnet-5-6": (2.0, 10.0, 0.10, 2.5, 4.0),
-    "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5, 4.0),
-    "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0, 16.0),
-    "claude-fable-5-1": (10.0, 50.0, 0.25, 12.5, 20.0),
-    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125, 0.20),  # up to 100,000 prompt tokens
-}
-LONG_HAIKU = (0.50, 2.50, 0.05, 0.625, 1.0)  # Haiku 5.5 above 100,000 prompt tokens
-WEB_SEARCH_USD = 0.01  # $10 per 1,000 searches
-FAST_FACTOR = 2.0  # fast mode (`usage.speed == "fast"`) is billed at twice the price
-USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-
-
-def config_dir():
-    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-
-
-def encode(path):
-    """The name Claude Code gives a project's transcript folder: the path with every non-alphanumeric a dash."""
-    return re.sub(r"[^A-Za-z0-9]", "-", path)
-
-
 def git_worktrees(root):
     """Paths of the git worktrees of root's repository, the main checkout first (needs git; else empty)."""
     try:
@@ -649,255 +617,6 @@ def git_worktrees(root):
     except (OSError, subprocess.SubprocessError):
         return []
     return [line[9:] for line in out.splitlines() if line.startswith("worktree ")]
-
-
-def lab_roots(root, trees=None):
-    """The lab's directory, its real path, and every git worktree of its repository (and their real paths); `trees` is `git_worktrees(root)` when the caller has it."""
-    roots = [os.path.abspath(root), os.path.realpath(root)]
-    for path in git_worktrees(root) if trees is None else trees:
-        roots += [path, os.path.realpath(path)]
-    return list(dict.fromkeys(roots))
-
-
-def first_cwd(path, limit=300):
-    """The `cwd` of the first record of a transcript that has one."""
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for _, line in zip(range(limit), fh):
-                if '"cwd"' in line:
-                    try:
-                        cwd = json.loads(line).get("cwd")
-                    except ValueError:
-                        continue
-                    if cwd:
-                        return cwd
-    except OSError:
-        pass
-    return None
-
-
-def under(cwd, roots):
-    """True when cwd is a root or below one. Compared through normcase: on Windows a transcript's cwd has `\\` and
-    `git worktree list` gives `/`, in any letter case."""
-    if not cwd:
-        return False
-    cwd = os.path.normcase(cwd)
-    return any(cwd == r or cwd.startswith(r.rstrip(os.sep) + os.sep) for r in map(os.path.normcase, roots))
-
-
-def find_sessions(roots):
-    """Main transcripts of every session whose `cwd` is a root or below it. A project folder is opened only
-    when its name starts with a root's encoded name (a cwd below a root gives such a name; names over about
-    200 characters are cut, hence the first 100)."""
-    base = os.path.join(config_dir(), "projects")
-    prefixes = tuple(encode(r)[:100] for r in roots)
-    files = []
-    try:
-        entries = sorted(os.listdir(base))
-    except OSError:
-        return files
-    for entry in entries:
-        folder = os.path.join(base, entry)
-        if entry.startswith(prefixes) and os.path.isdir(folder):
-            files += [f for f in sorted(glob.glob(os.path.join(folder, "*.jsonl"))) if under(first_cwd(f), roots)]
-    return files
-
-
-def message_usd(model, use):
-    """USD of one API message from its usage block, at list price; None for a model with no price here."""
-    p = PRICES.get(re.sub(r"-\d{8}$", "", model or ""))
-    if p is None:
-        return None
-    cc = use.get("cache_creation") if isinstance(use.get("cache_creation"), dict) else {}
-    cw1, cw5 = int(cc.get("ephemeral_1h_input_tokens") or 0), int(cc.get("ephemeral_5m_input_tokens") or 0)
-    cw = int(use.get("cache_creation_input_tokens") or 0)
-    cw5 += max(0, cw - cw1 - cw5)  # a write with no recorded split is charged at the 5 minute rate
-    i, o, cr = (int(use.get(f) or 0) for f in ("input_tokens", "output_tokens", "cache_read_input_tokens"))
-    if model.startswith("claude-haiku-5-5") and i + cr + cw > 100000:
-        p = LONG_HAIKU
-    usd = (i * p[0] + o * p[1] + cr * p[2] + cw5 * p[3] + cw1 * p[4]) / 1e6
-    if use.get("speed") == "fast":
-        usd *= FAST_FACTOR
-    searches = use.get("server_tool_use") if isinstance(use.get("server_tool_use"), dict) else {}
-    return usd + WEB_SEARCH_USD * int(searches.get("web_search_requests") or 0)
-
-
-def merge_usage(into, use):
-    """A message id is one API call; its records (one per content block) repeat the usage while
-    `output_tokens` grows during the stream, so each field keeps its maximum. `speed` (fast mode) and
-    `server_tool_use.web_search_requests` are kept too, since `message_usd` prices them."""
-    for f in USAGE_FIELDS:
-        into[f] = max(int(into.get(f) or 0), int(use.get(f) or 0))
-    if isinstance(use.get("cache_creation"), dict):
-        into["cache_creation"] = use["cache_creation"]
-    if use.get("speed") == "fast":
-        into["speed"] = "fast"
-    tools = use.get("server_tool_use")
-    if isinstance(tools, dict) and tools.get("web_search_requests"):
-        try:
-            n = int(tools["web_search_requests"])
-        except (TypeError, ValueError, OverflowError):   # a string, a list, `Infinity` (Python's json accepts it)
-            n = 0
-        have = into.get("server_tool_use") if isinstance(into.get("server_tool_use"), dict) else {}
-        into["server_tool_use"] = {"web_search_requests": max(n, int(have.get("web_search_requests") or 0))}
-
-
-def parse_transcript(path, warnings):
-    """One transcript file: ({message id: message}, last `cost-state` record, `agent-setting` name).
-
-    A message is {model, usage, ts, sid, final}. `sid` is the `sessionId` of its record: a forked session
-    or a copied agent file holds copies that still name the session that made the call. `final` is whether
-    the message's last record in this file has a `stop_reason`: when it has none, the file holds the
-    output tokens as they were when the stream started, so the count is a lower bound."""
-    msgs, cost_state, setting = {}, None, None
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if '"assistant"' not in line and '"cost-state"' not in line and '"agent-setting"' not in line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(rec, dict):
-                    continue
-                kind, m = rec.get("type"), rec.get("message")
-                if kind == "cost-state" and rec.get("totalCostUSD") is not None:
-                    cost_state = rec
-                elif kind == "agent-setting" and rec.get("agentSetting") and not setting:
-                    setting = rec["agentSetting"]
-                elif kind == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict) \
-                        and m.get("model") != "<synthetic>":
-                    key = m.get("id") or rec.get("requestId") or rec.get("uuid") or len(msgs)
-                    msg = msgs.setdefault(key, {"model": m.get("model") or "unknown", "usage": {}, "ts": rec.get("timestamp"),
-                                                "sid": rec.get("sessionId")})
-                    merge_usage(msg["usage"], m["usage"])
-                    msg["final"] = bool(m.get("stop_reason"))
-    except OSError as err:
-        warnings.append("could not read %s: %s" % (path, err.strerror or err))
-    return msgs, cost_state, setting
-
-
-CACHE_VERSION = 2   # change it when parse_transcript returns something else: an older cache file is then ignored
-_cache = []   # [Cache] while report_spend runs
-
-
-class Cache:
-    """What parse_transcript found in each transcript, kept in a JSON file and used while the file's size and modification time are the same. The file is replaced
-    atomically; one that cannot be read, or is of another version, is ignored; only the transcripts of this run are kept. Message ids are stored as pairs so that an id that
-    is a number stays one."""
-
-    def __init__(self, path):
-        self.path, self.files, self.seen, self.dirty = path, {}, {}, False
-        try:
-            with open(path, encoding="utf-8") as fh:
-                data = json.load(fh)
-            if data.get("v") == CACHE_VERSION and isinstance(data.get("files"), dict):
-                self.files = data["files"]
-        except (OSError, ValueError, AttributeError):
-            pass
-
-    def read(self, path, warnings):
-        try:
-            st = os.stat(path)
-        except OSError:
-            return parse_transcript(path, warnings)
-        stamp = [st.st_size, st.st_mtime_ns]
-        hit = self.files.get(path)
-        if isinstance(hit, list) and len(hit) == 5 and hit[:2] == stamp and os.access(path, os.R_OK):   # a file that has become unreadable is parsed, and warned about, as before
-            self.seen[path] = hit
-            return dict((k, m) for k, m in hit[2]), hit[3], hit[4]
-        before = len(warnings)
-        msgs, cost_state, setting = parse_transcript(path, warnings)
-        if len(warnings) == before:
-            self.seen[path] = self.files[path] = stamp + [list(msgs.items()), cost_state, setting]
-            self.dirty = True
-        return msgs, cost_state, setting
-
-    def save(self):
-        if not (self.dirty or len(self.seen) != len(self.files)):
-            return
-        tmp = "%s.%d.tmp" % (self.path, os.getpid())
-        try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            gitignore = os.path.join(os.path.dirname(self.path), ".gitignore")
-            if os.path.basename(os.path.dirname(self.path)) == ".harness" and not os.path.exists(gitignore):   # the lab's own state folder; a folder named by $LAB_STATUS_CACHE is left as it is
-                with open(gitignore, "w", encoding="utf-8", newline="\n") as fh:
-                    fh.write("*\n")
-            with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-                json.dump({"v": CACHE_VERSION, "files": self.seen}, fh)
-            os.replace(tmp, self.path)
-        except OSError:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-
-
-def cache_path(root):
-    """`$LAB_STATUS_CACHE`, else the lab's `__statera__/.harness/lab_status_cache.v<CACHE_VERSION>.json` (git-ignored; the name carries the version, so a script of another version keeps its own file and neither rewrites the other's; old files are left alone); None for a folder that is no lab (`--spend` needs none), `-` or `off` in the variable: no cache."""
-    given = os.environ.get("LAB_STATUS_CACHE")
-    if given:
-        return None if given in ("-", "off") else given
-    return os.path.join(root, "__statera__", ".harness", "lab_status_cache.v%d.json" % CACHE_VERSION) if os.path.isdir(os.path.join(root, "__statera__")) else None
-
-
-def read_transcript(path, warnings):
-    """parse_transcript through the cache, while report_spend has one open."""
-    return _cache[0].read(path, warnings) if _cache else parse_transcript(path, warnings)
-
-
-def agent_label(path):
-    """A subagent's name from its `.meta.json` (`name`, else `agentType`), else 'subagent <id>'."""
-    fallback = "subagent " + os.path.basename(path)[len("agent-"):-len(".jsonl")][:6]
-    try:
-        with open(path[:-len(".jsonl")] + ".meta.json", encoding="utf-8") as fh:
-            meta = json.load(fh)
-        return str(meta.get("name") or meta.get("agentType") or fallback)
-    except (OSError, ValueError, AttributeError):
-        return fallback
-
-
-def load_sessions(mains, warnings):
-    """Read the sessions and count each API message once, under the session named in its own record.
-
-    Returns (sessions, copies): a session is {path, cost_state, agent_files, start, rows}; rows maps
-    (agent, model) to a Counter of msgs, output, usd, unpriced and lower (messages of a subagent whose
-    last record has no `stop_reason`). A message copied into a session from another session that is
-    not among `mains` is counted nowhere: that session did not pay for it."""
-    owned, sessions, copies = {}, {}, 0
-    for path in mains:
-        sid = os.path.basename(path)[:-len(".jsonl")]
-        msgs, cost_state, setting = read_transcript(path, warnings)
-        sources = [(setting + " (main thread)" if setting else "main thread", False, msgs)]
-        subs = sorted(glob.glob(os.path.join(path[:-len(".jsonl")], "subagents", "**", "agent-*.jsonl"), recursive=True))
-        sources += [(agent_label(f), True, read_transcript(f, warnings)[0]) for f in subs]
-        sessions[sid] = {"path": path, "cost_state": cost_state, "agent_files": len(subs), "start": None, "rows": {}}
-        for label, is_sub, found in sources:
-            for key, msg in found.items():
-                have = owned.get(key)
-                if have is None:
-                    owned[key] = dict(msg, label=label, sub=is_sub, own=(msg["sid"] == sid), usage=dict(msg["usage"]))   # a copy: merge_usage below must not change what the cache holds
-                    continue
-                copies += 1
-                merge_usage(have["usage"], msg["usage"])
-                have["final"] = have["final"] or msg["final"]
-                if msg["sid"] == sid and not have["own"]:  # the copy in the owner's own file names the agent
-                    have.update(label=label, sub=is_sub, own=True)
-    for msg in owned.values():
-        s = sessions.get(msg["sid"])
-        if s is None:
-            continue
-        row = s["rows"].setdefault((msg["label"], msg["model"]), collections.Counter())
-        row["msgs"] += 1
-        row["output"] += int(msg["usage"].get("output_tokens") or 0)
-        usd = message_usd(msg["model"], msg["usage"])
-        row["unpriced"] += usd is None
-        row["usd"] += usd or 0.0
-        row["lower"] += msg["sub"] and not msg["final"]
-        if msg["ts"] and (s["start"] is None or msg["ts"] < s["start"]):
-            s["start"] = msg["ts"]
-    return sorted(sessions.values(), key=lambda s: s["start"] or "9"), copies
 
 
 def table(rows):
@@ -911,97 +630,104 @@ def table(rows):
     return lines
 
 
+def usd_text(usd, priced):
+    """A cost as shown: `usd` is None where it is not wholly known, and `priced` is then the part that is. Unknown is never shown as 0."""
+    if usd is not None:
+        return "%.2f" % usd
+    return "%.2f incomplete" % priced if priced else "unknown"
+
+
+def sum_text(rows):
+    """The cost of several rows of the answer together, marked when one of them has an unknown part."""
+    priced = sum(r["usd_priced"] for r in rows)
+    return usd_text(None if any(r["usd"] is None for r in rows) else priced, priced)
+
+
 def report_spend(root):
-    """The spend section: USD per session group and per agent, exact where Claude Code recorded it."""
+    """The spend section: the sessions of the lab and its agents, as `murmuration usage` answers for them."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import ledger   # here and not at the top: the resume brief imports this module and needs no spend
     trees = git_worktrees(root)   # one call: git is a slow start here
-    roots = lab_roots(root, trees)
-    warnings = []
-    path = cache_path(root)
-    _cache[:] = [Cache(path)] if path else []
-    try:
-        try:
-            sessions, copies = load_sessions(find_sessions(roots), warnings)
-        except Exception:   # an entry of the cache that is valid JSON but not what was written: read everything again and replace the file
-            if not _cache:
-                raise
-            _cache[:] = [Cache(path)]
-            _cache[0].files, _cache[0].dirty = {}, True
-            warnings.clear()
-            sessions, copies = load_sessions(find_sessions(roots), warnings)
-        if _cache:
-            _cache[0].save()
-    finally:
-        _cache[:] = []
-    out = ["## Spend (USD: Claude Code's cost-state where a session has ended, else list price of 2026-12-28)"]
+    lab = os.path.abspath(root)
+    roots = [real for path in [root] + trees for real in (os.path.abspath(path), os.path.realpath(path))]
+    answer = ledger.query_usage(os.path.join(lab, "__statera__"), folders=list(dict.fromkeys(roots)))
+    out = ["## Spend (USD: Claude Code's own figure for a session's final total, else the transcripts priced)"]
+    if "unavailable" in answer:
+        return out + ["unavailable, so nothing is counted: the program that counts usage is missing, older than these scripts or does not run on this "
+                      "machine. Update the plugin; in a checkout of Murmuration, build it and set MURMURATION_EXE.", "! %s" % answer["unavailable"]]
     if not trees:
         out.append("! git is not available, or this folder is not in a git repository: only sessions started in this "
                    "folder or below it were counted")
+    out += ["! " + p for p in answer["price_problems"]]
+    if answer["skipped_files"]:
+        out.append("! %d transcript(s) or record file(s) could not be read" % answer["skipped_files"])
+    sessions, totals = answer["sessions"], answer["totals"]
     if not sessions:
         out.append("no transcripts found for %s (looked for sessions whose cwd is the lab or one of its git worktrees, "
-                   "under %s)" % (os.path.abspath(root), os.path.join(config_dir(), "projects")))
+                   "under %s)" % (lab, answer["projects_dir"]))
         return out
+
     here = os.path.realpath(root)
     main_checkout = os.path.realpath(trees[0]) if trees else None
-    groups, exact, listed, unpriced = collections.OrderedDict(), 0.0, 0.0, 0
+    groups = {}
+    tab = [("session", "start", "where", "basis", "agents", "input", "output", "cache read", "cache write", "USD", "USD from")]
     for s in sessions:
-        cwd = first_cwd(s["path"]) or ""
-        base = next((r for r in sorted(roots, key=len, reverse=True) if under(cwd, [r])), None)
-        label = "(cwd unknown)" if base is None else "this checkout" if os.path.realpath(base) == here else \
-            "main checkout" if os.path.realpath(base) == main_checkout else "worktree " + os.path.basename(base.rstrip("/"))
-        if base is not None and os.path.normcase(cwd) != os.path.normcase(base):
-            label += ", sessions started below it"
-        usd = sum(r["usd"] for r in s["rows"].values())
-        unpriced += sum(r["unpriced"] for r in s["rows"].values())
-        ended = s["cost_state"] is not None
-        if ended:
-            usd = s["cost_state"]["totalCostUSD"]
-            exact += usd
-        else:
-            listed += usd
-        g = groups.setdefault(label, {"n": 0, "agents": 0, "usd": 0.0, "ended": 0, "open": 0})
-        g["n"] += 1
-        g["agents"] += s["agent_files"]
-        g["usd"] += usd
-        g["ended" if ended else "open"] += 1
-    n_open = sum(g["open"] for g in groups.values())
-    if n_open:
-        out.append("TOTAL  USD %.2f at least   (%.2f exact + %.2f at list price for %d session%s still open)"
-                   % (exact + listed, exact, listed, n_open, "" if n_open == 1 else "s"))
-        out.append("A session still open has no cost-state yet. Its figure leaves out helper-model calls (such as web-fetch "
-                   "summaries) and counts a subagent's output tokens as they were when its stream started, so it is a lower bound.")
-    else:
-        out.append("TOTAL  USD %.2f   (exact, all sessions ended)" % exact)
+        base = os.path.realpath(s["folder"])
+        where = "this checkout" if base == here else "main checkout" if base == main_checkout else "worktree " + os.path.basename(base)
+        if os.path.normcase(s["cwd"]) != os.path.normcase(s["folder"]):
+            where += ", sessions started below it"
+        groups.setdefault(where, []).append(s)
+        agents = "%d (%d unread)" % (s["agents"], s["agents_missing"]) if s["agents_missing"] else str(s["agents"])
+        source = {"claude_code": "Claude Code", "prices": "prices"}.get(s["usd_source"], "-")
+        tab.append((s["id"][:8], (s["start"] or "?")[:16].replace("T", " "), where, s["basis"], agents)
+                   + tuple("{:,}".format(s["tokens"][k]) for k in ("input", "output", "cache_read", "cache_write"))
+                   + (usd_text(s["usd"], s["usd_priced"]), source))
+
+    count = lambda rows, key, value: sum(r[key] == value for r in rows)
+    total = "TOTAL  USD %s" % usd_text(totals["usd"], totals["usd_priced"])
+    total += "   (%d session%s: %d final, %d live)" % (len(sessions), "" if len(sessions) == 1 else "s",
+                                                     count(sessions, "basis", "final"), count(sessions, "basis", "live"))
+    out.append(total)
+    out.append("tokens: " + ", ".join("{} {:,}".format(k.replace("_", " "), totals["tokens"][k]) for k in ("input", "output", "cache_read", "cache_write")))
+    if totals["sessions_with_unknown_cost"]:
+        out.append("The cost of %d session(s) is not wholly known: no price applies to some of their requests, or some cannot be read. "
+                   "A session with no final total and no endpoint on record (one from before this version, for example) is priced only by a row "
+                   "with `\"endpoint\": \"*\"` in `.murmuration/prices.json` or `~/.config/murmuration/prices.json`." % totals["sessions_with_unknown_cost"])
+    if totals["unpriced_requests"]:
+        out.append("Without a price: {:,} requests, {:,} tokens.".format(totals["unpriced_requests"], totals["unpriced_tokens"]))
+    unread = sum(1 for s in sessions if s["agents_missing"])
+    if unread:
+        out.append("! %d session(s) have agents whose requests could not be read: a live count of theirs is incomplete" % unread)
     out.append("")
-    tab = [("where", "sessions", "agent files", "USD", "basis")]
-    for label, g in groups.items():
-        basis = "exact" if not g["open"] else "at least" if not g["ended"] else "%d exact, %d at least" % (g["ended"], g["open"])
-        tab.append((label, str(g["n"]), str(g["agents"]), "%.2f" % g["usd"], basis))
+    where_tab = [("where", "sessions", "agents", "USD", "basis")]
+    for where, rows in groups.items():
+        where_tab.append((where, str(len(rows)), str(sum(r["agents"] for r in rows)), sum_text(rows),
+                          "%d final, %d live" % (count(rows, "basis", "final"), count(rows, "basis", "live"))))
+    out += table(where_tab)
+    out.append("")
     out += table(tab)
+    out.append("`final`: Claude Code's own record of the session's tokens. It can hold calls that no transcript has, which a live count does not cover, "
+               "and a compaction after that record may be missing from it. It stands only while it covers the session's transcripts. `live`: counted from the transcripts; some output counts are estimates, "
+               "so it can be above or below the real figure.")
+    used = sorted({(p["source"], p["date"]) for s in sessions for p in s["prices"]})
+    if used:
+        out.append("Prices used: " + "; ".join("%s (%s)" % p for p in used))
     out.append("")
-    agents = collections.OrderedDict()
-    for s in sessions:
-        for (label, model), r in s["rows"].items():
-            agents.setdefault((label, model), collections.Counter()).update(r)
-    ranked = sorted(agents.items(), key=lambda kv: -kv[1]["usd"])
-    tab = [("agent", "model", "msgs", "list-price USD", "output tokens")]
-    for (label, model), a in ranked[:12]:
-        mark = "+" if a["lower"] else ""
-        tab.append((label, re.sub(r"^claude-", "", model), str(a["msgs"]), "%.2f%s" % (a["usd"], mark),
-                    "{:,}{}".format(a["output"], mark)))
+
+    ranked = sorted(answer["by_agent"], key=lambda a: (-a["usd_priced"], -a["tokens"]["output"]))
+    out.append("By agent: a live count, also for final sessions, so it need not add up to the totals above.")
+    tab = [("agent", "model", "requests", "USD", "output tokens")]
+    for a in ranked[:12]:
+        tab.append((a["agent"], re.sub(r"^claude-", "", a["model"]), str(a["requests"]), usd_text(a["usd"], a["usd_priced"]),
+                    "{:,}".format(a["tokens"]["output"])))
     if len(ranked) > 12:
-        rest = [a for _, a in ranked[12:]]
-        tab.append(("(%d more)" % len(rest), "", str(sum(a["msgs"] for a in rest)), "%.2f" % sum(a["usd"] for a in rest), ""))
+        rest = ranked[12:]
+        tab.append(("(%d more)" % len(rest), "", str(sum(a["requests"] for a in rest)), sum_text(rest), ""))
     out += table(tab)
-    out.append("`+` = at least: some of that agent's output tokens are stored at their start-of-stream value. Agent rows are priced "
-               "from transcripts at list price and add up to %.2f of the %.2f total above; the rest is what only cost-state records."
-               % (sum(a["usd"] for a in agents.values()), exact + listed))
-    if copies:
-        out.append("%d message record%s copied a message already counted (forked sessions, copied agent files); each is charged "
-                   "once, to the session named in its record." % (copies, "" if copies == 1 else "s"))
-    if unpriced:
-        out.append("%d message%s of a model with no price here, left out of the list-price figures."
-                   % (unpriced, " is" if unpriced == 1 else "s are"))
-    out += ["! " + w for w in warnings]
+    if answer["copied_requests"]:
+        out.append("{:,} copied request(s) (forked sessions, copied agent files) were counted once.".format(answer["copied_requests"]))
+    out.append("The sessions of a removed worktree are not listed.")
+    out.append("Not counted: %s." % "; ".join(answer["not_counted"]))
     return out
 
 
@@ -1022,37 +748,12 @@ def _write(path, text):
         fh.write(text)
 
 
-def prices_match_the_hook(tmp):
-    """One request per price rule costs the same here and in the budget hook. The hook's side is `murmuration usage`, run by the binary that MURMURATION_EXE names, else by the shipped one
-    (built from the last release's sources: name your own build after a price change)."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import build_manifest
-    exe = build_manifest.host_binary(build_manifest.PLUGIN_ROOT)
-    every_kind = {"input_tokens": 10007, "output_tokens": 1009, "cache_read_input_tokens": 20011, "cache_creation_input_tokens": 7001,
-                  "cache_creation": {"ephemeral_5m_input_tokens": 3001, "ephemeral_1h_input_tokens": 4000}}
-    requests = [(model, every_kind) for model in PRICES]
-    requests += [("claude-haiku-5-5", dict(every_kind, cache_read_input_tokens=100003)), ("claude-opus-5-6", dict(every_kind, speed="fast"))]
-    path = os.path.join(tmp, "prices.jsonl")
-    _write(path, "".join(json.dumps({"type": "assistant", "requestId": "p%d" % i, "message": {"id": "p%d" % i, "model": model, "usage": use, "stop_reason": "end_turn"}}) + "\n"
-                         for i, (model, use) in enumerate(requests)))
-    # the shipped prices: no price file of the user's or of the folder, and the public endpoint
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC", "CLAUDE_CODE_USE_"))}
-    done = subprocess.run([exe, "usage", "--transcript", path], capture_output=True, text=True, encoding="utf-8", env=dict(env, HOME=tmp, USERPROFILE=tmp), cwd=tmp)
-    assert done.returncode == 0, ("no usage from", exe, done.stderr)
-    answer = json.loads(done.stdout)
-    assert answer["format"] == 2, ("usage answers in another format", answer["format"])
-    hook = {model: row["usd"] for model, row in answer["models"].items()}
-    here = collections.Counter()
-    for msg in parse_transcript(path, [])[0].values():
-        here[msg["model"]] += message_usd(msg["model"], msg["usage"])
-    assert hook.keys() == here.keys() and all(abs(hook[m] - here[m]) < 1e-9 for m in here), ("/lab-status and the budget hook price differently", dict(here), hook)
-
-
 def selftest():
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.join(tmp, "my.project_x")
         cfg = os.path.join(tmp, "config")
         os.environ["CLAUDE_CONFIG_DIR"] = cfg
+        os.environ["HOME"] = os.environ["USERPROFILE"] = os.path.join(tmp, "home")   # no price file of the developer's
         os.environ.pop("CLAUDE_PROJECT_DIR", None)
 
         # Without a lab: say so.
@@ -1461,112 +1162,51 @@ def selftest():
         got = current_label(claim("w01-c1", "MEASURED") + fenced + "\n```\n" + dsec("stands at MEASURED"), droot)
         assert got["current"] == "escalated: PI decides", got
 
-        # ---- Spend. Records name their session and cwd; the folder is the cwd with every non-alphanumeric a dash.
+        # ---- Spend: what `murmuration usage` answers, laid out. The binary is the one MURMURATION_EXE names, else the shipped one.
+        import shutil
+        shutil.rmtree(cfg, ignore_errors=True)
         real = os.path.realpath(root)
-        assert encode(real).endswith("my-project-x"), real
-        folder = os.path.join(cfg, "projects", encode(real))
 
-        def record(mid, model, i, o, cw=0, cr=0, stop="end_turn", sid="s1", cache_creation=None, **extra):
-            use = {"input_tokens": i, "output_tokens": o, "cache_creation_input_tokens": cw, "cache_read_input_tokens": cr}
-            if cache_creation:
-                use["cache_creation"] = cache_creation
-            rec = {"type": "assistant", "sessionId": sid, "message": {"id": mid, "model": model, "stop_reason": stop,
-                                                                      "usage": use}}
-            rec.update(extra)
-            return json.dumps(rec) + "\n"
+        def transcript(cwd, sid, *lines):
+            _write(os.path.join(cfg, "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd), sid + ".jsonl"), "".join(json.dumps(l) + "\n" for l in lines))
 
-        def head(sid, cwd, setting=None):
-            text = json.dumps({"type": "user", "sessionId": sid, "cwd": cwd}) + "\n"
-            if setting:
-                text += json.dumps({"type": "agent-setting", "agentSetting": setting}) + "\n"
-            return text
+        def request(cwd, sid, rid, model, tokens):
+            return {"type": "assistant", "sessionId": sid, "cwd": cwd, "timestamp": "2026-12-01T10:00:00.000+00:00", "requestId": rid,
+                    "message": {"id": rid, "model": model, "usage": {"input_tokens": tokens, "output_tokens": 0}, "stop_reason": "end_turn", "content": []}}
 
-        def cost_state(sid, usd):
-            return json.dumps({"type": "cost-state", "sessionId": sid, "totalCostUSD": usd}) + "\n"
+        def cost_state(sid, usd, tokens):
+            return {"type": "cost-state", "sessionId": sid, "totalCostUSD": usd, "modelUsage": {"m-priced": {"inputTokens": tokens}}}
 
-        opus, sonnet = "claude-opus-5-5", "claude-sonnet-5-5"
-        # s1 has ended: its cost is cost-state's. A message streamed in two records is one message.
-        _write(os.path.join(folder, "s1.jsonl"),
-               head("s1", real, "murmuration:research-pi")
-               + record("m1", opus, 1, 5, stop=None) + record("m1", opus, 1, 50)
-               + record("m2", opus, 1000000, 0) + record("m3", "<synthetic>", 0, 0) + "not json\n"
-               + json.dumps({"type": "user", "message": {"id": "u1"}}) + "\n" + cost_state("s1", 7.5))
-        sub = os.path.join(folder, "s1", "subagents")
-        _write(os.path.join(sub, "agent-aaa.jsonl"), record("a1", sonnet, 3, 30, 10, 10, stop=None))  # truncated stream
-        _write(os.path.join(sub, "agent-aaa.meta.json"), json.dumps({"agentType": "murmuration:explorer", "name": "explorer-w02-a"}))
-        _write(os.path.join(sub, "agent-bbb.jsonl"), record("b1", sonnet, 4, 40))  # final
-        _write(os.path.join(sub, "agent-bbb.meta.json"), json.dumps({"agentType": "murmuration:explorer"}))
-        # Only the LAST record of a request counts: a final record followed by an unfinished one is not final.
-        _write(os.path.join(sub, "agent-ccc.jsonl"), record("c1", sonnet, 1, 2) + record("c1", sonnet, 1, 3, stop=None))
-        # s2 is still open: list price, with the 1 hour cache write rate, and a model with no price.
-        _write(os.path.join(folder, "s2.jsonl"),
-               head("s2", real) + record("n1", opus, 1000000, 0, cw=1000000, sid="s2",
-                                         cache_creation={"ephemeral_1h_input_tokens": 1000000, "ephemeral_5m_input_tokens": 0})
-               + record("n2", "claude-mystery-1", 5, 5, sid="s2"))
-        # s3 started below the lab and is a fork: it holds a copy of m2 (s1's) and of a message of a session outside the lab.
+        # one dollar per input token, at any endpoint
+        _write(os.path.join(root, ".murmuration", "prices.json"), json.dumps({"prices": [
+            {"endpoint": "*", "model": "m-priced", "input": 1e6, "output": 0, "cache_read": 0, "cache_write_5m": 0, "cache_write_1h": 0, "source": "test prices", "date": "2026-12-01"}]}))
         below = os.path.join(real, "sub")
-        _write(os.path.join(cfg, "projects", encode(below), "s3.jsonl"),
-               head("s3", below) + record("m2", opus, 1000000, 0, sid="s1") + record("g1", opus, 1000000, 0, sid="gone")
-               + record("f1", sonnet, 1000000, 0, sid="s3"))
-        # A session elsewhere is not the lab's.
-        _write(os.path.join(cfg, "projects", encode(os.path.join(tmp, "elsewhere")), "s5.jsonl"),
-               head("s5", os.path.join(tmp, "elsewhere")) + record("e1", opus, 1000000, 0, sid="s5"))
+        transcript(real, "ended000", request(real, "ended000", "a", "m-priced", 7), cost_state("ended000", 7.5, 12))
+        agent = os.path.join(cfg, "projects", re.sub(r"[^A-Za-z0-9]", "-", real), "ended000", "subagents", "agent-x1")
+        _write(agent + ".jsonl", json.dumps(request(real, "ended000", "x", "m-priced", 5)) + "\n")
+        _write(agent + ".meta.json", json.dumps({"name": "explorer-w02-a"}))
+        transcript(real, "partly00", request(real, "partly00", "b", "m-priced", 2), request(real, "partly00", "c", "m-unpriced", 3))
+        transcript(below, "nothing0", request(below, "nothing0", "d", "m-unpriced", 4))
+        elsewhere = os.path.join(tmp, "elsewhere")
+        transcript(os.path.realpath(elsewhere), "outside0", request(os.path.realpath(elsewhere), "outside0", "e", "m-priced", 1000))
 
-        warns = []
-        sessions, copies = load_sessions(find_sessions(lab_roots(root)), warns)
-        by_sid = {os.path.basename(s["path"])[:-6]: s for s in sessions}
-        assert sorted(by_sid) == ["s1", "s2", "s3"] and warns == [], (sorted(by_sid), warns)
-        r1 = by_sid["s1"]["rows"]
-        main_row = r1[("murmuration:research-pi (main thread)", opus)]
-        assert (main_row["msgs"], main_row["output"]) == (2, 50) and abs(main_row["usd"] - (4.0 + (4 + 50 * 20) / 1e6)) < 1e-9, main_row
-        assert r1[("explorer-w02-a", sonnet)]["lower"] == 1 and r1[("explorer-w02-a", sonnet)]["output"] == 30
-        assert r1[("murmuration:explorer", sonnet)]["lower"] == 0, "a request whose last record has a stop_reason is exact"
-        assert r1[("subagent ccc", sonnet)]["lower"] == 1, "the last record of the request has no stop_reason"
-        assert list(by_sid["s3"]["rows"]) == [("main thread", sonnet)], by_sid["s3"]["rows"]  # m2 and g1 are not s3's
-        assert copies == 1, copies
-        n = by_sid["s2"]["rows"][("main thread", opus)]
-        assert abs(n["usd"] - (4.0 + 8.0)) < 1e-9, n  # 1M input at $4 + 1M cache write for 1 hour at $8
-        assert by_sid["s2"]["rows"][("main thread", "claude-mystery-1")]["unpriced"] == 1
-        prices_match_the_hook(tmp)
-        merged = {}
-        for part in ({"output_tokens": 5}, {"output_tokens": 1000000, "speed": "fast", "server_tool_use": {"web_search_requests": 1}},
-                     {"output_tokens": 1000000, "server_tool_use": {"web_search_requests": 2, "web_fetch_requests": 4}}):
-            merge_usage(merged, part)
-        assert abs(message_usd(opus, merged) - (40.0 + 0.02)) < 1e-9, "merge_usage keeps fast mode and the largest web-search count"
-        merge_usage(merged, {"output_tokens": 1000000, "speed": "standard", "server_tool_use": {"web_search_requests": 0}})
-        assert merged["speed"] == "fast" and merged["server_tool_use"] == {"web_search_requests": 2}
-        merge_usage({}, {"server_tool_use": {"web_search_requests": float("inf")}})   # must not raise: A printed a report for it
+        def line(text, start):
+            found = [l for l in text.splitlines() if l.startswith(start + " ")]
+            assert len(found) == 1, (start, text)
+            return " ".join(found[0].split())
+
         text = "\n".join(report_spend(root))
-        # exact 7.5 (s1) + list price 12.0 (s2) + 2.0 (s3: sonnet f1 only); s3 and s2 are open
-        assert "TOTAL  USD 21.50 at least   (7.50 exact + 14.00 at list price for 2 sessions still open)" in text, text
-        assert "this checkout, sessions started below it" in text and "1 exact, 1 at least" in text, text
-        assert "explorer-w02-a" in text and "30+" in text and "murmuration:explorer" in text, text
-        assert "1 message record copied a message already counted" in text and "1 message is of a model" in text, text
-        # The same folder is found through a symlinked project path.
-        link = os.path.join(tmp, "link")
-        os.symlink(root, link)
-        assert [os.path.basename(f) for f in find_sessions(lab_roots(link))] == ["s1.jsonl", "s2.jsonl", "s3.jsonl"] \
-            and "TOTAL  USD 21.50 at least" in "\n".join(report_spend(link))
-        # An unreadable transcript is reported, not silently counted as empty.
-        locked = os.path.join(sub, "agent-bbb.jsonl")
-        os.chmod(locked, 0)
-        try:
-            if not os.access(locked, os.R_OK):
-                seen = []
-                load_sessions(find_sessions(lab_roots(root)), seen)
-                assert any("could not read" in w and "agent-bbb.jsonl" in w for w in seen), seen
-                assert "! could not read" in report(root)
-        finally:
-            os.chmod(locked, 0o644)
-        # A path too long to name in full: found by the start of its name plus the records' cwd.
-        longroot = os.path.join(tmp, "x" * 210)
-        os.makedirs(longroot)
-        longname = encode(os.path.realpath(longroot))
-        _write(os.path.join(cfg, "projects", longname[:200] + "-9f8e7d", "s9.jsonl"),
-               head("s9", os.path.realpath(longroot)) + record("l1", opus, 1, 1, sid="s9"))
-        _write(os.path.join(cfg, "projects", longname[:200] + "-000000", "s9.jsonl"),
-               head("s9", "/somewhere/else") + record("l2", opus, 5, 5, sid="s9"))
-        assert [os.path.basename(os.path.dirname(f)) for f in find_sessions(lab_roots(longroot))] == [longname[:200] + "-9f8e7d"]
+        assert line(text, "TOTAL") == "TOTAL USD 9.50 incomplete (3 sessions: 1 final, 2 live)", text
+        assert " final " in line(text, "ended000") and line(text, "ended000").endswith(" 12 0 0 0 7.50 Claude Code"), text
+        assert " live " in line(text, "partly00") and line(text, "partly00").endswith(" 5 0 0 0 2.00 incomplete -"), text
+        assert line(text, "nothing0").endswith(" unknown -") and "sessions started below it" in line(text, "nothing0"), text
+        assert line(text, "explorer-w02-a") == "explorer-w02-a m-priced 1 5.00 0", text
+        assert "live count, also for final sessions" in text and "cost of 2 session(s) is not wholly known" in text and "Not counted: " in text, text
+        assert "test prices (2026-12-01)" in text and "0.00" not in text and "outside0" not in text, text
+        assert os.path.exists(os.path.join(root, "__statera__", ".harness", ".gitignore")), "a lab keeps what was read"
+        _write(os.path.join(root, ".murmuration", "prices.json"), "{broken")
+        assert "! " in "\n".join(report_spend(root)) and "prices.json" in "\n".join(report_spend(root))
+
         # A session in another git worktree of the same repository belongs to the lab (needs git).
         repo, wt = os.path.join(tmp, "repo"), os.path.join(tmp, "repo-wt")
         try:
@@ -1577,167 +1217,39 @@ def selftest():
         except (OSError, subprocess.SubprocessError):
             print("skipped: git worktree check (git is not usable here)")
         else:
-            real_repo, real_wt = os.path.realpath(repo), os.path.realpath(wt)
-            _write(os.path.join(cfg, "projects", encode(real_repo), "r1.jsonl"),
-                   head("r1", real_repo) + record("r1m", opus, 1000000, 0, sid="r1"))
-            _write(os.path.join(cfg, "projects", encode(real_wt), "r2.jsonl"),
-                   head("r2", real_wt) + record("r2m", opus, 1000000, 0, sid="r2") + cost_state("r2", 3.0))
+            for sid, where, usd in (("rrrrrrrr", os.path.realpath(repo), 4.0), ("wwwwwwww", os.path.realpath(wt), 3.0)):
+                transcript(where, sid, request(where, sid, sid, "m-priced", 1), cost_state(sid, usd, 1))
             out = "\n".join(report_spend(repo))
-            assert "TOTAL  USD 7.00 at least   (3.00 exact + 4.00 at list price for 1 session still open)" in out, out
-            assert "this checkout " in out and "worktree repo-wt" in out, out
+            assert line(out, "TOTAL").startswith("TOTAL USD 7.00 ") and line(out, "this checkout").endswith(" 4.00 1 final, 0 live"), out
+            assert line(out, "worktree repo-wt").endswith(" 3.00 1 final, 0 live"), out
             assert "main checkout" in "\n".join(report_spend(wt)), "from the worktree the repository's main checkout is named"
-
         # git missing: the section says that only this folder's sessions were counted (a PATH with no git).
         notice = "only sessions started in this folder or below it were counted"
-        assert notice in "\n".join(report_spend(root)), "a folder outside a repository gets the notice"
         saved_path = os.environ.get("PATH", "")
         os.environ["PATH"] = os.path.join(tmp, "no-such-dir")
         try:
-            assert git_worktrees(repo) == [] and notice in "\n".join(report_spend(repo)), "git missing: notice"
+            assert notice in "\n".join(report_spend(repo)), "git missing: notice"
         finally:
             os.environ["PATH"] = saved_path
-        if os.path.isdir(wt):
-            assert notice not in "\n".join(report_spend(repo)), "inside a repository there is no notice"
 
-        # The reports together, and the spend section alone for a folder that is no lab.
+        # The reports together, and the spend section alone for a folder that is no lab: nothing is written there.
         text = report(root)
-        assert "## Spend" in text and "murmuration:explorer" in text and "claude-sonnet-5-5" not in text.split("## Spend")[0]
-        assert "Current wave note: __statera__/wave-02.md" in text
+        assert "## Spend" in text and "explorer-w02-a" in text and "Current wave note: __statera__/wave-02.md" in text, text
+        os.makedirs(elsewhere)
         with contextlib.redirect_stdout(io.StringIO()) as printed:
-            assert main(["--spend", "--project", os.path.join(tmp, "elsewhere")]) == 0
-        assert "TOTAL  USD 4.00 at least" in printed.getvalue(), printed.getvalue()
+            assert main(["--spend", "--project", elsewhere]) == 0
+        assert "TOTAL  USD" in printed.getvalue() and "outside0" in printed.getvalue() and os.listdir(elsewhere) == [], printed.getvalue()
 
-        # The transcript cache: the same report with it and without it, cold and warm; invalidated by a change of size or of modification time; a bad file is ignored; written atomically.
-        cache_file = cache_path(root)
-        assert cache_file == os.path.join(root, "__statera__", ".harness", "lab_status_cache.v%d.json" % CACHE_VERSION), cache_file
-        spend = lambda: "\n".join(report_spend(root))
-        os.environ["LAB_STATUS_CACHE"] = "off"
-        plain = spend()
-        del os.environ["LAB_STATUS_CACHE"]
-        older = os.path.join(os.path.dirname(cache_file), "lab_status_cache.json")   # the file of a script of version 1: left alone
-        _write(older, '{"v": 1, "files": {}}')
-        spend()
-        assert open(older, encoding="utf-8").read() == '{"v": 1, "files": {}}' and os.path.exists(cache_file), "a cache file of another version is neither read nor rewritten"
-        os.unlink(older)
-        if os.path.exists(cache_file):
-            os.unlink(cache_file)
-        assert spend() == plain, "cold: the cache changes nothing"
-        stored = json.load(open(cache_file, encoding="utf-8"))
-        assert stored["v"] == CACHE_VERSION and len(stored["files"]) >= 6, sorted(stored)
-        assert spend() == plain, "warm: the cache changes nothing"
-        assert len(json.load(open(cache_file, encoding="utf-8"))["files"]) == len(stored["files"]), "a warm run keeps the entries it used"
-        assert open(os.path.join(root, "__statera__", ".harness", ".gitignore"), encoding="utf-8").read() == "*\n"
-        assert [f for f in os.listdir(os.path.dirname(cache_file)) if f.endswith(".tmp")] == [], "the temporary file is renamed away"
-        bbb = os.path.join(sub, "agent-bbb.jsonl")
-        before = open(bbb, encoding="utf-8").read()
-        open(bbb, "a", encoding="utf-8", newline="\n").write(record("b2", sonnet, 4, 40))
-        grown = spend()
-        assert grown != plain, "a longer file is read again"
-        os.environ["LAB_STATUS_CACHE"] = "off"
-        assert spend() == grown, "and equals the uncached report"
-        del os.environ["LAB_STATUS_CACHE"]
-        # a size or a time that differs, the other the same: read again (a mutant that compares only one of them must fail here)
-        st_ = os.stat(bbb)
-        open(bbb, "a", encoding="utf-8", newline="\n").write(record("b3", sonnet, 4, 40))
-        os.utime(bbb, ns=(st_.st_atime_ns, st_.st_mtime_ns))   # longer, with the time it had
-        assert spend() != grown, "another size, the same time: read again"
-        spend()
-        cur = open(bbb, encoding="utf-8").read()
-        st_ = os.stat(bbb)
-        open(bbb, "w", encoding="utf-8", newline="\n").write(cur.replace('"output_tokens": 40', '"output_tokens": 41', 1))
-        os.utime(bbb, ns=(st_.st_atime_ns, st_.st_mtime_ns + 5_000_000_000))   # the same size, another time
-        os.environ["LAB_STATUS_CACHE"] = "off"
-        fresh = spend()
-        del os.environ["LAB_STATUS_CACHE"]
-        assert spend() == fresh, "the same size, another time: read again"
-        good = json.load(open(cache_file, encoding="utf-8"))
-        for junk in ("{not json", '{"v": 0, "files": {}}', '{"v": %d, "files": 5}' % CACHE_VERSION, "[]",
-                     json.dumps(dict(good, v=CACHE_VERSION + 1, files={p: e[:2] + [[], None, None] for p, e in good["files"].items()})),
-                     ) + tuple(json.dumps(dict(good, files={p: e[:2] + [bad, e[3], e[4]] for p, e in good["files"].items()})) for bad in (5, [[1]], [["k", "not a dict"]], [["k", {"usage": None}]], [["k", {"model": "m"}]])):   # the last: another version, with emptied entries of the right stamps; then entries that are valid JSON of the right stamps but not what was written (the report reads everything again)
-            open(cache_file, "w", encoding="utf-8", newline="\n").write(junk)
-            assert spend() == fresh, "a cache file that is unusable is ignored: " + junk[:40]
-            assert json.load(open(cache_file, encoding="utf-8"))["v"] == CACHE_VERSION, "and replaced"
-        # a message copied into a second file: merging the copy must not change what the cache holds for the first (a cache that shares the usage dict fails here)
-        cp1, cp2 = os.path.join(folder, "s7.jsonl"), os.path.join(folder, "s8.jsonl")
-        _write(cp1, head("s7", real) + record("cm1", sonnet, 1, 10, sid="s7"))
-        _write(cp2, head("s8", real) + record("cm1", sonnet, 1, 5000, sid="s7"))
-        for step in ("both files", "copy removed"):
-            os.environ["LAB_STATUS_CACHE"] = "off"
-            ref = spend()
-            del os.environ["LAB_STATUS_CACHE"]
-            assert spend() == ref and spend() == ref, "a copy in two files, " + step
-            if step == "both files":
-                os.unlink(cp2)
-        assert cp2 not in json.load(open(cache_file, encoding="utf-8"))["files"], "an entry of a file that is gone is dropped at the write"
-        # the write: a complete temporary file named with the process id exists when the rename happens and the old file is still whole then; a failed rename leaves the old file and no temporary
-        real_replace, seen_rename = os.replace, []
-
-        def spy(src, dst):
-            seen_rename.append((os.path.basename(src), json.load(open(src, encoding="utf-8"))["v"], json.load(open(dst, encoding="utf-8"))["v"]))
-            real_replace(src, dst)
-        os.replace = spy
+        # A program that is missing gives the reason, no figure and no traceback.
+        saved_exe = os.environ.get("MURMURATION_EXE")
+        os.environ["MURMURATION_EXE"] = os.path.join(tmp, "no-such-binary")
         try:
-            open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm2", sonnet, 1, 7, sid="s7"))
-            spend()
+            text = report(root)
+            assert "unavailable, so nothing is counted" in text and "no-such-binary" in text and "TOTAL" not in text, text
         finally:
-            os.replace = real_replace
-        assert len(seen_rename) == 1 and re.fullmatch(r"lab_status_cache\.v\d+\.json\.\d+\.tmp", seen_rename[0][0]) and seen_rename[0][1:] == (CACHE_VERSION, CACHE_VERSION), seen_rename
-
-        def failing(src, dst):
-            raise OSError("no rename")
-        before_bytes = open(cache_file, encoding="utf-8").read()
-        os.replace = failing
-        try:
-            open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm3", sonnet, 1, 7, sid="s7"))
-            spend()
-        finally:
-            os.replace = real_replace
-        assert open(cache_file, encoding="utf-8").read() == before_bytes and not [x for x in os.listdir(os.path.dirname(cache_file)) if x.endswith(".tmp")], "a failed rename: the old file stays, no temporary is left"
-        spend()
-        stat_a = os.stat(cache_file)
-        spend()
-        stat_b = os.stat(cache_file)
-        assert (stat_a.st_ino, stat_a.st_mtime_ns) == (stat_b.st_ino, stat_b.st_mtime_ns), "a run that changed nothing writes nothing"
-        # a transcript that grows while it is parsed: the stamp is the one from before the parse, so the next run reads it again
-        real_parse = parse_transcript
-
-        def racing(path, warnings):
-            out = real_parse(path, warnings)
-            if path == cp1:
-                open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm4", sonnet, 1, 9, sid="s7"))
-            return out
-        open(cp1, "a", encoding="utf-8", newline="\n").write(record("cm5", sonnet, 1, 1, sid="s7"))
-        globals()["parse_transcript"] = racing
-        try:
-            spend()
-        finally:
-            globals()["parse_transcript"] = real_parse
-        os.environ["LAB_STATUS_CACHE"] = "off"
-        ref = spend()
-        del os.environ["LAB_STATUS_CACHE"]
-        assert spend() == ref, "the stamp is taken before the parse"
-        os.unlink(cp1)
-        spend()
-        number = os.path.join(tmp, "nokey.jsonl")   # a message with no id, request id or uuid is keyed by its position, a number that a JSON object key would turn into text
-        _write(number, json.dumps({"type": "assistant", "sessionId": "k", "message": {"model": sonnet, "usage": {"input_tokens": 1, "output_tokens": 2}}}) + "\n")
-        direct = parse_transcript(number, [])
-        c1 = Cache(os.path.join(tmp, "k.json"))
-        assert c1.read(number, []) == direct and list(direct[0]) == [0]
-        c1.save()
-        c2 = Cache(os.path.join(tmp, "k.json"))
-        assert c2.read(number, []) == direct and list(c2.read(number, [])[0]) == [0] and not c2.dirty, "read back from the file: equal, and the key is still a number"
-        elsewhere = os.path.join(tmp, "elsewhere")
-        report_spend(elsewhere)
-        assert not os.path.exists(os.path.join(elsewhere, "__statera__")), "a folder that is no lab gets no cache folder"
-        if os.name == "nt":   # chmod cannot make a folder unwritable there
-            print("skipped: unwritable cache check (Windows has no POSIX folder modes)")
-        elif os.geteuid() != 0:   # a cache that cannot be written is not an error
-            os.unlink(cache_file)
-            os.chmod(os.path.dirname(cache_file), 0o500)
-            try:
-                assert spend() == fresh
-            finally:
-                os.chmod(os.path.dirname(cache_file), 0o700)
+            os.environ.pop("MURMURATION_EXE")
+            if saved_exe is not None:
+                os.environ["MURMURATION_EXE"] = saved_exe
 
         # No transcripts: say so.
         os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(tmp, "empty")

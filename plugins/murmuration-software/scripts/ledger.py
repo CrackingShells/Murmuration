@@ -66,7 +66,8 @@ LEDGER = "ledger.jsonl"
 KINDS = ("predict", "close", "restart", "review", "merge")
 CAP = 1 << 25              # bytes of the ledger read at once, and the size it may reach; over it is an error, never a silent cut
 TRANSCRIPT_CAP = 1 << 26   # bytes of one transcript read for K
-USAGE_TIMEOUT = 60         # seconds `murmuration usage` may take
+USAGE_TIMEOUT = 60         # seconds `murmuration usage` may take for a store
+SESSIONS_TIMEOUT = 600     # and for the sessions of some folders, whose first query reads every transcript
 LEVEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 WRITE_TOOLS = ("Write", "Edit", "NotebookEdit", "MultiEdit")   # the tools whose use counts as progress when K is counted
 AGENT_KEYS = ("agent_id", "name", "type", "role", "leaf", "runs", "running", "tokens", "usd", "usd_priced", "unpriced_requests", "unpriced_tokens", "cost_from", "prices")   # what a close keeps of the query's agent
@@ -366,13 +367,13 @@ def predict_level(path, level, topology, policy, prices, at=None):
 
 # ------------------------------------------------------------------ actuals and drift
 
-def query_usage(store, since=None, read_only=False):
+def query_usage(store, since=None, read_only=False, folders=()):
     """What `murmuration usage` answers for `store`, from the ISO time `since` when given: the one place in the scripts that calls it. {"unavailable": why} when it cannot be had.
-    `read_only` keeps the query from writing the store."""
+    `read_only` keeps the query from writing the store. With `folders`, the first being the lab, the answer is about the sessions run in them instead of the agents of the store, which then need not exist."""
     exe = build_manifest.host_binary(build_manifest.PLUGIN_ROOT)
-    argv = [exe, "usage", "--store", store] + (["--since", since] if since else []) + (["--read-only"] if read_only else [])
+    argv = [exe, "usage"] + [a for f in folders for a in ("--folder", f)] + ["--store", store] + (["--since", since] if since else []) + (["--read-only"] if read_only else [])
     try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=USAGE_TIMEOUT)
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=SESSIONS_TIMEOUT if folders else USAGE_TIMEOUT)
         if p.returncode:
             return {"unavailable": "%s exited %d: %s" % (exe, p.returncode, p.stderr.decode("utf-8", "replace").strip()[:500])}
         out = json.loads(p.stdout.decode("utf-8"))
