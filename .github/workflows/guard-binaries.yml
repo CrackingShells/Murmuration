@@ -118,6 +118,10 @@ jobs:
           python-version: "3.12"
       - name: Every vendored copy equals core/
         run: python3 -I scripts/vendor_core.py --check
+      - name: core/ names no plugin, and only the metering module reads usage or holds a price
+        run: |
+          python3 -I scripts/check_core_generic.py --selftest
+          python3 -I scripts/check_core_generic.py
 
   # The hooks still print and write what core/tests/golden records. Runs on every event: `changes` does not look at scripts/, so a change to the replay itself would otherwise go unchecked.
   golden:

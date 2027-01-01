@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The generic gate of the core extraction (repository tool, not shipped): nothing under core/ names the research plugin.
+"""Two gates on the shared code (repository tool, not shipped): nothing under core/ names the research plugin, and nothing outside the metering module reads usage or holds a price.
 
-It fails on a `murmuration:` or `murmuration-research:` literal, a research role name written as a string literal, and a research folder (`__statera__`, `__reports__`, `__scrupuli__`, `__instrumenta__`,
+The first fails on a `murmuration:` or `murmuration-research:` literal, a research role name written as a string literal, and a research folder (`__statera__`, `__reports__`, `__scrupuli__`, `__instrumenta__`,
 `__pondus__`, `__design__`) anywhere in core/python, core/rust, core/skills and core/*.json, except in
   - tests: the selftests (functions named `selftest*`, `hook_selftest`, `compare_research`, `research_profile_matches_fallback`) and Rust `#[cfg(test)]` modules;
   - the declared fallback constants: Python `RESEARCH_FALLBACK`, Rust `const RESEARCH_*` (what the hooks do when a plugin has no readable profile.json);
@@ -10,7 +10,11 @@ It fails on a `murmuration:` or `murmuration-research:` literal, a research role
 core/README.md (the map of the extraction), core/tests (goldens) and every `fixtures/` folder (recorded data and the
 script that records it from the lab) are not scanned.
 
-    python3 -I scripts/check_core_generic.py             scan core/, exit 1 on any finding
+The second, the metering boundary, fails on the compaction log, `cost-state`, the host's usage field names and a table of prices in any Python or Rust file of core/ and of the plugins' own (not vendored)
+scripts and hooks, except in core/rust/src/metering/, in tests (the selftests and `#[cfg(test)]` modules) and in the functions of EXEMPT. An entry there names a file and a function, and fails once that
+function holds nothing forbidden.
+
+    python3 -I scripts/check_core_generic.py             run both, exit 1 on any finding
     python3 -I scripts/check_core_generic.py --selftest  check the checker on strings
 """
 import ast
@@ -31,6 +35,14 @@ SKIP_DIRS = ("tests", "fixtures", "target", "__pycache__")
 PROVENANCE = "agent-cost-theory"   # a folder right after "agent-cost-theory/" or "agent-cost-theory " cites the lab's repository, not this plugin
 SKIP_FILES = ("README.md",)
 TEXT_SUFFIXES = (".py", ".rs", ".md", ".json", ".toml")
+METERING = "core/rust/src/metering/"   # the one place that reads what a session used and what it costs
+EXEMPT = {}   # {("path from the repository root", "function"): why it may}
+MODEL = r"""["'](?:claude-)?(?:opus|sonnet|haiku|fable)[a-z0-9.-]*["']"""
+BOUNDARY = [("compaction log", re.compile(r"model[-_]calls?\b")),
+            ("cost-state", re.compile(r"cost[-_]state|\btotalCostUSD\b|\bmodelUsage\b|\bhasUnknownModelCost\b")),
+            ("usage field of the host", re.compile(r"\b(?:input_tokens|output_tokens|cache_read_input_tokens|cache_creation_input_tokens|cache_creation|ephemeral_(?:5m|1h)_input_tokens"
+                                                   r"|inputTokens|outputTokens|cacheReadInputTokens|cacheCreationInputTokens|webSearchRequests|web_search_requests|server_tool_use)\b")),
+            ("table of prices", re.compile(MODEL + r"\s*[:,]\s*[\[\(]\s*[0-9]"))]
 
 
 def research_roles(plugins=None):
@@ -54,14 +66,21 @@ def patterns(roles):
             ("role name", re.compile(r"""["'](?:%s)["']""" % "|".join(re.escape(r) for r in roles)))]
 
 
+def python_functions(text, wanted):
+    """The (first, last) lines of the functions whose name `wanted` accepts."""
+    return [(n.lineno, n.end_lineno) for n in ast.walk(ast.parse(text)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and wanted(n.name)]
+
+
+def is_test(name):
+    return name.startswith("selftest") or name in TEST_FUNCTIONS
+
+
 def allowed_python(text):
     """The (first, last) lines of the functions and assignments that may name the research plugin."""
-    names = set(TEST_FUNCTIONS) | {f for fs in BEHAVIOURS.values() for f in fs}
-    out = []
+    behaviours = {f for fs in BEHAVIOURS.values() for f in fs}
+    out = python_functions(text, lambda n: is_test(n) or n in behaviours)
     for node in ast.walk(ast.parse(text)):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (node.name.startswith("selftest") or node.name in names):
-            out.append((node.lineno, node.end_lineno))
-        elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == FALLBACK_PY for t in node.targets):
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == FALLBACK_PY for t in node.targets):
             out.append((node.lineno, node.end_lineno))
     return out
 
@@ -110,6 +129,61 @@ def scan(name, text, roles):
     return found
 
 
+def boundary_regions(name, text):
+    """The (first, last) lines of the tests of a file, which may read usage and hold prices."""
+    if name.endswith(".py"):
+        return python_functions(text, is_test)
+    lines = text.split("\n")
+    return [(i + 1, len(lines)) for i, line in enumerate(lines) if re.match(r"\s*#\[cfg\(test\)\]", line)]
+
+
+def function_regions(name, text, function):
+    if name.endswith(".py"):
+        return python_functions(text, lambda n: n == function)
+    lines = text.split("\n")
+    return [(i + 1, block_end(lines, i) + 1) for i, line in enumerate(lines) if re.match(r"\s*(?:pub(?:\([a-z]+\))? )?fn %s\b" % re.escape(function), line)]
+
+
+def boundary(sources, exempt):
+    """[(name, line number, kind, line)] for what the metering boundary forbids in `sources`, {path: text}; an entry of `exempt` that hides nothing is a finding at line 0."""
+    found, used = [], set()
+    for name, text in sorted(sources.items()):
+        if name.startswith(METERING):
+            continue
+        tests = boundary_regions(name, text)
+        regions = [(key, a, b) for key in exempt if key[0] == name for a, b in function_regions(name, text, key[1])]
+        for number, line in enumerate(text.split("\n"), 1):
+            kinds = [kind for kind, pattern in BOUNDARY if pattern.search(line)]
+            if not kinds or any(a <= number <= b for a, b in tests):
+                continue
+            hides = {key for key, a, b in regions if a <= number <= b}
+            used |= hides
+            if not hides:
+                found += [(name, number, kind, line.strip()[:120]) for kind in kinds]
+    return found + [(name, 0, "stale exemption", "%s holds nothing forbidden: remove its entry of EXEMPT" % function) for name, function in sorted(set(exempt) - used)]
+
+
+def boundary_sources():
+    """{path from the repository root: text} of the Python and Rust of core/ and of what the plugins hold of their own."""
+    roots = [(CORE, set())]
+    plugins = os.path.join(REPO, "plugins")
+    for entry in sorted(os.listdir(plugins)):
+        plugin = os.path.join(plugins, entry)
+        with open(os.path.join(plugin, ".core-manifest.json"), encoding="utf-8") as fh:
+            vendored = {os.path.join(plugin, *rel.split("/")) for rel in json.load(fh)["files"]}
+        roots += [(os.path.join(plugin, "scripts"), vendored), (os.path.join(plugin, "hooks"), vendored)]
+    out = {}
+    for root, vendored in roots:
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+            for n in sorted(names):
+                path = os.path.join(folder, n)
+                if n.endswith((".py", ".rs")) and path not in vendored:
+                    with open(path, encoding="utf-8") as fh:
+                        out[os.path.relpath(path, REPO).replace(os.sep, "/")] = fh.read()
+    return out
+
+
 def files():
     for folder, dirs, names in os.walk(CORE):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
@@ -124,10 +198,13 @@ def check():
         count += 1
         with open(path, encoding="utf-8") as fh:
             found += scan(os.path.relpath(path, REPO).replace(os.sep, "/"), fh.read(), roles)
-    for name, number, kind, line in found:
+    sources = boundary_sources()
+    outside = boundary(sources, EXEMPT)
+    for name, number, kind, line in found + outside:
         print("FAIL %s:%d: %s: %s" % (name, number, kind, line))
     print("FAIL" if found else "PASS", "check_core_generic", len(found), "findings in", count, "files")
-    return 1 if found else 0
+    print("FAIL" if outside else "PASS", "metering boundary", len(outside), "findings in", len(sources), "files")
+    return 1 if found or outside else 0
 
 
 def selftest():
@@ -150,6 +227,16 @@ def selftest():
                 json.dump({"prefix": prefix, "roles": {role: {}}}, fh)
         names = research_roles(tmp)
         assert "explorer2" in names and "scout" not in names, names
+    # the metering boundary: a violation in Rust and one in Python, tests and the module left alone, an exemption by function that may not go stale
+    rs = ('fn read(v: &Value) -> u64 {\n    v.get("input_tokens")\n}\n#[cfg(test)]\nmod tests {\n    const S: &str = "cost-state";\n}\n')
+    py = ('PRICES = {"claude-sonnet-5-5": (2.0, 10.0)}\ndef selftest():\n    a = "cost-state"\ndef named():\n    return "model-calls"\n')
+    sources = {"core/rust/src/a.rs": rs, "core/rust/src/metering/a.rs": rs.split("#")[0], "core/python/a.py": py}
+    got = [(n, line, k) for n, line, k, _ in boundary(sources, {})]
+    assert got == [("core/python/a.py", 1, "table of prices"), ("core/python/a.py", 5, "compaction log"), ("core/rust/src/a.rs", 2, "usage field of the host")], got
+    got = [(n, line, k) for n, line, k, _ in boundary(sources, {("core/python/a.py", "named"): "", ("core/rust/src/a.rs", "read"): ""})]
+    assert got == [("core/python/a.py", 1, "table of prices")], got
+    got = [(n, line, k) for n, line, k, _ in boundary({"core/python/a.py": "def named():\n    return 1\n"}, {("core/python/a.py", "named"): "", ("core/python/gone.py", "f"): ""})]
+    assert got == [("core/python/a.py", 0, "stale exemption"), ("core/python/gone.py", 0, "stale exemption")], got
     print("PASS check_core_generic selftest")
     return 0
 
