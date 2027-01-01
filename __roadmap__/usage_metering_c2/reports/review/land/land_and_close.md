@@ -76,7 +76,28 @@ Live counts against final totals: in `final_totals.md`. On the 2930 records that
 **Implementation Logic**:
 Budget hook on the main thread and on an agent, old and new in turn, several passes, medians. `/lab-status`: first run and later runs, against 0.6.0.
 
-Result 3: pending
+Result 3: within the gate. Apple M3 Pro, load 2.5 to 3.7, 40 runs each per pass in turn, 8 passes, order swapped for the last 4. Medians in ms:
+
+| Budget hook | 0.6.0 | C2 | Repeat without the agent cases, 0.6.0 and C2 |
+|:--|--:|--:|:--|
+| Agent, resumed | 16.10 | 15.35 | |
+| Agent, cold, 18.9 MB | 110.52 | 106.00 | |
+| Main thread, endpoint noted | 6.30 | 8.80 | 5.78, 5.46 |
+| Main thread, first batch | 6.34 | 6.38 | 5.81, 5.74 |
+| Main thread, endpoint noted, global policy | 5.97 | 5.88 | 5.71, 5.49 |
+| Main thread, first batch, global policy | 6.21 | 6.24 | 5.76, 5.75 |
+
+The third row is above the gate in the first measurement (+2.5 ms, +40 %). It ran straight after the agent's case, and C2 was slow only in the passes where it went first. Repeated without the agent cases, the difference is gone.
+
+`/lab-status`, time and peak memory, medians of 3 first and 9 later runs:
+
+| Sessions, transcripts | 0.6.0, first | later | C2, first | later |
+|:--|:--|:--|:--|:--|
+| 52, 421 MB | 1.08 s, 49 MB | 0.14 s, 41 MB | 1.64 s, 218 MB | 0.29 s, 34 MB |
+| 26, 757 MB | 2.05 s, 64 MB | 0.21 s, 69 MB | 3.14 s, 576 MB | 0.41 s, 34 MB |
+| 17, 1073 MB | 3.02 s, 96 MB | 0.31 s, 108 MB | 5.08 s, 588 MB | 0.55 s, 40 MB |
+
+A first run takes 1.5 to 1.7 times as long and up to 9 times the memory; a later one takes twice as long and less memory. A folder without a store keeps nothing, so each run there is a first run; 0.6.0 kept no cache there either. Not measured: a cold file cache, the hook's memory, Windows.
 **Deliverables**: this file
 **Consistency Checks**: `! grep -q '^Result 3: pending' __roadmap__/usage_metering_c2/reports/review/land/land_and_close.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c2): record the times of C2`
