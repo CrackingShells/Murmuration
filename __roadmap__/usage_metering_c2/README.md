@@ -40,7 +40,7 @@ Third of the usage-metering releases, second half. 0.6.0 (C1) stores the tokens 
 ```mermaid
 graph TD
     final_totals[Final totals and the sessions query]:::inprogress
-    policy_layer[Global policy layer]:::inprogress
+    policy_layer[Global policy layer]:::done
     reports[Lab status and boundary]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -53,7 +53,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `final_totals.md` | 📄 Leaf Task | 🔄 In Progress |
-| `policy_layer.md` | 📄 Leaf Task | 🔄 In Progress |
+| `policy_layer.md` | 📄 Leaf Task | ✅ Done |
 | `reports/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
