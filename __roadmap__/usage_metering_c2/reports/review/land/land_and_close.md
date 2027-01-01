@@ -32,6 +32,7 @@ Result 1: pending (0.6.0 to this branch)
 - `/lab-status` on a real project against 0.6.0, every difference explained: an ended, a resumed, a copied, an open session, one behind an endpoint without a price.
 - `status` and the ledger against 0.6.0: equal.
 - Compaction of a main thread, if a session can be made to compact.
+  Needs Claude Code 2.1.345 or later, as older ones practically never write the log; `claude` on PATH is 2.1.316. The desktop app's 2.1.358 starts headless, but with an empty `CLAUDE_CONFIG_DIR` it answers "Not logged in" (tried on 2027-01-01; `~/.claude.json`, settings and plugin lists unchanged). Without a sign-in made for that folder, the test counts as not done.
 
 Result 2: pending
 **Deliverables**: this file
