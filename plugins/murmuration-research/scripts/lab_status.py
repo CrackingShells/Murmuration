@@ -660,7 +660,7 @@ def report_spend(root):
                    "folder or below it were counted")
     out += ["! " + p for p in answer["price_problems"]]
     if answer["skipped_files"]:
-        out.append("! %d record file(s) of the store could not be read" % answer["skipped_files"])
+        out.append("! %d transcript(s) or record file(s) could not be read" % answer["skipped_files"])
     sessions, totals = answer["sessions"], answer["totals"]
     if not sessions:
         out.append("no transcripts found for %s (looked for sessions whose cwd is the lab or one of its git worktrees, "
@@ -726,6 +726,7 @@ def report_spend(root):
     out += table(tab)
     if answer["copied_requests"]:
         out.append("{:,} copied request(s) (forked sessions, copied agent files) were counted once.".format(answer["copied_requests"]))
+    out.append("The sessions of a removed worktree are not listed.")
     out.append("Not counted: %s." % "; ".join(answer["not_counted"]))
     return out
 

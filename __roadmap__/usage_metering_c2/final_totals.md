@@ -74,6 +74,24 @@ Live count against final totals, compaction calls included, measured once and re
 
 Changed after the merge: a compaction call logged after a final record no longer turns the session live (13 local sessions, 184 USD, one call each 5 s to 55 min later); on the real data those 13 are final again, and no other figure differs except in two sessions that were running.
 
+Changed after the branch reviews, 2027-01-01. A final record stands only while it covers the transcript requests counted for its session: none is newer than it, none of the session's requests is counted in another session, and its input, cache read and cache write tokens are at least theirs (the table of R03 section 8). Of sessions that share requests, the parent counts them. A session's endpoint notes are read from the stores of all its folders, a transcript that cannot be opened counts in `skipped_files`, `usage --folder` no longer takes `--since`, and the sessions no longer give `requests`, `unpriced_requests`, `unpriced_tokens` and `endpoint`. The sessions of a removed worktree are not listed.
+
+Measured read-only over all sessions of one machine, before and after:
+
+| | Before | After |
+|---|---|---|
+| Sessions: final / live / of them unknown cost | 2995 / 348 / 331 | 2930 / 413 / 393 |
+| USD priced | 13372.57 | 11610.48 |
+| Input / output tokens, millions | 39.8 / 320.7 | 34.0 / 317.1 |
+| Cache read / cache write tokens, millions | 49915 / 1632 | 48492 / 1605 |
+| Final at 0.00 USD, of them with requests | 69, 18 | 50, 0 |
+
+65 sessions went from final to live and none back. By cause, of the 3009 sessions with a record: later requests 14 (1757 USD by their records), of them only this one 4; shared requests 38 (2851 USD), only this one 37; a shortfall 37 (655 USD), only this one 28 (311 USD). No test makes another redundant. Of the 28 that only fall short, by their largest relative shortfall: none below 1 %, 2 between 1 and 5 % (192 USD), 1 up to 20 % (1 USD), 2 up to 50 % (44 USD), 23 above 50 % (75 USD). So the comparison is exact. 63 sessions went from a known cost to an unknown one (1658 USD), being live with no endpoint note, and 1 the other way; one fork with no request of its own is now a known 0 where its record said 104 USD. Of the other sessions whose figure differs, 22 are live sessions whose shared requests moved to the parent and 1 was running.
+
+Who the parent is: no local transcript has a `forkedFrom` field (0 of 3360). 37 groups hold 100 sessions that share requests, in 157 pairs. The time of the first queued prompt decides 138 pairs, the number of lines naming another session 15, a final record 2, and 2 are undecided (forks of one parent, whose shared requests an earlier session holds, so no figure depends on it). On the 27 pairs where a line names the other member, the parent comes first in all 27. What cannot be decided: a fork whose parent's transcript is deleted, or lies outside the asked folders, keeps the shared requests.
+
+Live count against final totals on the 2930 records that still stand, the live count priced at the shipped public prices: USD median +0.00 %, total +3.29 % (over the 2855 with a cost above zero that is fully priced; record 10648 USD); tokens median 0.00 %, total -3.00 %.
+
 **Deliverables**: `core/rust/src/usage.rs`, `core/rust/src/metering/`
 **Consistency Checks**: `cargo test --manifest-path core/rust/Cargo.toml` and `python3 -I scripts/golden_hooks.py --check` (expected: PASS)
 **Commit**: `feat(usage): answer for the sessions of a project`

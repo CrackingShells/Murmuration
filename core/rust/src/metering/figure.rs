@@ -38,13 +38,14 @@ fn noted_at(notes: &[(f64, Option<String>)], ends: &[f64], at: f64) -> Option<St
     note.and_then(|n| n.1.clone())
 }
 
-/// The figure of `session` from its `threads` (the requests of the main thread and of each agent, each once), what the transcripts say of sessions (`facts`), and the endpoints noted in `harness`.
+/// The figure of `session` from its `threads` (the requests of the main thread and of each agent, each once), what the transcripts say of sessions (`facts`), and the endpoints noted in the `stores`.
 /// `whole` says that the threads hold every request of the session, `shared` that another session counts some that this one holds too.
 ///
 /// A final record stands for the session only when it covers what is counted for it: no request of a transcript follows it, another session counts none of its requests, and it holds
 /// at least their input, cache read and cache write tokens. Output is left out, as a transcript gives an estimate of it; so are compaction calls, which only the host's log holds.
-pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harness: Option<&Path>, prices: &Prices, whole: bool, shared: bool) -> Figure {
-    let notes = harness.map(|h| noted_endpoints(h, id)).unwrap_or_default();
+pub(crate) fn figure<'a>(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, stores: impl Iterator<Item = &'a Path>, prices: &Prices, whole: bool, shared: bool) -> Figure {
+    let mut notes: Vec<_> = stores.flat_map(|harness| noted_endpoints(harness, id)).collect();
+    notes.sort_by(|a, b| a.0.total_cmp(&b.0));
     let last: Option<&Final> = facts.finals.iter().find(|f| text::eq(&f.session, id));
     let ends = last.map_or(&[][..], |f| &f.ends);
     // an endpoint that cannot be told is taken for the public one

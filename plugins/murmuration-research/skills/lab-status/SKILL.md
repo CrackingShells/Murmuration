@@ -38,15 +38,16 @@ specified, and what it could not read is not counted. They report:
 - a claim with no `label:`;
 - a `supersedes:` that names no claim;
 - a PI decision section that is malformed or cannot be applied;
-- a `prices.json` or one of its rows that cannot be used, a record file or an agent's requests that
-  could not be read, or a missing `git`.
+- a `prices.json` or one of its rows that cannot be used, a session's transcript, a record file or
+  an agent's requests that could not be read, or a missing `git`.
 
 Fix the file named in the warning, or tell the user; do not ignore it.
 
 **Spend** is counted by the plugin's program (`murmuration usage`) and is in USD.
 
 - The sessions counted are those that ran in the project folder, below it, or in another git
-  worktree of the same repository (without `git`, only the project folder).
+  worktree of the same repository (without `git`, only the project folder). The sessions of a
+  removed worktree are not listed.
 - A `final` session shows Claude Code's own record of its tokens. Its USD is Claude Code's figure
   (`USD from: Claude Code`), or the record priced with `prices.json` where that figure does not apply
   (`prices`). The record is shown only while it covers the session's transcripts: none of their

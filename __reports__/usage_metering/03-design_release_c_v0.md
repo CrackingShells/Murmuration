@@ -75,7 +75,7 @@ Updated on 2027-01-01 from the released 0.6.0 (`5beb988`). Section 8 gives the d
 
 | Part | Reuse | Change | Delete |
 |:--|:--|:--|:--|
-| Endpoint of the main thread | The budget hook, which already runs on the main thread at `PostToolBatch`; `endpoint()`; the first line of a record file (`records::create`) | The hook notes the main thread's endpoint once per session | nothing |
+| Endpoint of the main thread | The budget hook, which already runs on the main thread at `PostToolBatch`; `endpoint()`; the first line of a record file (`records::create`) | The hook notes the main thread's endpoint at the first tool batch of a session, and again when it changes | nothing |
 | Final totals | The host's `cost-state` record; `load_sessions`' rule that a copied record belongs to the session it names | Moves to Rust, with architecture 5.6, invariant 5 | nothing |
 | Main threads and other agents | `transcript.rs`, `resume.rs` and `records.rs` as they are; the once-per-request-id rule of `usage.rs` | `murmuration usage` answers for the sessions of some folders, read incrementally | nothing |
 | `lab_status.py` | Its report layout; `git_worktrees` and `lab_roots` | Reads `murmuration usage` through `ledger.query_usage`, which gains the new question | `PRICES`, `LONG_HAIKU`, `message_usd`, `merge_usage`, `parse_transcript`, `Cache`, `read_transcript`, `load_sessions`, `agent_label`, `prices_match_the_hook`; `find_sessions` and `first_cwd` if Rust finds the sessions |
@@ -127,7 +127,7 @@ Updated on 2027-01-01 from the released 0.6.0 (`5beb988`). Section 8 gives the d
 
 Measured read-only on the 900 latest local sessions, 2027-01-01: 673 have a final total and 227 have none. 230 have several final records, and the total never falls from one to the next. 17 files hold a final record copied from another session. In 10 sessions, requests follow the last final record. No final record names an endpoint.
 
-1. **Endpoint of a main thread: recorded from C2 on, never guessed before.** The hook notes it at the first tool batch of a session. An older session without a final total keeps an unknown endpoint, so it shows its tokens and an unknown cost, unless the user has a `*` row in `prices.json`. Today `/lab-status` prices those sessions at public prices. This visible change follows from "no fallback price" and belongs in the release notes.
+1. **Endpoint of a main thread: recorded from C2 on, never guessed before.** The hook notes it at the first tool batch of a session, and again when it changes, in the store of the folder the session is in then; a query reads the notes of the stores of all its folders. An older session without a final total keeps an unknown endpoint, so it shows its tokens and an unknown cost, unless the user has a `*` row in `prices.json`. Today `/lab-status` prices those sessions at public prices. This visible change follows from "no fallback price" and belongs in the release notes.
 2. **Which figure a session shows.**
 
    | Session | Tokens | USD |
