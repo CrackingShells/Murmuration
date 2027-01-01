@@ -4,19 +4,23 @@
 //! `agent_usage` reads what an agent's transcript and the session's compaction log gained since the last call.
 //! `context_size` reads the end of the main thread's transcript.
 
+mod figure;
 mod price;
 mod records;
 mod resume;
 mod transcript;
 
 use crate::hook::{sum, Num};
+use crate::platform::plain_file;
 use crate::text::Text;
+pub(crate) use figure::figure;
+pub(crate) use transcript::MAIN_THREAD;
 use price::cache_write_5m;
 pub(crate) use price::Prices;
-pub(crate) use resume::replace;
+pub(crate) use records::record_files;
+pub(crate) use resume::Facts;
 use resume::{load_resume, save_resume, Files, Resume, Saved};
-pub(crate) use resume::{plain_file, plain_open};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use transcript::{charged_output, read_calls, requests, scan, scan_resume, Calls, Req};
@@ -146,6 +150,11 @@ pub(crate) fn agent_usage<'a>(agent: &Agent<'a>, stop: bool, pick: Pick) -> Opti
     Some(usage)
 }
 
+/// Keeps on record which endpoint the main thread of `session` sends its requests to now; transcripts do not say.
+pub(crate) fn note_main_endpoint(harness: &Path, session: &str, now: f64) -> io::Result<()> {
+    records::note_endpoint(harness, session, endpoint().as_deref(), now)
+}
+
 /// The host name of the model endpoint this environment sends requests to; nothing when it cannot be told (another cloud provider, or a base URL without a plain host name).
 /// Nothing else of the URL is kept: no path, no user part, no key.
 fn endpoint() -> Option<String> {
@@ -182,7 +191,7 @@ fn plain_host(host: &str, v6: bool) -> bool {
 }
 
 /// What some requests add up to.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Sum {
     pub(crate) requests: i64,
     pub(crate) input: i128,
@@ -353,14 +362,15 @@ pub(crate) enum Whole {
     No,
 }
 
-/// An agent's requests of one session: those of its record file (`records`, already read), and over them what its transcript and the compaction log have gained since the hook last read
+/// An agent's requests of one session: those of its record file, whose bytes `read` gives (no answer when it gives none), and over them what its transcript and the compaction log have gained since the hook last read
 /// them (the last request of a stopped agent, the open ones of a killed one). A request seen first here takes the endpoint last recorded for the agent, never this process's.
 /// With `write`, and an endpoint on record, the files are brought up to date as the hook's stop does, and the caller holds the agent's lock; else nothing is written.
 /// When the transcript is gone, the resume point gives the open requests and the compaction calls the records lack.
-pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[u8], prices: &Prices, pick: Pick, write: bool) -> (Vec<Kept>, Whole) {
-    let (transcript, mut requests, recorded) = records::read(records);
-    let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
+pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, read: &dyn Fn(&Path) -> Option<Vec<u8>>, prices: &Prices, pick: Pick, write: bool) -> Option<(Vec<Kept>, Whole)> {
     let files = Files::new(harness, session, id);
+    let records = read(&files.records)?;
+    let (transcript, mut requests, recorded) = records::read(&records);
+    let mut out: Vec<Kept> = requests.drain(..).map(|(key, req)| Kept { key, req }).collect();
     let plain = plain_file(&files.records) && plain_file(&files.resume) && plain_file(&files.rows);
     let prev = if plain { resume_of(&files, Some(records.len() as u64)) } else { None };
     if transcript.as_ref().is_none_or(|t| std::fs::metadata(t).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)) {
@@ -373,28 +383,51 @@ pub(crate) fn kept_requests(harness: &Path, session: &str, id: &str, records: &[
             (false, true) => Whole::Yes,
             (false, false) => Whole::IfStopped,
         };
-        return (out, whole);
+        return Some((out, whole));
     }
     // the transcript is a `.jsonl` file in the session's `subagents` folder, or below it
     let Some(path) = transcript.filter(|t| t.ends_with(".jsonl") && std::fs::metadata(t).is_ok_and(|m| m.is_file())) else {
-        return (out, Whole::No);
+        return Some((out, Whole::No));
     };
     let Some(folder) = Path::new(&path).ancestors().find(|a| a.ends_with("subagents")).and_then(Path::parent) else {
-        return (out, Whole::No);
+        return Some((out, Whole::No));
     };
     let main = format!("{}.jsonl", folder.display());
     let agent = Agent { harness, main: Some(&main), id, transcript: &path, prices };
     let last = prev.as_ref().and_then(|p| p.tail.iter().rev().find_map(|(_, r)| r.endpoint.clone())).or(recorded);
     let log = folder.join("subagents").join("model-calls").join("calls.jsonl.record");
     let Some(mut new) = read_new(&agent, &log, prev, pick, last.as_deref()) else {
-        return (out, Whole::No);
+        return Some((out, Whole::No));
     };
     // without an endpoint nothing is written: the hook would take a request stored so as read, and it would stay without a price
     if write && plain && last.is_some() {
         keep(&files, &agent, session, &mut new, true);
     }
     lay_over(&mut out, new.0.tail.into_iter().chain(new.0.calls.done));
-    (out, Whole::Yes)
+    Some((out, Whole::Yes))
+}
+
+/// The requests of a thread the hook keeps no record of (a main thread, an agent without a budget), and what its transcript says of sessions; nothing when the transcript cannot be read.
+///
+/// With a `harness`, they are read on from the resume point under `usage/<session>/unlisted/`, which lists no agent for this version or 0.6.0, and from the records there when the transcript has lost them.
+/// With `write`, those files are brought up to date, and the caller holds the lock. No endpoint is stored: the caller takes it from the main thread's notes.
+pub(crate) fn thread_requests(harness: Option<&Path>, session: &str, id: &str, transcript: &str, main: &str, prices: &Prices, write: bool) -> Option<(Vec<Kept>, Facts)> {
+    let files = harness.map(|h| Files::new(h, &format!("{session}/unlisted"), id)).filter(|f| plain_file(&f.records) && plain_file(&f.resume) && plain_file(&f.rows));
+    let stored = files.as_ref().and_then(|f| std::fs::read(&f.records).ok());
+    let agent = Agent { harness: harness.unwrap_or(Path::new("")), main: Some(main), id, transcript, prices };
+    let log = PathBuf::from(main.strip_suffix(".jsonl").unwrap_or(main)).join("subagents").join("model-calls").join("calls.jsonl.record");
+    let prev = files.as_ref().and_then(|f| resume_of(f, stored.as_ref().map(|s| s.len() as u64)));
+    let mut new = read_new(&agent, &log, prev, |_| (None, false), None)?;
+    if let Some(files) = files.as_ref().filter(|_| write) {
+        if stored.is_some() || records::create(files, &agent, session, None).is_ok() {
+            keep(files, &agent, session, &mut new, true);
+        }
+    }
+    let mut out: Vec<Kept> = stored.map_or_else(Vec::new, |s| records::read(&s).1.into_iter().map(|(key, req)| Kept { key, req }).collect());
+    let facts = std::mem::take(&mut new.0.facts);
+    lay_over(&mut out, new.0.tail.into_iter().chain(new.0.calls.done));
+    out.iter_mut().for_each(|k| k.req.blocks = HashSet::new()); // only a read that goes on needs them, and a query holds every thread
+    Some((out, facts))
 }
 
 /// Lays what a transcript read or a resume point holds over the records' requests.

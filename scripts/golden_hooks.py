@@ -571,6 +571,8 @@ def handoff():
     steps = [s for top in range(1, 6) for s in pair("layer%d" % top, top * 1000, {mine: both(top, 2), theirs: both(top, 4)}, top)]
     steps += pair("broken_global_alone", 1000, {mine: "{not json", theirs: "{}"}, 6) + pair("broken_global_below_the_project", 4000, {theirs: both(4, 4)}, 7)
     out["global_policy_layers_v1"] = mk(steps, plug(at=1000))
+    # catches: the endpoint not noted at the first batch, noted again at a later one, or shared by the sessions of a lab; no hand-off mode needed
+    out["the_endpoint_of_the_main_thread_is_noted_v1"] = dict(mk(ladder([10, 20]) + [step("budget", dict(batch, session_id="sess2"), 2.0)], files={"__soft_store__/keep": ""}), records=True)
     # catches: a notice on another event
     out["other_events_do_not_fire"] = mk([step("budget", dict(batch, hook_event_name=k), float(i), tx(5000)) for i, k in enumerate(("PostToolUse", "SessionStart", "SubagentStop"))])
     return out
@@ -615,13 +617,13 @@ def put(lab_path, files):
 
 
 def snapshot(lab_path, plug=None, records=False):
-    """Every file of the lab. Token records (`.harness/usage/`) are left out except in the scenarios that test them (`records`); their resume points, which hold inode numbers, always are."""
+    """Every file of the lab. Token records and endpoint notes (`.harness/usage/`) are left out except in the scenarios that test them (`records`); resume points, which hold inode numbers, always are."""
     found = {}
     for folder, _, names in os.walk(lab_path):
         for n in names:
             p = os.path.join(folder, n)
             rel = os.path.relpath(p, lab_path).replace(os.sep, "/")
-            if "/.harness/usage/" in rel and not (records and rel.endswith(".jsonl")):
+            if "/.harness/usage/" in rel and not (records and rel.endswith((".jsonl", "/endpoints"))):
                 continue
             found[rel] = open(p, "rb").read().decode("utf-8", "backslashreplace").replace(lab_path, "<LAB>").replace(plug or "\0", "<PLUG>")
     return dict(sorted(found.items()))

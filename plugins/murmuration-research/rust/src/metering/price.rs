@@ -9,7 +9,7 @@ use crate::{hook, platform, text};
 use std::path::Path;
 
 /// The one endpoint the shipped table holds for.
-const PUBLIC: &str = "api.anthropic.com";
+pub(super) const PUBLIC: &str = "api.anthropic.com";
 const SHIPPED_DATE: &str = "2026-12-28";
 
 /// The keys of a row's rates, in the order of `Rates`.

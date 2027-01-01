@@ -1,4 +1,4 @@
-//! `murmuration usage`: what a transcript or a lab's store cost, as JSON.
+//! `murmuration usage`: what a transcript, a lab's store or the sessions of some folders (`sessions.rs`) cost, as JSON.
 //!
 //! For a store it lists the agents the hook's log, state files and record files know, with their runs, tokens and cost. With `--since`, an agent's window opens at its first run
 //! that began then or later, and an agent without one is not listed. A cost that is not wholly known is null (`usd_priced` holds the part that is), never 0: so is that of an agent whose
@@ -9,7 +9,8 @@
 use crate::budget::{self, Limits};
 use crate::hook::{self, path_text, round, HARNESS, LOG};
 use crate::json::{self, dumped, obj, str_of, Value};
-use crate::metering::{self, plain_file, plain_open, Kept, Prices, Sum, Whole};
+use crate::metering::{self, Kept, Prices, Sum, Whole};
+use crate::platform::{names, plain_file, plain_open};
 use crate::on_big_stack;
 use crate::text::{self, text, Text};
 use std::cell::Cell;
@@ -17,6 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+mod sessions;
 
 /// Caps on what is read: a state file, the log and the registry, a record file; the agents listed.
 const STATE_CAP: u64 = 1 << 16;
@@ -32,9 +35,11 @@ const AT_WORK: [&str; 6] = ["start", "note", "raise", "stop", "halt", "deny"];
 pub(crate) fn run(args: Vec<String>) -> Option<ExitCode> {
     let mut args = args.into_iter();
     let (mut transcript, mut store, mut since, mut read_only) = (None, None, None, false);
+    let mut folders = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--transcript" => transcript = Some(args.next()?),
+            "--folder" => folders.push(args.next()?),
             "--store" => store = Some(args.next()?),
             "--since" => since = Some(args.next()?),
             "--read-only" => read_only = true,
@@ -42,7 +47,8 @@ pub(crate) fn run(args: Vec<String>) -> Option<ExitCode> {
         }
     }
     let (what, work): (String, Box<dyn FnOnce() -> Result<String, String> + Send>) = match (transcript, store) {
-        (Some(file), None) if since.is_none() && !read_only => (file.clone(), Box::new(move || of_transcript(&file))),
+        (None, store) if !folders.is_empty() => (folders.join(", "), Box::new(move || sessions::of_folders(&folders, store.as_deref(), since.as_deref(), !read_only))),
+        (Some(file), None) if since.is_none() && !read_only && folders.is_empty() => (file.clone(), Box::new(move || of_transcript(&file))),
         (None, Some(dir)) => (dir.clone(), Box::new(move || of_store(&dir, since.as_deref(), !read_only))),
         _ => return None,
     };
@@ -103,6 +109,11 @@ fn of_transcript(file: &str) -> Result<String, String> {
     Ok(dumped(&obj(vec![("format", int(2)), ("models", obj(models)), ("totals", spent(&total))])))
 }
 
+/// The prices a sum took.
+fn prices_of(s: &Sum) -> Value {
+    Value::Arr(s.prices.iter().map(|(source, date)| obj(vec![("source", string(source)), ("date", string(date))])).collect())
+}
+
 /// The requests, tokens and cost of a sum, unrounded: USD is null when part of it is unknown.
 fn spent(s: &Sum) -> Value {
     obj(vec![
@@ -149,14 +160,6 @@ impl Lab {
             None
         })
     }
-}
-
-/// The names of the entries of a folder of the store; none when it is not a folder.
-fn names(dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut names: Vec<String> = entries.filter_map(Result::ok).filter_map(|e| e.file_name().into_string().ok()).collect();
-    names.sort();
-    names
 }
 
 /// What the hook's log says of an agent.
@@ -275,26 +278,6 @@ fn read_states(lab: &Lab, harness: &Path) -> BTreeMap<String, Option<Limits>> {
     states
 }
 
-/// The record files of each agent, by session. A session folder that is a symlink or no folder is skipped and counted.
-fn record_files(lab: &Lab, harness: &Path) -> BTreeMap<String, Vec<String>> {
-    let usage = harness.join("usage");
-    let mut files: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for session in names(&usage) {
-        let dir = usage.join(&session);
-        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-            // a hidden file is the system's, no session
-            lab.skipped.set(lab.skipped.get() + u32::from(!session.starts_with('.')));
-            continue;
-        }
-        for name in names(&dir) {
-            if let Some(aid) = name.strip_suffix(".jsonl") {
-                files.entry(aid.to_string()).or_default().push(session.clone());
-            }
-        }
-    }
-    files
-}
-
 /// An agent's requests in every session that records it, each id once over the store (`seen`); whether a record file was read, and whether those requests are all of them.
 fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices: &Prices, write: bool, seen: &mut HashSet<Text>) -> (Vec<Kept>, bool, Whole) {
     let (mut out, mut any, mut all) = (Vec::<Kept>::new(), false, Whole::Yes);
@@ -302,18 +285,18 @@ fn requests_of(lab: &Lab, harness: &Path, aid: &str, sessions: &[String], prices
     // the hook's lock of this agent, held while its files are brought up to date; without it nothing is written
     let lock = (write && !sessions.is_empty()).then(|| budget::lock_agent(harness, aid).ok()).flatten();
     for session in sessions {
-        let records = harness.join("usage").join(session).join(format!("{aid}.jsonl"));
-        if !plain_file(&records) {
-            lab.skipped.set(lab.skipped.get() + 1);
-            all = Whole::No;
-            continue;
-        }
-        let Some(data) = lab.read_or_skip(&records, RECORD_CAP) else {
+        let read = |records: &Path| {
+            if !plain_file(records) {
+                lab.skipped.set(lab.skipped.get() + 1);
+                return None;
+            }
+            lab.read_or_skip(records, RECORD_CAP)
+        };
+        let Some((kept, whole)) = metering::kept_requests(harness, session, aid, &read, prices, budget::pick_raise, lock.is_some()) else {
             all = Whole::No;
             continue;
         };
         any = true;
-        let (kept, whole) = metering::kept_requests(harness, session, aid, &data, prices, budget::pick_raise, lock.is_some());
         all = all.max(whole);
         for k in kept {
             // of this agent's copies the better one stays, and an id another agent holds stays with it
@@ -352,7 +335,8 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
     let mut log = read_log(&lab, &dir.join(LOG), since)?;
     let registry = read_registry(&lab, &dir.join("agents.jsonl"));
     let mut states = read_states(&lab, &harness);
-    let mut records = record_files(&lab, &harness);
+    let (mut records, skipped) = metering::record_files(&harness);
+    lab.skipped.set(lab.skipped.get() + skipped);
 
     let mut ids: BTreeSet<&String> = log.keys().chain(states.keys()).chain(records.keys()).collect();
     // the registry only names what these list, so no path is made of an id the hook would refuse
@@ -406,7 +390,6 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
             (Some(l), Some(u)) if l.usd > 0.0 => Value::Float(round(u / l.usd, 4)),
             _ => Value::Null,
         };
-        let prices_taken = sum.prices.iter().map(|(source, date)| obj(vec![("source", string(source)), ("date", string(date))])).collect();
         agents.push(obj(vec![
             ("agent_id", string(&aid)),
             ("name", opt(entry.name.or(name))),
@@ -428,7 +411,7 @@ fn of_store(store: &str, since: Option<&str>, write: bool) -> Result<String, Str
             ("unpriced_requests", int(sum.unpriced.into())),
             ("unpriced_tokens", int(sum.unpriced_tokens)),
             ("cost_from", string(if from_log { "harness.jsonl" } else { "records" })),
-            ("prices", Value::Arr(prices_taken)),
+            ("prices", prices_of(&sum)),
         ]));
     }
     let totals = obj(vec![

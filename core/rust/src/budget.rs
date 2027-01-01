@@ -5,8 +5,8 @@
 
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
-use crate::metering::{agent_usage, context_size, plain_open, replace, Agent, Prices, Spend, Start, Usage};
-use crate::platform;
+use crate::metering::{agent_usage, context_size, note_main_endpoint, Agent, Prices, Spend, Start, Usage};
+use crate::platform::{self, plain_open, replace};
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
@@ -787,6 +787,20 @@ fn lead_policy(root: &str) -> (Option<&'static str>, Option<Value>) {
     (cont, at)
 }
 
+/// Main thread, PostToolBatch: keeps the session's endpoint on record, in a lab that has its store. A failure costs a later report a figure, never this hook.
+fn note_endpoint(v: &Value, root: &str, now: f64) {
+    let Some(Value::Str(sid)) = v.get("session_id") else {
+        return;
+    };
+    let sid = text::string(sid);
+    if !safe_id(&sid) || !Path::new(root).join(&profile::get().store).is_dir() {
+        return;
+    }
+    if let Ok(harness) = harness_dir(root) {
+        let _ = note_main_endpoint(&harness, &sid, now);
+    }
+}
+
 /// Main thread, PostToolBatch: the hand-off notice, once per session.
 fn handoff_notice(v: &Value, root: &str) -> io::Result<Option<String>> {
     let Some(Value::Str(sid)) = v.get("session_id") else {
@@ -883,6 +897,7 @@ pub(crate) fn run(v: &Value) -> io::Result<Option<String>> {
             return bind(&ev, root).map(|()| None);
         }
         if ev.kind.as_deref() == Some("PostToolBatch") && ev.agent_id.is_none() {
+            note_endpoint(v, root, now);
             return handoff_notice(v, root).map(|o| o.map(|s| s + "\n"));
         }
     }
