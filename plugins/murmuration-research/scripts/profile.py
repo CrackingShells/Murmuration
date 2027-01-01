@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load a plugin's profile and merge the project's policy override over it.
+"""Load a plugin's profile and merge the user's and the project's policy files over it.
 
 Python standard library only. The profile shape is `core/profile.schema.json`; this file validates exactly the JSON Schema keywords
 that schema uses (`selftest` walks the schema and fails on a keyword the validator lacks, so the two stay in step).
@@ -7,9 +7,9 @@ that schema uses (`selftest` walks the schema and fails on a keyword the validat
     profile.py --selftest                              check the validator, the merge and the research profile
     profile.py PLUGIN_ROOT [PROJECT_ROOT]              print the merged policy and the overridden keys
 
-Merge order: the profile's `policy`, then the top-level `policy` of `<project>/.murmuration/policy.json`,
-then its `plugins.<name>.policy`. An override replaces a whole entry; its `source` is reported. A missing override file is normal;
-a malformed one raises ProfileError.
+Merge order: the profile's `policy`, then the user's `~/.config/murmuration/policy.json`, then `<project>/.murmuration/policy.json`;
+in each file its top-level `policy`, then its `plugins.<name>.policy`. Without a project root neither file is read. An override replaces a whole entry; its `source` is reported.
+A missing file is normal; a malformed one raises ProfileError.
 """
 import sys
 
@@ -181,29 +181,39 @@ def merge_policy(base, *layers):
     return merged, overridden
 
 
-def load_override(project_root):
-    """The override file's content, or None when the project has none."""
-    path = os.path.join(project_root, OVERRIDE_PATH) if project_root else None
+def global_path():
+    """The user's own policy file, or None without a home folder. The variable is the one the hooks read (platform.rs): `~` expansion would fall back to others."""
+    home = os.environ.get("USERPROFILE" if os.name == "nt" else "HOME")
+    return os.path.join(home, ".config", "murmuration", "policy.json") if home else None
+
+
+def load_override(path):
+    """The content of the policy file `path`, or None when there is none."""
     if not path or not os.path.exists(path):
-        return None, path
+        return None
     data = read_json(path)
     errors = validate(data, "Override", path)
     if errors:
         raise ProfileError("; ".join(errors))
-    return data, path
+    return data
 
 
-def load_profile(plugin_root, project_root=None):
-    """(profile, overridden): the plugin's profile.json with the project's override merged into its policy."""
+def load_profile(plugin_root, project_root=None, files=None):
+    """(profile, overridden): the plugin's profile.json with the user's and the project's policy files merged into its policy.
+    A dict given as `files` gets, per policy key, the file its value comes from; for `calibrated_as`, which merges role by role, {role: file}."""
     path = os.path.join(plugin_root, "profile.json")
     profile = validate_profile(read_json(path), path)
-    override, opath = load_override(project_root)
-    if override is None:
-        return profile, {}
     name = profile["name"]
-    layers = [(opath + " policy", override.get("policy", {})),
-              (opath + " plugins.%s.policy" % name, (override.get("plugins", {}).get(name) or {}).get("policy", {}))]
+    layers = []
+    for opath in (global_path(), os.path.join(project_root, OVERRIDE_PATH)) if project_root else ():
+        override = load_override(opath)
+        if override is not None:
+            layers += [(opath, override.get("policy", {})), (opath, (override.get("plugins", {}).get(name) or {}).get("policy", {}))]
     policy, overridden = merge_policy(profile["policy"], *layers)
+    if files is not None:
+        for where, layer in [(path, profile["policy"])] + layers:
+            for key, entry in layer.items():
+                files[key] = dict(files.get(key, {}), **dict.fromkeys(entry["value"], where)) if key == "calibrated_as" else where
     return dict(profile, policy=policy), overridden
 
 
@@ -311,6 +321,36 @@ def selftest():
             assert "not valid JSON" in str(e)
         else:
             raise AssertionError("malformed override accepted")
+    # catches: a layer applied out of order, or a file's other layer skipped (the hook's scenario `global_policy_layers_v1` holds the same order);
+    # a file read without a project, which would put the user's values into `leaf.py` and the cost model's self-test
+    with tempfile.TemporaryDirectory() as tmp:
+        plug, proj = os.path.join(tmp, "plug"), os.path.join(tmp, "proj")
+        mine = global_path()   # below the empty home the self-test runs in
+        for d in (plug, os.path.join(proj, ".murmuration"), os.path.dirname(mine)):
+            os.makedirs(d, exist_ok=True)
+        json.dump(dict(profile, policy={"lead.handoff_at": src(value=1000)}), open(os.path.join(plug, "profile.json"), "w", encoding="utf-8", newline="\n"))
+        at = lambda n: {"lead.handoff_at": src(value=n * 1000)}
+        local = os.path.join(proj, OVERRIDE_PATH)
+        for top in range(1, 6):
+            for path, first in ((mine, 2), (local, 4)):
+                body = {}
+                if top >= first:
+                    body["policy"] = at(first)
+                if top > first:
+                    body["plugins"] = {"demo": {"policy": at(first + 1)}}
+                with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                    json.dump(body, fh)
+            assert load_profile(plug, proj)[0]["policy"]["lead.handoff_at"]["value"] == top * 1000, "layer %d of 5 does not win over the layers below it" % top
+        with open(mine, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("{not json")
+        try:
+            load_profile(plug, proj)
+        except ProfileError as e:
+            assert mine in str(e) and "not valid JSON" in str(e), str(e)
+        else:
+            raise AssertionError("malformed global file accepted")
+        assert load_profile(plug)[1] == {}, "without a project root no policy file is read"
+        os.remove(mine)
     # 5. hard cases: wrong top-level types, ranges, non-finite numbers, duplicate keys, blank text, empty roles, unknown def
     for bad in ([], None, "x", 3):
         rejects(bad, "expected object")
@@ -423,7 +463,10 @@ def _utf8_stdio():
 def main(argv):
     _utf8_stdio()
     if argv[1:] == ["--selftest"]:
-        return selftest()
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:   # the developer's own policy file changes no result
+            os.environ.update(HOME=home, USERPROFILE=home)
+            return selftest()
     if len(argv) not in (2, 3):
         sys.exit(__doc__)
     try:

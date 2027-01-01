@@ -6,7 +6,7 @@ use super::plain_host;
 use super::transcript::Req;
 use crate::json::{self, Value};
 use crate::{hook, platform, text};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The one endpoint the shipped table holds for.
 const PUBLIC: &str = "api.anthropic.com";
@@ -63,8 +63,7 @@ pub(crate) struct Prices {
 impl Prices {
     /// The prices of a call in the lab `root`: its own file, the user's, the shipped table. An absent file costs one look.
     pub(crate) fn read(root: &str) -> Self {
-        let home = if platform::OS == platform::Os::Windows { "USERPROFILE" } else { "HOME" };
-        Self::of(root, std::env::var_os(home).filter(|h| !h.is_empty()).map(PathBuf::from).as_deref())
+        Self::of(root, platform::home_dir().as_deref())
     }
 
     fn of(root: &str, home: Option<&Path>) -> Self {

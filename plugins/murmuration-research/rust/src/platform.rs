@@ -28,6 +28,15 @@ pub(crate) fn python_cmd() -> &'static str {
     python_for(OS)
 }
 
+/// The user's home folder: `USERPROFILE` on Windows, `HOME` elsewhere. `None` when the variable is unset or empty.
+pub(crate) fn home_dir() -> Option<std::path::PathBuf> {
+    let name = match OS {
+        Os::Windows => "USERPROFILE",
+        Os::Unix => "HOME",
+    };
+    std::env::var_os(name).filter(|h| !h.is_empty()).map(std::path::PathBuf::from)
+}
+
 /// Offset east of UTC in seconds of the local zone at `epoch_s`; 0 when the C library cannot say.
 #[cfg(unix)]
 #[allow(unsafe_code)]

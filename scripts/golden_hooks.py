@@ -560,6 +560,17 @@ def handoff():
     # catches: a session id used as a path; a missing transcript that fails the hook
     out["no_session_or_an_unsafe_one"] = mk([step("budget", {k: v for k, v in batch.items() if k != "session_id"}, 0.0, tx(5000)), step("budget", dict(batch, session_id="../x"), 1.0), step("budget", dict(batch, session_id=7), 2.0),
                                            step("budget", dict(batch, transcript_path=""), 3.0), step("budget", dict(batch, transcript_path="{LAB}/none.jsonl"), 4.0)])
+    # catches: the global file not read, a layer applied out of order or a file's other layer skipped (session k has layers 1..k, each 1000 above the one below:
+    # silent one token under the top one, then the notice); a broken global file ending the policy of the profile or of the project
+    mine, theirs = "../home/.config/murmuration/policy.json", ".murmuration/policy.json"
+    at = lambda n: {"lead.handoff_at": entry(n * 1000)}
+    both = lambda top, first: json.dumps(dict({"policy": at(first)} if top >= first else {}, **({"plugins": {"soft": {"policy": at(first + 1)}}} if top > first else {})))
+    def pair(session, ctx, files, i):
+        ev = dict(batch, session_id=session)
+        return [step("budget", ev, float(i), dict(files, **tx(ctx - 1))), step("budget", ev, i + 0.5, tx(ctx))]
+    steps = [s for top in range(1, 6) for s in pair("layer%d" % top, top * 1000, {mine: both(top, 2), theirs: both(top, 4)}, top)]
+    steps += pair("broken_global_alone", 1000, {mine: "{not json", theirs: "{}"}, 6) + pair("broken_global_below_the_project", 4000, {theirs: both(4, 4)}, 7)
+    out["global_policy_layers_v1"] = mk(steps, plug(at=1000))
     # catches: a notice on another event
     out["other_events_do_not_fire"] = mk([step("budget", dict(batch, hook_event_name=k), float(i), tx(5000)) for i, k in enumerate(("PostToolUse", "SessionStart", "SubagentStop"))])
     return out

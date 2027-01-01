@@ -6,6 +6,7 @@
 use crate::hook::{self, harness_dir, log_line, now, opt_text, path_text, round, Num, Rec, J};
 use crate::json::{self, Value};
 use crate::metering::{agent_usage, context_size, plain_open, replace, Agent, Prices, Spend, Start, Usage};
+use crate::platform;
 use crate::profile;
 use crate::text::{self, text, Text};
 use std::fs::File;
@@ -726,8 +727,11 @@ fn claim_pending(root: &str, aid: &str, kind: Option<&Text>, now: f64) -> io::Re
 }
 const HANDOFF_NOTICE: &str = "Your context has reached the hand-off point (policy key lead.handoff_at). Follow the build loop's hand-off step: park the step in hand, run the plugin's scripts/handoff.py write, then handoff.py start. This notice comes once per session.";
 
-/// The JSON file at `path` as `profile.py` reads it (BOM dropped, a duplicate key or NaN refused), or nothing.
+/// The JSON file at `path` as `profile.py` reads it (a regular file of at most 1 MiB, BOM dropped, a duplicate key or NaN refused), or nothing.
 fn read_policy_file(path: &std::path::Path) -> Option<Value> {
+    if !std::fs::metadata(path).ok().is_some_and(|m| m.is_file() && m.len() <= 1 << 20) {
+        return None; // a FIFO would hold the hook
+    }
     let raw = std::fs::read(path).ok()?;
     let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw);
     json::loads_strict(std::str::from_utf8(raw).ok()?).ok()
@@ -746,7 +750,8 @@ fn handoff_figure(v: Option<&Value>) -> Option<f64> {
     (x > 0.0 && x.is_finite()).then_some(x)
 }
 
-/// (continuity, handoff_at) of the merged policy: profile, then the override's `policy`, then its `plugins.<name>.policy`; a later valid entry wins.
+/// (continuity, handoff_at) of the merged policy: profile, then the user's `~/.config/murmuration/policy.json`, then the lab's `.murmuration/policy.json`,
+/// in each file its `policy`, then its `plugins.<name>.policy`; a later valid entry wins, and a file that cannot be read is skipped.
 fn lead_policy(root: &str) -> (Option<&'static str>, Option<Value>) {
     let Some(plug) = std::env::var("CLAUDE_PLUGIN_ROOT").ok().filter(|p| !p.is_empty()) else {
         return (None, None);
@@ -755,12 +760,14 @@ fn lead_policy(root: &str) -> (Option<&'static str>, Option<Value>) {
         return (None, None);
     };
     let mut layers: Vec<Option<Value>> = vec![prof.get("policy").cloned()];
-    if let Some(over @ Value::Obj(_)) = read_policy_file(&PathBuf::from(root).join(".murmuration").join("policy.json")) {
-        let mine = match (over.get("plugins"), prof.get("name")) {
+    let user = platform::home_dir().map(|h| h.join(".config").join("murmuration").join("policy.json"));
+    let lab = PathBuf::from(root).join(".murmuration").join("policy.json");
+    for file in [user, Some(lab)].into_iter().flatten().filter_map(|p| read_policy_file(&p)) {
+        let mine = match (file.get("plugins"), prof.get("name")) {
             (Some(plugins @ Value::Obj(_)), Some(Value::Str(name))) => plugins.get(&text::string(name)).and_then(|m| m.get("policy")).cloned(),
             _ => None,
         };
-        layers.extend([over.get("policy").cloned(), mine]);
+        layers.extend([file.get("policy").cloned(), mine]);
     }
     let (mut cont, mut at): (Option<&'static str>, Option<Value>) = (None, None);
     for layer in layers.iter().flatten() {
