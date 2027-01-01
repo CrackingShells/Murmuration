@@ -49,7 +49,24 @@ Result 1, 0.6.0 to this branch: done on macOS (Claude Code 2.1.316) and Windows 
 - Compaction of a main thread, if a session can be made to compact.
   Needs Claude Code 2.1.345 or later, as older ones practically never write the log; `claude` on PATH is 2.1.316. The desktop app's 2.1.358 starts headless, but with an empty `CLAUDE_CONFIG_DIR` it answers "Not logged in" (tried on 2027-01-01; `~/.claude.json`, settings and plugin lists unchanged). Without a sign-in made for that folder, the test counts as not done.
 
-Result 2: pending
+Result 2: done on macOS, on `2f6fc52`. No defect found.
+
+Live counts against final totals: in `final_totals.md`. On the 2930 records that stand, USD median 0.00 %, total +3.29 %, over 2855 sessions; 75 without a cost above zero or a full price are left out. Sessions whose total starts over an hour before their transcript were not taken out of this figure.
+
+`/lab-status`, 0.6.0 against this branch, on two real projects, 78 sessions: 68 show the same figure.
+
+| The other 10 | 0.6.0, USD | Now | Why |
+|:--|--:|:--|:--|
+| 4 forks, one of them itself forked | 986.63 | 1 at 0.00, 3 unknown | Their records hold requests that count in the parent |
+| 2 with requests after their final record (one the parent of a fork, still open) | 82.40 | unknown | The record no longer covers them |
+| 1 with a record below its transcript | 190.53 | unknown | 2.3 % fewer cache writes than counted |
+| 3 open, without a record | 107.69 | unknown | No endpoint on record |
+
+- Totals: 563.00 "at least" is now 368.68 "incomplete", and 1822.61 "exact" is now 649.78 "incomplete". Each new total is the sum of its known rows. No session with requests is at zero.
+- In both projects the whole USD column of the agent table reads `unknown`: it is a live count, and older sessions have no endpoint on record. 0.6.0 priced it at public prices.
+- Behind an endpoint without a price: no real session exists, so synthetic ones in a scratch lab. 0.6.0 showed 1.23 and 0.026; now unknown, and priced once `prices.json` has a row.
+- `status`, `usage --store` and a ledger close: no differing field on three real stores (27, 13 and 15 agents) and on one the new hook wrote to. Main threads and unbudgeted agents do not appear. The real stores hold no ledger, so the close was made for the test, and no store written by the 0.6.0 hook was among them.
+- Compaction of a main thread, live: **not done.** It needs a sign-in for a separate configuration folder. Covered only by recorded logs.
 **Deliverables**: this file
 **Consistency Checks**: `! grep -q '^Result 2: pending' __roadmap__/usage_metering_c2/reports/review/land/land_and_close.md` (expected: PASS)
 **Commit**: `rdm(usage_metering_c2): record the comparison of the figures`
