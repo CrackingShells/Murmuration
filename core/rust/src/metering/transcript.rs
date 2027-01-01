@@ -288,16 +288,17 @@ fn final_of(rec: &Value, skipped: &mut Skipped) -> Option<Final> {
         Some(Value::Int(s)) => s.parse().ok()?,
         _ => return None,
     };
-    let mut tokens = [0; 5];
+    let (mut tokens, mut split) = ([0; 5], true);
     if let Some(Value::Obj(models)) = rec.get("modelUsage") {
         for (_, model) in models {
             let mut n = |key: &str| int_of(model.get(key), skipped);
             let (writes, long) = (n("cacheCreationInputTokens"), n("cacheCreationEphemeral1hInputTokens"));
+            split &= writes == 0 || matches!(model.get("cacheCreationEphemeral1hInputTokens"), Some(Value::Int(_)));
             let counts = [n("inputTokens"), n("outputTokens"), n("cacheReadInputTokens"), (writes - long).max(0), long];
             tokens.iter_mut().zip(counts).for_each(|(sum, c)| *sum += c);
         }
     }
-    Some(Final { session: session.clone(), ends: Vec::new(), usd, unknown: rec.get("hasUnknownModelCost").is_some_and(Value::truthy), tokens })
+    Some(Final { session: session.clone(), ends: Vec::new(), usd, unknown: rec.get("hasUnknownModelCost").is_some_and(Value::truthy), tokens, split })
 }
 
 /// A line's record, or nothing when it is not JSON or is nested too deeply (noted).

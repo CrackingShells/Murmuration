@@ -5,7 +5,7 @@
 //! when it exists, is where the records of the threads the hook keeps none of are brought up to date. A session's endpoint notes and budgeted records are read from the store the hook
 //! wrote for it, which another worktree has its own of. Not priced: web search fees, which Claude Code's own figure includes.
 
-use super::{int, money, prices_of, requests_of, spent, string, tokens, Lab};
+use super::{int, money, prices_of, requests_of, spent, string, Lab};
 use crate::budget;
 use crate::hook::{self, iso_local, make_harness, HARNESS};
 use crate::json::{self, dumped, obj, str_of, Value};
@@ -218,6 +218,19 @@ impl Query<'_> {
     }
 }
 
+/// The tokens of a session or of them all: the cache writes as one count, and by duration where that is known of every one of them.
+fn with_writes(s: &Sum, split: bool) -> Value {
+    let by = |n: i128| if split { int(n) } else { Value::Null };
+    obj(vec![
+        ("input", int(s.input)),
+        ("output", int(s.output)),
+        ("cache_read", int(s.cache_read)),
+        ("cache_write", int(s.cache_write_5m + s.cache_write_1h)),
+        ("cache_write_5m", by(s.cache_write_5m)),
+        ("cache_write_1h", by(s.cache_write_1h)),
+    ])
+}
+
 pub(super) fn of_folders(folders: &[String], store: Option<&str>, since: Option<&str>, write: bool) -> Result<String, String> {
     let projects = projects().ok_or("no home folder to find the transcripts in")?;
     query(&projects, folders, store, since, write)
@@ -291,7 +304,7 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
 
     let mut sessions = Vec::new();
     let mut by_agent: BTreeMap<(String, String), Sum> = BTreeMap::new();
-    let mut total = Sum::default();
+    let (mut total, mut split) = (Sum::default(), true);
     let (mut usd_priced, mut unpriced, mut unpriced_tokens, mut unknown) = (0.0, 0_i64, 0_i128, 0_i64);
     for (figure, labels, session, count, missing) in listed {
         for (thread, model, sum) in &figure.rows {
@@ -301,6 +314,7 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
         let from_prices = !figure.claude;
         let (requests, short) = if from_prices { (figure.live.unpriced, figure.live.unpriced_tokens) } else { (0, 0) };
         total.merge(&figure.tokens);
+        split &= figure.split;
         usd_priced += figure.usd_priced;
         unpriced += requests;
         unpriced_tokens += short;
@@ -316,7 +330,7 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
             ("agents", int(count as i128)),
             ("agents_missing", int(missing as i128)),
             ("requests", int(figure.tokens.requests.into())),
-            ("tokens", tokens(&figure.tokens)),
+            ("tokens", with_writes(&figure.tokens, figure.split)),
             ("usd", figure.usd.map_or(Value::Null, money)),
             ("usd_priced", money(figure.usd_priced)),
             ("usd_source", nullable(source)),
@@ -333,7 +347,7 @@ fn query(projects: &Path, folders: &[String], store: Option<&str>, since: Option
     });
     let totals = obj(vec![
         ("requests", int(total.requests.into())),
-        ("tokens", tokens(&total)),
+        ("tokens", with_writes(&total, split)),
         ("usd", if unknown > 0 { Value::Null } else { money(usd_priced) }),
         ("usd_priced", money(usd_priced)),
         ("unpriced_requests", int(unpriced.into())),
@@ -398,8 +412,8 @@ mod tests {
         // a fork: it holds the requests and the total of the session it was forked from, and ran on
         put(main("fork"), &[line("ended", "a", 1, 10), total("ended", 100, 11, ""), line("fork", "d", 4, 20)]);
         put(main("resumed"), &[line("resumed", "e", 5, 30), total("resumed", 300, 30, ""), line("resumed", "f", 7, 1)]);
-        put(main("elsewhere"), &[line("elsewhere", "g", 8, 40), total("elsewhere", 400, 41, "")]);
-        put(main("partly"), &[line("partly", "h", 9, 50), total("partly", 500, 51, r#","hasUnknownModelCost":true"#)]);
+        put(main("elsewhere"), &[line("elsewhere", "g", 8, 40), total("elsewhere", 400, 41, "").replace(r#","cacheCreationEphemeral1hInputTokens":3"#, "")]);
+        put(main("partly"), &[line("partly", "h", 9, 50), total("partly", 500, 51, r#","hasUnknownModelCost":true"#).replace(r#""cacheCreationInputTokens":7,"cacheCreationEphemeral1hInputTokens":3"#, r#""cacheCreationInputTokens":0"#)]);
         put(store.join(HARNESS).join("usage").join("elsewhere").join("endpoints"), &[r#"{"ts": 1.0, "endpoint": "gateway"}"#.to_string()]);
         // one log for a session: the call that names no agent is the main thread's, the other the agent's; the fork carries a copy
         let call = |sid: &str, id: &str, run: &str, input: u32| {
@@ -423,6 +437,7 @@ mod tests {
         put(z1.clone(), &[line("away", "n", 11, 7)]);
         let theirs = tree.join("store").join(HARNESS).join("usage").join("away");
         put(theirs.join("z1.jsonl"), &[format!(r#"{{"v":1,"agent":"z1","transcript":{}}}"#, dumped(&string(&z1.to_string_lossy())))]);
+        let writes = |t: &Value| ["cache_write", "cache_write_5m", "cache_write_1h"].map(|k| t.get(k).map_or_else(|| "-".to_string(), dumped)).join("/");
         let summary = || {
             let folders = [lab_name.clone(), tree.to_string_lossy().into_owned()];
             let out = query(&tmp.join("projects"), &folders, Some(&store.to_string_lossy()), None, true).unwrap();
@@ -433,29 +448,29 @@ mod tests {
                 .iter()
                 .map(|s| {
                     let t = s.get("tokens").unwrap();
-                    format!("{} {} usd={} {} input={} writes={}+{}", of(s, "id"), of(s, "basis"), of(s, "usd"), of(s, "usd_source"), of(t, "input"), of(t, "cache_write_5m"), of(t, "cache_write_1h"))
+                    format!("{} {} usd={} {} input={} writes={}", of(s, "id"), of(s, "basis"), of(s, "usd"), of(s, "usd_source"), of(t, "input"), writes(t))
                 })
                 .collect();
             let Some(Value::Arr(rows)) = out.get("by_agent") else { panic!("no rows") };
             let rows: Vec<String> = rows.iter().map(|r| format!("{} {}", of(r, "agent"), of(r.get("tokens").unwrap(), "input"))).collect();
-            (seen, rows, of(&out, "copied_requests"))
+            (seen, rows, of(&out, "copied_requests"), writes(out.get("totals").unwrap().get("tokens").unwrap()))
         };
         let first = summary();
         assert_eq!(first.0, [
-            "ended final usd=200.0 claude_code input=40 writes=4+3",
-            "fork live usd=20.0 prices input=20 writes=0+0",
-            "resumed live usd=31.0 prices input=31 writes=0+0",
-            "elsewhere final usd=40.0 prices input=41 writes=4+3",
-            "partly final usd=54.0 prices input=51 writes=4+3",
-            "away final usd=67.0 prices input=61 writes=4+3",
-            "nested final usd=70.0 prices input=71 writes=4+3",
+            "ended final usd=200.0 claude_code input=40 writes=7/4/3",
+            "fork live usd=20.0 prices input=20 writes=0/0/0",
+            "resumed live usd=31.0 prices input=31 writes=0/0/0",
+            "elsewhere final usd=40.0 prices input=41 writes=7/null/null",
+            "partly final usd=54.0 prices input=51 writes=0/0/0",
+            "away final usd=67.0 prices input=61 writes=7/4/3",
+            "nested final usd=70.0 prices input=71 writes=7/4/3",
         ]);
         assert_eq!(first.1, ["main thread 391", "subagent x1 1005", "subagent y 4", "subagent z1 7"]);
-        assert_eq!(first.2, "3");
+        assert_eq!((first.2.as_str(), first.3.as_str()), ("3", "28/null/null"));
         // a second query reads on from where the first stopped, and the totals it read stand
         assert_eq!(summary(), first);
         put(main("ended"), &[line("ended", "i", 10, 2)]);
-        assert_eq!(summary().0[0], "ended live usd=1127.0 prices input=1127 writes=0+0");
+        assert_eq!(summary().0[0], "ended live usd=1127.0 prices input=1127 writes=0/0/0");
         // the store's agents are those the hook records, and x1 has its one record file
         let usage = store.join(HARNESS).join("usage");
         assert_eq!(metering::record_files(&store.join(HARNESS)).0.into_keys().collect::<Vec<_>>(), ["x1"]);

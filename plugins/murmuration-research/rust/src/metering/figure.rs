@@ -13,6 +13,8 @@ pub(crate) struct Figure {
     /// the tokens and requests are Claude Code's final record's, not the live count's (the requests are counted live either way)
     pub(crate) last_final: bool,
     pub(crate) tokens: Sum,
+    /// the cache writes of `tokens` are known by duration; if not, only their sum is
+    pub(crate) split: bool,
     /// the requests counted live, at the prices on this machine
     pub(crate) live: Sum,
     /// nothing when it is not wholly known
@@ -77,6 +79,7 @@ pub(crate) fn figure(id: &str, mut threads: Vec<Vec<Kept>>, facts: &Facts, harne
         start,
         rows: rows.into_iter().map(|((thread, model), sum)| (thread, model, sum)).collect(),
         tokens,
+        split: last.is_none_or(|f| f.split),
         live,
     }
 }

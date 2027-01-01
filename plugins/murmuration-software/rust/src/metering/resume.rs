@@ -47,6 +47,8 @@ pub(super) struct Final {
     pub(super) unknown: bool,
     /// input, output, cache read, cache write 5 minutes and 1 hour, over all its models
     pub(super) tokens: [i128; 5],
+    /// the record says how long each model's cache writes last; where it does not, the two counts of writes are only a sum
+    pub(super) split: bool,
 }
 
 /// What transcripts say of sessions, beside their requests.
@@ -275,7 +277,7 @@ fn dump_resume(r: &Resume) -> String {
         let last = r.facts.finals.iter().map(|f| {
             let tokens = Value::Arr(f.tokens.iter().map(vi).collect());
             let ends = Value::Arr(f.ends.iter().map(|&t| vf(t)).collect());
-            Value::Arr(vec![Value::Str(f.session.clone()), ends, vf(f.usd), Value::Bool(f.unknown), tokens])
+            Value::Arr(vec![Value::Str(f.session.clone()), ends, vf(f.usd), Value::Bool(f.unknown), tokens, Value::Bool(f.split)])
         });
         body.push(("facts", obj(vec![("copied", vi(r.facts.copied)), ("finals", Value::Arr(last.collect()))])));
     }
@@ -446,10 +448,10 @@ fn parse_facts(d: &Value) -> Option<Facts> {
     let Some(Value::Arr(items)) = d.get("finals") else { return None };
     let last = items.iter().map(|it| {
         let Value::Arr(f) = it else { return None };
-        let [Value::Str(session), Value::Arr(ends), usd, Value::Bool(unknown), Value::Arr(tokens)] = f.as_slice() else { return None };
+        let [Value::Str(session), Value::Arr(ends), usd, Value::Bool(unknown), Value::Arr(tokens), Value::Bool(split)] = f.as_slice() else { return None };
         let ends = ends.iter().map(|t| num_f(Some(t))).collect::<Option<_>>()?;
         let tokens = tokens.iter().map(|n| int_in(Some(n), 0, i128::MAX)).collect::<Option<Vec<_>>>()?;
-        Some(Final { session: session.clone(), ends, usd: num_f(Some(usd))?, unknown: *unknown, tokens: tokens.try_into().ok()? })
+        Some(Final { session: session.clone(), ends, usd: num_f(Some(usd))?, unknown: *unknown, tokens: tokens.try_into().ok()?, split: *split })
     });
     Some(Facts { finals: last.collect::<Option<_>>()?, copied: num_u64(d.get("copied"))? })
 }
