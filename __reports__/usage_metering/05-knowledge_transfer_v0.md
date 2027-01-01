@@ -50,17 +50,21 @@ The design note is corrected in each case.
 
 **Forks.** The parent of a fork is found by the time of its first queued prompt. Newer hosts write a `requestSessionId`, which may be a better sign; it was seen and not studied.
 
-## Open question
+## Open question: how to count the output tokens of a reply
 
-The output estimate. A request's output is charged as the larger of the recorded count and characters / 1.3. Against final totals over 2870 sessions:
+For each reply, Claude Code writes the number of output tokens in the transcript. That number can be too low, because Claude Code sometimes saves it while the reply is still being written. So the hook also makes its own estimate from the length of the text, one token per 1.3 characters, and charges the larger of the two numbers.
 
-| Rule | 2.1.347 and later (126 sessions): total, median | Older (2744): total, median |
+The estimate is often larger than a correct number too, and then the reply is charged too much. A finished reply can be recognised: its `stop_reason` is set. The question is whether to trust Claude Code's number for finished replies and keep the estimate for the others.
+
+The table compares each rule's USD with Claude Code's own final total, over 2870 sessions. A plus means that we count too much.
+
+| Rule | Claude Code 2.1.347 and later, 126 sessions: sum, median session | Older, 2744 sessions: sum, median session |
 |:--|:--|:--|
-| Recorded count only | −1.9 %, −0.2 % | −7.7 %, 0 |
-| Released rule | +5.7 %, +3.8 % | +1.6 %, 0 |
-| Recorded count where `stop_reason` is set, else the released rule | −1.9 %, −0.2 % | −5.8 %, 0 |
+| Now: always the larger number | +5.7 %, +3.8 % | +1.6 %, 0 |
+| Proposed: Claude Code's number for finished replies, the larger one for others | −1.9 %, −0.2 % | −5.8 %, 0 |
+| For comparison: always Claude Code's number | −1.9 %, −0.2 % | −7.7 %, 0 |
 
-It drives budgets: with the third rule, 136 budgeted agents come to 7.4 % less USD, so they would stop later. Left unchanged, for Eliott to decide.
+The same count sets what an agent has spent of its USD budget. Over 136 budgeted agents the proposed rule counts 7.4 % less, so an agent would work a little longer before its budget stops it. Final session totals do not change. The rule is unchanged until Eliott decides.
 
 ## Limits
 
@@ -71,7 +75,7 @@ It drives budgets: with the third rule, 136 budgeted agents come to 7.4 % less U
 - **Compactions after a final record** may be missing from it, and the log exists only from Claude Code 2.1.345 on.
 - **A final session on another endpoint** is priced from its transcripts, so its USD can cover less than its tokens.
 - **The agent table** of `/lab-status` is a live count, so for older sessions its USD column reads `unknown`, also where the session is final.
-- **First run of `/lab-status`:** up to 5 s and 590 MB for 1.1 GB of transcripts. A folder without a store pays this on each run.
+- **First run of `/lab-status`:** it reads every transcript of the project folder and of its repository's existing worktrees, not of other projects. For a lab of 421 MB that took 1.6 s and 218 MB of memory. The largest folder tried, 1.1 GB and not a lab, took 5 s and 590 MB. Later runs read what the lab's store kept and take under 0.6 s. With `--spend` on a folder that is not a lab nothing is kept, so each run is a first run.
 - **Windows paths:** `murmuration usage --folder` by hand finds no session when drive letter or folder names are spelled otherwise than Claude Code spelled them. `/lab-status` passes real paths.
 - **Web search fees** are only in Claude Code's own figure.
 - **`hasUnknownModelCost`** was never seen in a real record.
